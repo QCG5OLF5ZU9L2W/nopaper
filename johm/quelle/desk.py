@@ -374,10 +374,10 @@ async def guard(req,handler):
                 raise web.HTTPForbidden(text="Kein Zugriff.")
             async with WORK:res=await handler(req)
         elif req.path.startswith("/johm/admin"):
-            # Settings of the calendar extension: only for admins of Open WebUI.
+            # Settings of the calendar extension: everyone who works a mailbox with calendar (J35), admins always.
             async with WORK:
                 user=await asyncio.to_thread(identity,req.cookies.get("token",""))
-                if user.get("role")!="admin":raise web.HTTPForbidden(text="Diese Seite ist nur für Administratoren von Open WebUI.")
+                if not calendar_staff(user):raise web.HTTPForbidden(text="Dieses Konto arbeitet in keinem Postfach mit Kalender.")
                 req["user"]=user
                 res=await handler(req)
         elif "boxid" in req.match_info:
@@ -447,6 +447,14 @@ def flat_name(value):
     for a,b in (("ä","ae"),("ö","oe"),("ü","ue"),("ß","ss")):value=value.replace(a,b)
     value=re.sub(r"\b(?:dr|med|prof|frau|herr|fr|hr)\b\.?","",value)
     return re.sub(r"[^a-z0-9]","",value)
+
+def calendar_staff(user):
+    """Who may open /johm/admin: Open WebUI admins, and every active account that may use a mailbox with calendar."""
+    if user.get("role")=="admin":return True
+    if user.get("role")!="user":return False
+    try:enabled=[v.casefold() for v in appointments.settings()["mailboxes"]]
+    except Exception:return False
+    return any(boxes.allowed(user,box) and box["config"]["username"].casefold() in enabled for box in boxes.catalog().values())
 
 def calendar_overview(query,user):
     """Read-only calendar listing for the local chat tool."""

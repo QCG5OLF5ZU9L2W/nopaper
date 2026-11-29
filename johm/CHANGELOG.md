@@ -6,7 +6,7 @@ Neueste Fassung zuerst. Die Nummern J1–J35 verweisen auf die Entscheidungen in
 
 Auf Anweisung des Verantwortlichen. Offline und mit nachgestellter Oberfläche geprüft, nicht an der echten Nextcloud.
 
-- **Einstellungsseite `/johm/admin`** (J35) für Administratoren von Open WebUI: Kalender aus Nextcloud auswählen, Raster, Terminarten, Behandler, Fristen, freie Tage, Empfänger fürs Weiterleiten. Prüfen gegen Nextcloud vor dem Speichern. Die Werte liegen in `/var/lib/johm-kalender/einstellungen.json` über `kalender.json`.
+- **Einstellungsseite `/johm/admin`** (J35) für alle, die ein Postfach mit Kalender bearbeiten, und für Administratoren von Open WebUI: Kalender aus Nextcloud auswählen, Raster, Terminarten, Behandler, Fristen, freie Tage, Empfänger fürs Weiterleiten. Prüfen gegen Nextcloud vor dem Speichern. Die Werte liegen in `/var/lib/johm-kalender/einstellungen.json` über `kalender.json`.
 - Installationsskript: `StateDirectory=johm-kalender` im Drop-in des Mailarbeitsplatzes.
 
 ## 0.5.2 (2026-11-27)

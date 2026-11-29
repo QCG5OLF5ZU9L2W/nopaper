@@ -33,7 +33,7 @@ Sie muss vor dem zweiten Lauf ausgefüllt werden.
 
 ## Einstellungen im Browser
 
-Unter `/johm/admin` stellen Administratoren von Open WebUI Kalender, Raster, Terminarten, Behandler,
+Unter `/johm/admin` stellen alle, die ein Postfach mit Kalender bearbeiten dürfen (und Administratoren von Open WebUI), Kalender, Raster, Terminarten, Behandler,
 Fristen, freie Tage und Empfänger fürs Weiterleiten ein. „Kalender aus Nextcloud lesen“ zeigt alle
 Kalender des Kontos mit den gefundenen Rastern; „Prüfen“ testet gegen Nextcloud, „Speichern“ prüft
 und übernimmt sofort. Gespeichert wird in `/var/lib/johm-kalender/einstellungen.json`; diese Werte

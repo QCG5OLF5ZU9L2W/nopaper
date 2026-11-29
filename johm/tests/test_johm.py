@@ -1046,6 +1046,21 @@ class Einstellungen(unittest.TestCase):
                     self.admin.save(self.basis, self.werte(**neu), 0, "a")
         self.assertFalse((self.ordner / "einstellungen.json").exists())
 
+    def test_wer_die_einstellungen_oeffnen_darf(self):
+        import desk
+        kasten = {"id": "p", "config": {"username": "praxis@example.org"}}
+        alt = (desk.boxes.catalog, desk.boxes.allowed, desk.appointments.settings)
+        desk.boxes.catalog = lambda: {"p": kasten}
+        desk.boxes.allowed = lambda user, box: user.get("id") == "mfa"
+        desk.appointments.settings = lambda: {"mailboxes": ["Praxis@example.org"]}
+        try:
+            self.assertTrue(desk.calendar_staff({"id": "mfa", "role": "user"}))
+            self.assertTrue(desk.calendar_staff({"id": "chef", "role": "admin"}))
+            self.assertFalse(desk.calendar_staff({"id": "fremd", "role": "user"}))
+            self.assertFalse(desk.calendar_staff({"id": "mfa", "role": "pending"}))
+        finally:
+            desk.boxes.catalog, desk.boxes.allowed, desk.appointments.settings = alt
+
     def test_kalender_aus_nextcloud_lesen(self):
         antworten = {"PROPFIND": (
             '<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/">'
