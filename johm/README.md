@@ -31,6 +31,14 @@ sudo ./johm/johm-kalender-install.sh --rollback  # schaltet die Erweiterung ab
 Beim ersten Lauf legt das Skript `/etc/nopaper-mail/kalender.json` aus der Beispielkonfiguration an.
 Sie muss vor dem zweiten Lauf ausgefüllt werden.
 
+## Einstellungen im Browser
+
+Unter `/johm/admin` stellen Administratoren von Open WebUI Kalender, Raster, Terminarten, Behandler,
+Fristen, freie Tage und Empfänger fürs Weiterleiten ein. „Kalender aus Nextcloud lesen“ zeigt alle
+Kalender des Kontos mit den gefundenen Rastern; „Prüfen“ testet gegen Nextcloud, „Speichern“ prüft
+und übernimmt sofort. Gespeichert wird in `/var/lib/johm-kalender/einstellungen.json`; diese Werte
+gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „Nur auf dem Server“.
+
 ## Konfiguration
 
 `/etc/nopaper-mail/kalender.json`, Vorlage: [`quelle/calendar.example.json`](quelle/calendar.example.json).

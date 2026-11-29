@@ -23,7 +23,9 @@ from caldav_slots import DAV, instant
 from mail import HTTP, API, MODEL, FAX_ADDRESS, mailbody
 
 def settings():
-    return json.loads((Path(os.environ["CREDENTIALS_DIRECTORY"])/"nc-config").read_text())
+    # The file is the base, what admins set under /johm/admin lies over it (admin.EDITABLE).
+    import admin
+    return admin.effective(json.loads((Path(os.environ["CREDENTIALS_DIRECTORY"])/"nc-config").read_text()))
 
 def enabled():
     return bool(boxes.current.get()) and boxes.current.get()["config"]["username"].casefold() in [v.casefold() for v in settings()["mailboxes"]]

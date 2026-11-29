@@ -29,3 +29,12 @@
 
 .oldpick{border:1px solid #c9d6d3;border-radius:6px;margin:.4em 0 .8em;padding:.4em .8em}.oldpick label{display:block;margin:.2em 0}.oldpick legend{font-weight:600}
 #forwardpanel{border:1px solid #cddbd7;border-radius:8px;padding:12px 16px;margin:.8em 0;background:#fafcfb}#forwardpanel h3{margin:0 0 .3em}#fwdto{display:block;width:100%;border:1px solid #9aaea8;border-radius:5px;padding:9px 10px;font:inherit;margin:.3em 0 .4em}button.quiet{background:white;color:#174a42;border:1px solid #70938c}
+.admin{display:block;max-width:1100px;margin:0 auto 4em;padding:0 4vw}.admin .box{margin:1em 0;padding:16px 20px}.admin h2{font-size:19px}
+.admin label{font-weight:400;margin:.4em 0}.admin textarea{min-height:3em}.admin input[type=text],.admin input[type=email],.admin input[type=number],.admin select{border:1px solid #9aaea8;border-radius:5px;padding:6px 8px;font:inherit}
+.admin .row{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1em;margin:.5em 0}.admin .grid{border-collapse:collapse;width:100%;margin:.6em 0}
+.admin .grid th,.admin .grid td{border-bottom:1px solid #e1e9e6;padding:5px 8px;text-align:left;vertical-align:top}.admin .grid tr.off td{color:#7a8f89}
+.admin .chips{display:flex;flex-wrap:wrap;gap:.35em;margin:.3em 0 .6em}.admin .chips button{background:white;color:#174a42;border:1px solid #9aaea8;border-radius:999px;padding:3px 11px;font-size:14px}
+.admin .chips button[aria-pressed=true]{background:#174e45;color:white;border-color:#174e45}.admin .card{border:1px solid #d9e3df;border-radius:6px;padding:8px 12px;margin:.6em 0}
+.admin .src{font-size:12px;color:#5b726c;border:1px solid #d9e3df;border-radius:4px;padding:0 5px}.admin .swatch{display:inline-block;width:12px;height:12px;border-radius:3px;background:#ccc;vertical-align:middle}
+.admin .sticky{position:sticky;bottom:0;background:#f5f7f6;padding:10px 0;border-top:1px solid #cddbd7;z-index:2}.admin #report{white-space:pre-wrap;margin:.4em 0 0;max-height:30vh;overflow:auto;width:100%}
+#status[data-kind=error]{color:#9b1c1c;font-weight:600}#status[data-kind=ok]{color:#1b6156}#status[data-kind=warn]{color:#7a4d00}

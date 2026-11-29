@@ -1,0 +1,248 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Settings of the calendar extension that admins change in the browser (/johm/admin).
+
+The file /etc/nopaper-mail/kalender.json stays the base: Nextcloud address, user, password file,
+host names, fax gateway, model. What admins set here is stored as an overlay in the service's own
+state directory and wins over the base for the keys in EDITABLE. Secrets are never part of it.
+"""
+import datetime as dt
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients")
+RASTER = re.compile(r"[^\s:]{1,15}:")
+ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
+
+
+def path():
+    return Path(os.environ.get("STATE_DIRECTORY", "/var/lib/johm-kalender").split(":")[0]) / "einstellungen.json"
+
+
+def overlay():
+    try:
+        data = json.loads(path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def effective(base):
+    """Base configuration with the admin settings laid over it."""
+    values = overlay().get("settings", {})
+    merged = dict(base)
+    for key in EDITABLE:
+        if key in values:
+            merged[key] = values[key]
+    return merged
+
+
+def sources(base):
+    values = overlay().get("settings", {})
+    return {key: ("Admin" if key in values else ("Datei" if key in base else "fehlt")) for key in EDITABLE}
+
+
+def validate(cfg):
+    """Structure and limits of the editable part. Raises ValueError with a message for the admin."""
+    def fail(text):
+        raise ValueError(text)
+    if cfg.get("mode") not in ("preview", "live"):
+        fail("Modus muss Vorschau oder Live sein.")
+    for key, low, high in (("default_days", 1, 1460), ("max_days_mfa", 1, 1460), ("hold_hours", 1, 120)):
+        if type(cfg.get(key)) is not int or not low <= cfg[key] <= high:
+            fail(f"{key}: Zahl zwischen {low} und {high} erwartet.")
+    if cfg["default_days"] > cfg["max_days_mfa"]:
+        fail("Der Suchzeitraum darf nicht größer sein als die Obergrenze für die MFA.")
+    boxes = cfg.get("mailboxes")
+    if not isinstance(boxes, list) or not boxes or not all(isinstance(b, str) and ADDRESS.fullmatch(b) for b in boxes):
+        fail("Mindestens ein Postfach mit gültiger Adresse angeben.")
+    calendars = cfg.get("calendars")
+    if not isinstance(calendars, list) or not calendars:
+        fail("Mindestens einen Kalender auswählen.")
+    paths, labels = set(), set()
+    for entry in calendars:
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not re.fullmatch(r"[\w.-]{1,100}", entry["path"]) or entry["path"] in (".", ".."):
+            fail("Ungültiger Kalenderpfad.")
+        label = entry.get("label")
+        if not isinstance(label, str) or not 1 <= len(label.strip()) <= 20:
+            fail(f"Kalender {entry['path']}: Kürzel fehlt oder ist zu lang.")
+        if entry["path"] in paths:
+            fail(f"Kalender {entry['path']} ist doppelt ausgewählt.")
+        if "blocks_only" in entry and type(entry["blocks_only"]) is not bool:
+            fail("Ungültige Kalenderart.")
+        paths.add(entry["path"])
+        labels.add(label.strip())
+    if not any(not e.get("blocks_only") for e in calendars):
+        fail("Mindestens ein Terminkalender ist nötig, nicht nur Sperrhinweise.")
+    titles = cfg.get("free_titles")
+    if not isinstance(titles, list) or not titles or not all(isinstance(t, str) and RASTER.fullmatch(t.strip()) for t in titles):
+        fail("Freie Raster als Titel mit Doppelpunkt angeben, z. B. „Termin:“.")
+    folded = {t.strip().casefold() for t in titles}
+    kinds = cfg.get("appointment_types")
+    if not isinstance(kinds, dict) or not kinds:
+        fail("Mindestens eine Terminart angeben.")
+    urgent = 0
+    for key, kind in kinds.items():
+        if not re.fullmatch(r"[a-z0-9_]{1,20}", key) or key in ("allgemein", "manuell"):
+            fail(f"Kennung der Terminart „{key}“: nur Kleinbuchstaben, Ziffern und _, nicht „allgemein“ oder „manuell“.")
+        if not isinstance(kind, dict) or not isinstance(kind.get("label"), str) or not 1 <= len(kind["label"].strip()) <= 60:
+            fail(f"Terminart {key}: Bezeichnung fehlt.")
+        rasters = kind.get("free_titles")
+        if not isinstance(rasters, list) or not rasters or not all(isinstance(r, str) and r.strip().casefold() in folded for r in rasters):
+            fail(f"Terminart {kind['label']}: nur Raster wählen, die als frei markiert sind.")
+        if "urgent" in kind and type(kind["urgent"]) is not bool:
+            fail("Ungültige Angabe bei Akut.")
+        urgent += kind.get("urgent") is True
+        if "hold_hours" in kind and not (type(kind["hold_hours"]) is int and 1 <= kind["hold_hours"] <= cfg["hold_hours"]):
+            fail(f"Terminart {kind['label']}: eigene Frist zwischen 1 und {cfg['hold_hours']} Stunden.")
+    if urgent > 1:
+        fail("Nur eine Terminart darf Akut sein.")
+    doctors = cfg.get("doctors", [])
+    if not isinstance(doctors, list):
+        fail("Behandler ungültig.")
+    names = set()
+    for d in doctors:
+        if not isinstance(d, dict) or not isinstance(d.get("name"), str) or not 1 <= len(d["name"].strip()) <= 60:
+            fail("Behandler: Name fehlt.")
+        if d["name"].strip() in names:
+            fail(f"Behandler {d['name']} ist doppelt.")
+        names.add(d["name"].strip())
+        for field in ("rasters", "calendars"):
+            if not isinstance(d.get(field, []), list) or not all(isinstance(v, str) for v in d.get(field, [])):
+                fail(f"Behandler {d['name']}: {field} ungültig.")
+        if not all(RASTER.fullmatch(r.strip()) for r in d.get("rasters", [])):
+            fail(f"Behandler {d['name']}: Raster mit Doppelpunkt angeben.")
+        if not set(v.strip() for v in d.get("calendars", [])) <= labels:
+            fail(f"Behandler {d['name']}: nur ausgewählte Kalender zuordnen.")
+    taken = {}
+    for d in doctors:
+        for r in d.get("rasters", []):
+            if r.strip().casefold() in taken:
+                fail(f"Raster {r} ist {taken[r.strip().casefold()]} und {d['name']} zugeordnet.")
+            taken[r.strip().casefold()] = d["name"]
+    for day in cfg.get("extra_holidays", []):
+        if not isinstance(day, str):
+            fail("Freie Tage ungültig.")
+        try:
+            dt.date.fromisoformat(day if len(day) > 5 else "2028-" + day)
+        except ValueError:
+            fail(f"Freier Tag „{day}“: als JJJJ-MM-TT oder jährlich als MM-TT angeben.")
+    for entry in cfg.get("forward_recipients", []):
+        if not isinstance(entry, dict) or not isinstance(entry.get("address"), str) or not ADDRESS.fullmatch(entry["address"].strip()):
+            fail("Weiterleiten: ungültige Adresse.")
+        if not isinstance(entry.get("name", ""), str) or len(entry.get("name", "")) > 60:
+            fail("Weiterleiten: Name zu lang.")
+    return True
+
+
+def clean(values):
+    """Only the editable keys, with surrounding spaces removed where people type."""
+    out = {key: values[key] for key in EDITABLE if key in values}
+    if isinstance(out.get("free_titles"), list):
+        out["free_titles"] = [t.strip() for t in out["free_titles"] if isinstance(t, str)]
+    for entry in out.get("calendars", []) if isinstance(out.get("calendars"), list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("label"), str):
+            entry["label"] = entry["label"].strip()
+    return out
+
+
+def save(base, values, rev, who):
+    """Validate against the base and write atomically. rev must be the revision the page loaded."""
+    current = overlay()
+    if rev != current.get("rev", 0):
+        raise ValueError("Die Einstellungen wurden inzwischen geändert. Bitte die Seite neu laden.")
+    values = clean(values)
+    merged = dict(base)
+    merged.update(values)
+    validate(merged)
+    before = current.get("settings", {})
+    changed = sorted(k for k in EDITABLE if (k in values) and values.get(k) != before.get(k, base.get(k)))
+    history = (current.get("history") or [])[-49:]
+    history.append({"at": int(time.time()), "by": str(who)[:80], "keys": changed})
+    data = {"rev": current.get("rev", 0) + 1, "settings": values, "history": history}
+    target = path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fresh = target.with_name(target.name + ".neu")
+    fresh.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    fresh.chmod(0o600)
+    fresh.replace(target)
+    return data["rev"], changed
+
+
+def discover(dav, weeks=8):
+    """Every calendar of the Nextcloud account, with colour, write right and the untouched raster titles of
+    the next weeks. Read only. Raster titles are counted, never entries with names."""
+    from caldav_slots import D, C, ET, tint
+    import urllib.parse
+    xml = (b'<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/">'
+           b'<d:prop><d:resourcetype/><d:displayname/><a:calendar-color/><d:current-user-privilege-set/></d:prop></d:propfind>')
+    raw, _ = dav.request("PROPFIND", dav.home, xml, {"Depth": "1", "Content-Type": "application/xml"})
+    found = []
+    for row in ET.fromstring(raw).findall(D + "response"):
+        href = row.findtext(D + "href") or ""
+        slug = urllib.parse.unquote(href.rstrip("/").rsplit("/", 1)[-1])
+        prop = next((ps.find(D + "prop") for ps in row.findall(D + "propstat") if " 200 " in (ps.findtext(D + "status") or "")), None)
+        if prop is None or prop.find(D + "resourcetype/" + C + "calendar") is None or not re.fullmatch(r"[\w.-]{1,100}", slug):
+            continue
+        rights = {el.tag for pr in prop.iter(D + "privilege") for el in pr}
+        found.append({"path": slug, "name": prop.findtext(D + "displayname") or slug,
+                      "color": tint(prop.findtext("{http://apple.com/ns/ical/}calendar-color")),
+                      "writable": bool(rights & {D + "write", D + "write-content", D + "all"}), "rasters": {}})
+    if not found:
+        return found
+    probe = dict(dav.cfg, calendars=[{"path": c["path"], "label": c["path"]} for c in found])
+    from caldav_slots import DAV
+    reader = DAV.__new__(DAV)
+    reader.__dict__.update(dav.__dict__)
+    reader.cfg = probe
+    reader.calendars = {c["path"]: {"path": c["path"], "label": c["path"]} for c in found}
+    now = int(time.time())
+    by_path = {c["path"]: c for c in found}
+    for step in range(0, weeks, 4):
+        start = now + step * 7 * 86400
+        for r in reader.agenda(start, start + 4 * 7 * 86400):
+            title = r["title"].strip()
+            if RASTER.fullmatch(title):
+                counts = by_path[r["path"]]["rasters"]
+                counts[title] = counts.get(title, 0) + 1
+    return found
+
+
+def check(cfg, password, days=14):
+    """Try the settings against Nextcloud before they are saved: every calendar reachable, write right where John
+    books, and how many free slots John would see. Returns lines for the admin; raises ValueError on a hard error."""
+    from caldav_slots import DAV, D, ET
+    validate(cfg)
+    dav = DAV(cfg, password)
+    lines = []
+    for key, entry in dav.calendars.items():
+        xml = b'<d:propfind xmlns:d="DAV:"><d:prop><d:current-user-privilege-set/><d:resourcetype/></d:prop></d:propfind>'
+        try:
+            raw, _ = dav.request("PROPFIND", dav.collection(key), xml, {"Depth": "0", "Content-Type": "application/xml"})
+        except OSError:
+            raise ValueError(f"Kalender {key} ist nicht erreichbar.") from None
+        root = ET.fromstring(raw)
+        if root.find(".//{urn:ietf:params:xml:ns:caldav}calendar") is None:
+            raise ValueError(f"{key} ist kein Kalender.")
+        rights = {el.tag for pr in root.iter(D + "privilege") for el in pr}
+        if cfg["mode"] == "live" and not entry.get("blocks_only") and not rights & {D + "write", D + "write-content", D + "all"}:
+            raise ValueError(f"Für den Kalender {key} fehlt das Schreibrecht.")
+    now = int(time.time())
+    slots = dav.scan(now, now + days * 86400)
+    by_label = {}
+    for s in slots:
+        by_label[s["label"]] = by_label.get(s["label"], 0) + 1
+    for entry in cfg["calendars"]:
+        if entry.get("blocks_only"):
+            lines.append(f"{entry['label']} ({entry['path']}): nur Sperrhinweise")
+        else:
+            lines.append(f"{entry['label']} ({entry['path']}): {by_label.get(entry['label'], 0)} freie Plätze in {days} Tagen")
+    for kind in cfg["appointment_types"].values():
+        wanted = {t.strip().casefold() for t in kind["free_titles"]}
+        lines.append(f"Terminart {kind['label']}: {sum(1 for s in slots if s['title'] in wanted)} freie Plätze")
+    if not slots:
+        lines.append("Achtung: John findet keinen einzigen freien Platz. Raster und Kalender prüfen.")
+    return lines

@@ -14,6 +14,7 @@ import uuid
 import transfer
 import review
 import outbound
+import admin
 import appointments
 import reading
 import wording
@@ -242,7 +243,8 @@ def forward_mail(item,revision,to,note):
 def forward_book():
     """Recipients offered as buttons for forwarding, from the site configuration. Any other address can be typed."""
     book=[]
-    for entry in SITE.get("forward_recipients",[]) if isinstance(SITE.get("forward_recipients"),list) else []:
+    listed=appointments.settings().get("forward_recipients",[])
+    for entry in listed if isinstance(listed,list) else []:
         if isinstance(entry,dict) and isinstance(entry.get("address"),str) and outbound.ADDRESS.fullmatch(entry["address"].strip()):
             book.append({"name":str(entry.get("name") or entry["address"])[:60],"address":entry["address"].strip()})
     return book[:20]
@@ -371,6 +373,13 @@ async def guard(req,handler):
                     or not key or not hmac.compare_digest(req.headers.get("X-Johm-Key","").encode(),key.encode())):
                 raise web.HTTPForbidden(text="Kein Zugriff.")
             async with WORK:res=await handler(req)
+        elif req.path.startswith("/johm/admin"):
+            # Settings of the calendar extension: only for admins of Open WebUI.
+            async with WORK:
+                user=await asyncio.to_thread(identity,req.cookies.get("token",""))
+                if user.get("role")!="admin":raise web.HTTPForbidden(text="Diese Seite ist nur für Administratoren von Open WebUI.")
+                req["user"]=user
+                res=await handler(req)
         elif "boxid" in req.match_info:
             async with WORK:
                 user=await asyncio.to_thread(identity,req.cookies.get("token",""))
@@ -714,6 +723,54 @@ async def calendar_worker(app):
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):await task
 
+async def admin_page(req):
+    name=req.match_info.get("name","")
+    if name not in ("","admin.js","style.css"):raise web.HTTPNotFound()
+    if name=="admin.js":
+        return web.Response(body=(ROOT/name).read_bytes(),content_type="application/javascript",charset="utf-8")
+    return web.FileResponse(ROOT/(name or "admin.html"))
+
+def admin_base():
+    return json.loads((Path(os.environ["CREDENTIALS_DIRECTORY"])/"nc-config").read_text())
+
+def admin_state():
+    base=admin_base()
+    cfg=admin.effective(base)
+    data=admin.overlay()
+    return {"settings":{k:cfg[k] for k in admin.EDITABLE if k in cfg},"sources":admin.sources(base),"rev":data.get("rev",0),
+            "history":(data.get("history") or [])[-10:],
+            "fixed":{"Nextcloud":base.get("calendar_home",""),"Benutzer":base.get("username",""),"Zeitzone":base.get("timezone",""),
+                     "Hosts":", ".join(base.get("hosts",[])),"Datei":"/etc/nopaper-mail/kalender.json"}}
+
+def admin_test(values):
+    base=admin_base()
+    merged=dict(base);merged.update(admin.clean(values if isinstance(values,dict) else {}))
+    password=(Path(os.environ["CREDENTIALS_DIRECTORY"])/"nc-pass").read_text().rstrip("\r\n")
+    try:
+        return admin.check(merged,password)
+    except OSError:
+        raise ValueError("Nextcloud hat nicht geantwortet. Bitte später erneut prüfen.") from None
+
+async def admin_api(req):
+    action=req.match_info["action"]
+    if action=="stand" and req.method=="GET":value=await asyncio.to_thread(admin_state)
+    elif action=="kalender" and req.method=="GET":
+        def found():
+            try:return {"calendars":admin.discover(appointments.client())}
+            except OSError:raise ValueError("Nextcloud hat nicht geantwortet.") from None
+        value=await asyncio.to_thread(found)
+    elif action in ("pruefen","speichern") and req.method=="POST":
+        p=await req.json()
+        if not isinstance(p,dict):raise ValueError("Ungültige Anfrage.")
+        report=await asyncio.to_thread(admin_test,p.get("settings"))
+        if action=="pruefen":value={"report":report}
+        else:
+            rev,changed=await asyncio.to_thread(admin.save,admin_base(),p.get("settings"),p.get("rev"),req["user"].get("email") or req["user"].get("id",""))
+            print("Einstellungen gespeichert:",",".join(changed) or "-",flush=True)
+            value={"report":report,"rev":rev,"changed":changed}
+    else:raise web.HTTPNotFound()
+    return web.json_response(value)
+
 def make_app():
     app=web.Application(middlewares=[guard],client_max_size=192*1024)
     app.cleanup_ctx.append(calendar_worker)
@@ -726,6 +783,11 @@ def make_app():
     app.router.add_get("/intern/kalender",chat_calendar)
     app.router.add_post("/intern/kalender/eintragen",chat_enter)
     app.router.add_post("/intern/kalender/entfernen",chat_remove)
+    async def admin_home(req):
+        return web.HTTPFound("/johm/admin/")
+    app.router.add_get("/johm/admin",admin_home)
+    app.router.add_route("*","/johm/admin/api/{action}",admin_api)
+    app.router.add_get("/johm/admin/{name:.*}",admin_page)
     for prefix in ("/johm","/johnmail"):
         app.router.add_route("*",prefix+"/b/{boxid}/api/{action}",route)
         app.router.add_get(prefix+"/b/{boxid}/{name:.*}",page)

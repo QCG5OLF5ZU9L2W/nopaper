@@ -59,7 +59,7 @@ PYTHONPATH="$tmp:$base" /usr/bin/python3 -c 'import desk;desk.make_app()'
 if [[ $mode == --check ]]; then echo "Leseprüfung erfolgreich. Kalenderkonfiguration: $cfg"; exit 0; fi
 release="$target/$(sha256sum "$0" | cut -c1-24)"
 install -d -o root -g root -m 0755 "$target" "$release" "$(dirname "$drop")"
-for file in lesehilfe.json reading.py wording.py mail.py appointments.py caldav_slots.py desk.py outbound.py app.js index.html style.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
+for file in lesehilfe.json reading.py wording.py mail.py appointments.py caldav_slots.py desk.py outbound.py admin.py app.js index.html admin.html admin.js style.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
 # Check the installed files with the actual service identity before stopping the running desk.
 desk_user=$(systemctl show "$service" --property=User --value)
 desk_group=$(systemctl show "$service" --property=Group --value)
@@ -71,7 +71,7 @@ import sys
 from pathlib import Path
 release, base = sys.argv[1:]
 sys.path[:0] = [release, base]
-for name in ("reading.py","wording.py","mail.py","desk.py", "appointments.py", "caldav_slots.py", "outbound.py", "index.html", "style.css", "app.js"):
+for name in ("reading.py","wording.py","mail.py","desk.py", "appointments.py", "caldav_slots.py", "outbound.py", "admin.py", "index.html", "admin.html", "admin.js", "style.css", "app.js"):
     (Path(release) / name).read_bytes()
 import desk
 desk.make_app()
@@ -101,6 +101,9 @@ LoadCredential=reading-rules:$conf/lesehilfe.json
 LoadCredential=nc-config:$cfg
 LoadCredential=nc-pass:$pass
 LoadCredential=chat-key:$chatkey
+# Settings changed under /johm/admin. Only the desk writes here; the file holds no secrets.
+StateDirectory=johm-kalender
+StateDirectoryMode=0700
 Environment=PYTHONPATH=$base
 ExecStart=
 ExecStart=/usr/bin/python3 $release/desk.py

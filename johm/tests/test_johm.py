@@ -978,5 +978,98 @@ class ChatEintragen(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Vor- und Nachnamen"):
             self.eintragen(name="Erika")
 
+
+class Einstellungen(unittest.TestCase):
+    """Einstellungen unter /johm/admin: Überlagerung der Datei, Prüfung, Speichern."""
+
+    def setUp(self):
+        import admin
+        self.admin = admin
+        self.ordner = Path(tempfile.mkdtemp(prefix="johm-admin-"))
+        self.alt = os.environ.get("STATE_DIRECTORY")
+        os.environ["STATE_DIRECTORY"] = str(self.ordner)
+        self.basis = dict(CFG)
+
+    def tearDown(self):
+        if self.alt is None:
+            os.environ.pop("STATE_DIRECTORY", None)
+        else:
+            os.environ["STATE_DIRECTORY"] = self.alt
+
+    def werte(self, **neu):
+        werte = {k: json.loads(json.dumps(self.basis[k])) for k in self.admin.EDITABLE if k in self.basis}
+        werte.update(neu)
+        return werte
+
+    def test_ohne_einstellungen_gilt_die_datei(self):
+        self.assertEqual(self.admin.effective(self.basis), self.basis)
+        self.assertEqual(self.admin.sources(self.basis)["calendars"], "Datei")
+
+    def test_gespeicherte_einstellungen_liegen_ueber_der_datei(self):
+        rev, geaendert = self.admin.save(self.basis, self.werte(mode="preview", hold_hours=12), 0, "admin@example.org")
+        self.assertEqual((rev, "hold_hours" in geaendert), (1, True))
+        wirksam = self.admin.effective(self.basis)
+        self.assertEqual((wirksam["mode"], wirksam["hold_hours"], wirksam["calendar_home"]), ("preview", 12, self.basis["calendar_home"]))
+        self.assertEqual(self.admin.sources(self.basis)["hold_hours"], "Admin")
+        gespeichert = json.loads((self.ordner / "einstellungen.json").read_text())
+        self.assertNotIn("password_file", gespeichert["settings"])
+        self.assertEqual(gespeichert["history"][-1]["by"], "admin@example.org")
+
+    def test_geheimes_und_fremdes_wird_nie_uebernommen(self):
+        self.admin.save(self.basis, self.werte(password_file="/tmp/x", calendar_home="https://boese.example"), 0, "a")
+        wirksam = self.admin.effective(self.basis)
+        self.assertEqual((wirksam["password_file"], wirksam["calendar_home"]), (self.basis["password_file"], self.basis["calendar_home"]))
+
+    def test_gleichzeitiges_speichern_wird_abgelehnt(self):
+        self.admin.save(self.basis, self.werte(), 0, "a")
+        with self.assertRaisesRegex(ValueError, "inzwischen geändert"):
+            self.admin.save(self.basis, self.werte(), 0, "b")
+
+    def test_pruefung_der_eingaben(self):
+        faelle = [
+            (dict(mode="an"), "Modus"),
+            (dict(calendars=[]), "Kalender"),
+            (dict(calendars=[{"path": "../x", "label": "A"}]), "Kalenderpfad"),
+            (dict(calendars=[{"path": "a", "label": "A", "blocks_only": True}]), "Terminkalender"),
+            (dict(free_titles=["Termin"]), "Doppelpunkt"),
+            (dict(appointment_types={"x": {"label": "X", "free_titles": ["Unbekannt:"]}}), "als frei markiert"),
+            (dict(appointment_types={"a": {"label": "A", "free_titles": ["Termin:"], "urgent": True}, "b": {"label": "B", "free_titles": ["Termin:"], "urgent": True}}), "Nur eine"),
+            (dict(doctors=[{"name": "Dr. A", "rasters": ["Termin:"], "calendars": []}, {"name": "Dr. B", "rasters": ["termin:"], "calendars": []}]), "zugeordnet"),
+            (dict(doctors=[{"name": "Dr. A", "rasters": [], "calendars": ["Z"]}]), "ausgewählte Kalender"),
+            (dict(extra_holidays=["31.12."]), "Freier Tag"),
+            (dict(forward_recipients=[{"name": "X", "address": "kaputt"}]), "Weiterleiten"),
+            (dict(default_days=900, max_days_mfa=30), "Suchzeitraum"),
+        ]
+        for neu, meldung in faelle:
+            with self.subTest(meldung):
+                with self.assertRaisesRegex(ValueError, meldung):
+                    self.admin.save(self.basis, self.werte(**neu), 0, "a")
+        self.assertFalse((self.ordner / "einstellungen.json").exists())
+
+    def test_kalender_aus_nextcloud_lesen(self):
+        antworten = {"PROPFIND": (
+            '<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:a="http://apple.com/ns/ical/">'
+            '<d:response><d:href>/dav/calendars/praxis/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>'
+            '<d:response><d:href>/dav/calendars/praxis/2027_a/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>2027 A</d:displayname>'
+            '<a:calendar-color>#aa3377</a:calendar-color><d:current-user-privilege-set><d:privilege><d:write/></d:privilege></d:current-user-privilege-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>'
+            '</d:multistatus>').encode()}
+        dav = types.SimpleNamespace(home="https://cloud.example.org/dav/calendars/praxis/", cfg=dict(CFG),
+                                    request=lambda method, url, body=None, headers=None: (antworten[method], {}))
+        aufrufe = []
+
+        def agenda(self, a, b):
+            aufrufe.append((a, b))
+            return [dict(title="Termin:", path="2027_a"), dict(title="Termin: Erika Beispiel", path="2027_a"), dict(title="Schw:", path="2027_a")]
+        alt = C.DAV.agenda
+        C.DAV.agenda = agenda
+        try:
+            gefunden = self.admin.discover(dav)
+        finally:
+            C.DAV.agenda = alt
+        self.assertEqual(len(gefunden), 1)
+        self.assertEqual((gefunden[0]["path"], gefunden[0]["name"], gefunden[0]["color"], gefunden[0]["writable"]), ("2027_a", "2027 A", "#aa3377", True))
+        self.assertEqual(gefunden[0]["rasters"], {"Termin:": 2, "Schw:": 2})   # zwei Abschnitte zu je vier Wochen
+        self.assertEqual(len(aufrufe), 2)
+
 if __name__ == "__main__":
     unittest.main()

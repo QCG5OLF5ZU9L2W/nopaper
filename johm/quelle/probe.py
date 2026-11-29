@@ -6,7 +6,8 @@ from pathlib import Path
 from caldav_slots import DAV, D, ET
 
 def probe(config):
-    cfg=json.loads(Path(config).read_text())
+    import admin
+    cfg=admin.effective(json.loads(Path(config).read_text()))
     password=Path(cfg["password_file"]).read_text().rstrip("\r\n")
     if not password or cfg["mode"] not in ("preview","live"):
         raise ValueError("Modus oder Passwort ungültig")
