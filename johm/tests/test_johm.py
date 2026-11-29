@@ -1047,19 +1047,18 @@ class Einstellungen(unittest.TestCase):
         self.assertFalse((self.ordner / "einstellungen.json").exists())
 
     def test_wer_die_einstellungen_oeffnen_darf(self):
-        import desk
+        import ast
+        baum = ast.parse((ROOT / "quelle" / "desk.py").read_text(encoding="utf-8"))
+        teil = [k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name == "calendar_staff"]
         kasten = {"id": "p", "config": {"username": "praxis@example.org"}}
-        alt = (desk.boxes.catalog, desk.boxes.allowed, desk.appointments.settings)
-        desk.boxes.catalog = lambda: {"p": kasten}
-        desk.boxes.allowed = lambda user, box: user.get("id") == "mfa"
-        desk.appointments.settings = lambda: {"mailboxes": ["Praxis@example.org"]}
-        try:
-            self.assertTrue(desk.calendar_staff({"id": "mfa", "role": "user"}))
-            self.assertTrue(desk.calendar_staff({"id": "chef", "role": "admin"}))
-            self.assertFalse(desk.calendar_staff({"id": "fremd", "role": "user"}))
-            self.assertFalse(desk.calendar_staff({"id": "mfa", "role": "pending"}))
-        finally:
-            desk.boxes.catalog, desk.boxes.allowed, desk.appointments.settings = alt
+        ns = {"boxes": types.SimpleNamespace(catalog=lambda: {"p": kasten}, allowed=lambda user, box: user.get("id") == "mfa"),
+              "appointments": types.SimpleNamespace(settings=lambda: {"mailboxes": ["Praxis@example.org"]})}
+        exec(compile(ast.Module(body=teil, type_ignores=[]), "desk.py", "exec"), ns)
+        darf = ns["calendar_staff"]
+        self.assertTrue(darf({"id": "mfa", "role": "user"}))
+        self.assertTrue(darf({"id": "chef", "role": "admin"}))
+        self.assertFalse(darf({"id": "fremd", "role": "user"}))
+        self.assertFalse(darf({"id": "mfa", "role": "pending"}))
 
     def test_kalender_aus_nextcloud_lesen(self):
         antworten = {"PROPFIND": (
