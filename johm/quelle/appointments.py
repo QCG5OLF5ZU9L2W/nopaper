@@ -174,7 +174,8 @@ arzt: Namen genau aus dieser Liste, wenn die Person eine Ärztin oder einen Arzt
 wochentage als Zahlen 1=Montag bis 7=Sonntag (ohne Wunsch leer). wochentage_fest ist false, wenn der Wochentag nur eine
 Vorliebe ist („am liebsten“, „wäre schön“), und true, wenn nur diese Tage möglich sind.
 tag und monat als Zahlen für genau ein genanntes Kalenderdatum (sonst 0).
-datum_von und datum_bis als JJJJ-MM-TT für einen gewünschten Zeitraum, sonst leer. Anfang eines Monats ist der 1. bis 10.,
+datum_von und datum_bis als JJJJ-MM-TT für einen gewünschten Zeitraum, sonst leer. „Nächste Woche“ ist Montag bis Sonntag
+der folgenden Kalenderwoche, „diese Woche“ heute bis Sonntag. „Oder danach“, „oder später“ oder „ab …“: datum_bis leer. Anfang eines Monats ist der 1. bis 10.,
 Mitte der 11. bis 20., Ende der 21. bis Monatsletzte. „Ende Dezember oder Anfang Januar“ ist der 21.12. bis 10.01.
 von und bis als HH:MM für ein Uhrzeitfenster (sonst leer). „Vormittags“ ist 08:00 bis 12:00, „nachmittags“ 12:00 bis 18:00.
 Passt beides oder ist die Person flexibel, bleiben von und bis leer.
@@ -242,6 +243,10 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
                     fits=wished.isoweekday() in days
                     break
             if not fits:day=month=0
+        # Weeks are counted in code; the model miscounts them (Anlass 2026-11-30: „nächste Woche (oder danach)“ am Montag
+        # wurde zu heute+1 bis heute+7).
+        weeks=week_window(own_text(text),today)
+        if weeks and not month and not other:first,last=weeks
         days=sorted(set(days))
         soft=bool(days) and row.get("wochentage_fest") is False
         old_date,old_time=iso(row.get("alt_datum")) or "",row.get("alt_uhrzeit") if isinstance(row.get("alt_uhrzeit"),str) and re.fullmatch(clock,row.get("alt_uhrzeit")) else ""
@@ -318,6 +323,26 @@ CANCEL_WORDS=re.compile(r"(?i)absag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|storn
 HEDGE=re.compile(r"(?i)\b(?:vielleicht|eventuell|evtl|möglicherweise|unter\s+vorbehalt|es\s+sei\s+denn|sonst\s+komm|ansonsten\s+komm|falls\s+nicht|wenn\s+nicht)")
 DAY_NAMES=("montag","dienstag","mittwoch","donnerstag","freitag","samstag","sonntag")
 MONTHS=("januar","februar","märz","april","mai","juni","juli","august","september","oktober","november","dezember")
+
+def week_window(text,today):
+    """A wish named in calendar weeks: "diese Woche", "nächste Woche", "übernächste Woche", with "oder danach" or "ab" open
+    to the end. None if no week or more than one is named."""
+    flat=" ".join(str(text or "").casefold().split())
+    monday=(today.date() if hasattr(today,"date") else today)
+    monday=monday-dt.timedelta(days=monday.weekday())
+    if re.search(r"\b(?:diese|laufende)[nrsm]?\s+oder\s+(?:nächste|kommende)[nrsm]?\s+woche",flat):
+        return max(monday,today.date() if hasattr(today,"date") else today).isoformat(),(monday+dt.timedelta(days=13)).isoformat()
+    found={offset for offset,pattern in ((2,r"\bübernächste[nrsm]?\s+woche"),(1,r"(?<!über)\b(?:nächste|kommende)[nrsm]?\s+woche"),
+                                          (0,r"\b(?:diese|laufende)[nrsm]?\s+woche"))
+             if re.search(pattern,flat)}
+    if len(found)!=1:return None
+    offset=found.pop()
+    first=monday+dt.timedelta(weeks=offset)
+    if offset==0:first=max(first,today.date() if hasattr(today,"date") else today)
+    last=monday+dt.timedelta(weeks=offset,days=6)
+    if re.search(r"\boder\s+(?:danach|später|auch\s+später|die\s+woche\s+danach)|\b(?:gern|gerne)\s+auch\s+später|\bab\s+(?:der\s+|dem\s+)?(?:über)?(?:nächste|kommende)[nrsm]?\s+woche",flat):
+        return first.isoformat(),""
+    return first.isoformat(),last.isoformat()
 
 def own_text(text):
     """The writer's own text, without quoted history and signature."""
