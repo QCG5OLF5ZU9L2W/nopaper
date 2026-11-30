@@ -533,7 +533,7 @@ class Antworten(unittest.TestCase):
         self.gebucht_und_absage()
         self.assertEqual(self.stand(), {self.M: "cancelled"})
         self.assertEqual(self.kalender[-1], ("ABSAGE", "Erika Beispiel"))
-        self.assertEqual(self.bestaetigungen, [["Wir haben Ihren Termin am 11.01.2027 09:00 wie gewünscht abgesagt."]])
+        self.assertEqual(self.bestaetigungen, [["Wir haben Ihren Termin am 11.01.2027 09:00 wie gewünscht abgesagt. Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet."]])
         self.assertIn("Absage per Mail: Termin am 11.01.2027 09:00", self.hinweise()[-1])
         A._cancel["next"] = 0
         A.maintain(self.postfach)                                      # wird nur einmal bearbeitet
@@ -1039,6 +1039,7 @@ class Einstellungen(unittest.TestCase):
             (dict(extra_holidays=["31.12."]), "Freier Tag"),
             (dict(forward_recipients=[{"name": "X", "address": "kaputt"}]), "Weiterleiten"),
             (dict(default_days=900, max_days_mfa=30), "Suchzeitraum"),
+            (dict(fachgebiet="x" * 81), "Fachgebiet"),
         ]
         for neu, meldung in faelle:
             with self.subTest(meldung):
@@ -1084,6 +1085,317 @@ class Einstellungen(unittest.TestCase):
         self.assertEqual((gefunden[0]["path"], gefunden[0]["name"], gefunden[0]["color"], gefunden[0]["writable"]), ("2027_a", "2027 A", "#aa3377", True))
         self.assertEqual(gefunden[0]["rasters"], {"Termin:": 2, "Schw:": 2})   # zwei Abschnitte zu je vier Wochen
         self.assertEqual(len(aufrufe), 2)
+
+class Absagen(unittest.TestCase):
+    """Absage per freier Mail (J41), Absage mit neuem Wunsch (J37), Fachgebiet (J42). Nur erfundene Mails."""
+
+    def setUp(self):
+        self.zeilen, self.freigaben, self.plaetze, self.merkmale, self.wuensche = [], [], [], [], []
+        # setUp läuft in einem Test auch mehrfach; gemerkt wird nur der ursprüngliche Stand.
+        if not hasattr(self, "alt"):
+            self.alt_dt = A.dt
+            self.alt = {name: getattr(A, name) for name in ("client", "wishes", "reading", "time", "ack", "offered_before")}
+        A.dt = types.SimpleNamespace(datetime=FesteZeit, timedelta=dt.timedelta, date=dt.date, time=dt.time)
+        test = self
+
+        def freigeben(verweis, note=""):
+            test.freigaben.append((verweis["title"], note))
+            return True
+        self.dav = types.SimpleNamespace(
+            zone=ZONE, cfg=CFG, free_entry=freigeben,
+            agenda=lambda a, b: [dict(z) for z in self.zeilen if a <= z["start"] < b],
+            scan=lambda a, b: sorted((dict(p) for p in self.plaetze if a <= p["start"] < b), key=lambda p: p["start"]))
+        A.client = lambda: self.dav
+        A.wishes = lambda *args: [json.loads(json.dumps(w)) for w in self.wuensche]
+        A.reading = types.SimpleNamespace(analyse=lambda ctx: {
+            "pregnancy": "none", "translation": "", "lang": "de", "appointment": "cancel", "hits": self.merkmale})
+        A.time = types.SimpleNamespace(time=JETZT.timestamp, monotonic=time.monotonic)
+        A.offered_before = lambda ctx: set()
+        with contextlib.closing(A.journal()) as db, db:
+            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt"):
+                db.execute("DELETE FROM " + tabelle)
+
+    def tearDown(self):
+        A.dt = self.alt_dt
+        for name, wert in self.alt.items():
+            setattr(A, name, wert)
+
+    def eintrag(self, titel, *teile, nr=None):
+        start = stempel(*teile)
+        self.zeilen.append(dict(start=start, end=start + 900, title=titel, calendar="A", raster=True, free=titel.endswith(":"),
+                                path="termine_a", href=f"/{nr or len(self.zeilen)}.ics"))
+
+    def absage(self, tag=0, monat=0, von="", person="Absenderin"):
+        return dict(A.blank_wish(person), kind="manuell", action="absagen", more=False,
+                    said={"day": tag, "month": monat, "from": von, "to": ""})
+
+    def suche(self, text, quelle="7-1", absender="Erika Beispiel <e@example.org>"):
+        ctx = {"subject": "Termin", "original": text, "sender": absender, "to": absender, "source": quelle}
+        return A.search(ctx, 60), ctx
+
+    def hinweise(self):
+        with contextlib.closing(A.journal()) as db:
+            return [zeile["text"] for zeile in db.execute("SELECT text FROM notice")]
+
+    def test_tag_und_uhrzeit_nur_wie_in_der_mail(self):
+        heute = JETZT.date()
+        w = self.absage(27, 11, "14:20")
+        self.assertEqual(A.cancel_when(w, "Den Termin heute um 14:20 Uhr kann ich nicht wahrnehmen, bitte absagen.", heute), ("2026-11-27", "14:20"))
+        # Das Modell nennt einen Tag, der nicht in der Mail steht: es gilt, was die Mail sagt.
+        self.assertEqual(A.cancel_when(dict(w, old_date="2026-12-03"), "Heute sage ich leider ab.", heute), ("2026-11-27", ""))
+        self.assertEqual(A.cancel_when(self.absage(), "Für den 02.12.um 11 uhr sage ich ab.", heute), ("2026-12-02", "11:00"))
+        self.assertEqual(A.cancel_when(self.absage(), "Guten Morgen, mein Termin um 10:40h entfällt, ich sage ab.", heute), ("", "10:40"))
+        self.assertEqual(A.times_in_text("Brief vom 12.11. und 9.30 Uhr"), {"09:30"})
+        # Zitierter Verlauf zählt nicht.
+        self.assertEqual(A.cancel_when(self.absage(), "Ich sage ab.\n> Ihr Termin am 03.12. um 10:00", heute), ("", ""))
+
+    def test_sicherer_treffer_wird_sofort_freigegeben(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        self.eintrag("Termin: Max Muster", 2026, 11, 27, 14, 20)
+        self.eintrag("Termin:", 2026, 11, 27, 16, 0)
+        self.wuensche = [self.absage(27, 11, "14:20")]
+        ergebnis, _ = self.suche("Hallo,\nden Termin heute um 14:20 Uhr sage ich ab, es geht nicht.\nGruß")
+        wunsch = ergebnis["wishes"][0]
+        self.assertEqual((wunsch["cancel"]["state"], wunsch["cancel"]["when"], wunsch["options"]), ("freigegeben", "27.11.2026 14:20", []))
+        self.assertEqual(self.freigaben, [("Termin: Erika Beispiel", "Abgesagt per Mail am 27.11.2026 09:00")])
+        self.assertTrue(self.hinweise()[0].startswith("HEUTE frei: Absage per Mail: Termin am 27.11.2026 14:20"))
+        self.assertNotIn("Erika", " ".join(self.hinweise()))
+        self.suche("Hallo,\nden Termin heute um 14:20 Uhr sage ich ab, es geht nicht.")
+        self.assertEqual(len(self.freigaben), 1)                        # nur einmal
+
+    def test_ohne_uhrzeit_reicht_ein_einziger_termin_am_tag(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 11, 0)
+        self.wuensche = [self.absage()]
+        ergebnis, _ = self.suche("Der heutige Termin passt mir nicht mehr, ich sage ihn ab.")
+        self.assertEqual(ergebnis["wishes"][0]["cancel"]["state"], "freigegeben")
+
+    def test_nur_nachname_mehrere_treffer_oder_vorbehalt_nur_mit_knopf(self):
+        self.eintrag("Termin: Frau Beispiel", 2026, 11, 27, 14, 20)
+        self.wuensche = [self.absage(27, 11, "14:20")]
+        ergebnis, ctx = self.suche("Den Termin heute um 14:20 Uhr kann ich nicht wahrnehmen, bitte absagen.")
+        absage = ergebnis["wishes"][0]["cancel"]
+        self.assertEqual((absage["state"], absage["pick"], len(absage["options"]), self.freigaben), ("offen", "", 1, []))
+        # Die MFA drückt „Freigeben“: der Eintrag wird aus dem aktuellen Kalender genommen, nie aus dem Browser.
+        with self.assertRaisesRegex(ValueError, "geändert"):
+            A.release_cancel(ctx, 0, "gibt-es-nicht")
+        self.assertEqual(A.release_cancel(ctx, 0, absage["options"][0]["id"]), {"state": "freigegeben", "when": "27.11.2026 14:20"})
+        self.assertEqual(len(self.freigaben), 1)
+
+        self.setUp()
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 10, 0)
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 0)
+        self.wuensche = [self.absage()]
+        absage = self.suche("Heute sage ich ab.", quelle="7-2")[0]["wishes"][0]["cancel"]
+        self.assertEqual((absage["state"], len(absage["options"]), self.freigaben), ("offen", 2, []))
+
+        self.setUp()
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        self.wuensche = [self.absage(27, 11, "14:20")]
+        absage = self.suche("Ich sage heute um 14:20 Uhr vielleicht ab.", quelle="7-3")[0]["wishes"][0]["cancel"]
+        self.assertEqual((absage["state"], self.freigaben), ("offen", []))
+
+    def test_vergangener_termin_wird_nicht_freigegeben(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 8, 0)
+        self.wuensche = [self.absage(27, 11, "08:00")]
+        absage = self.suche("Den Termin heute um 8:00 Uhr sage ich ab.")[0]["wishes"][0]["cancel"]
+        self.assertEqual((absage["state"], self.freigaben), ("vorbei", []))
+
+    def test_absage_mit_neuem_wunsch_anlass_aus_dem_bisherigen_termin(self):
+        self.merkmale = [{"id": "urgent", "state": "reported", "label": "Dringend", "evidence": "Schnupfen"}]
+        self.eintrag("sTermin: Erika Beispiel", 2026, 12, 2, 11, 0)
+        self.plaetze = [platz("termin:", 2026, 12, 8, 9, 0), platz("stermin:", 2026, 12, 9, 9, 0), platz("akut:", 2026, 11, 30, 13, 0)]
+        neu = dict(A.blank_wish("Absenderin"), kind="akut", more=False)
+        self.wuensche = [self.absage(2, 12, "11:00"), neu]
+        ergebnis, _ = self.suche("Am 02.12. um 11 Uhr schaffe ich es nicht, wegen Schnupfen sage ich ab. Bitte geben Sie mir einen anderen Termin.")
+        absage, wunsch = ergebnis["wishes"]
+        self.assertEqual((absage["cancel"]["state"], self.freigaben[0][0]), ("freigegeben", "sTermin: Erika Beispiel"))
+        # Der Grund der Absage macht keinen Akuttermin; der Anlass kommt aus dem bisherigen Termin.
+        self.assertEqual(wunsch["label"], "Vorsorge")
+        self.assertIn("Anlass aus dem bisherigen Termin", wunsch["hint"])
+        self.assertIn("Dringlichkeit", wunsch["hint"])
+        self.assertEqual([o["time"] for o in wunsch["options"]], ["09:00", "09:00"])
+        self.assertEqual(A.kind_of_old(CFG, "Akut:", "vorsorge"), "manuell")
+        self.assertEqual(A.kind_of_old(CFG, "Schw:", "vorsorge"), "manuell")
+
+    def test_regel_fuer_den_antwortentwurf(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        self.wuensche = [self.absage(27, 11, "14:20")]
+        regel = A.reply_rule({"subject": "Termin", "original": "Ich sage den Termin heute um 14:20 Uhr ab.", "sender": "Erika Beispiel <e@example.org>",
+                              "to": "e@example.org", "source": "7-9"}, 60)
+        self.assertIn("ist abgesagt und im Kalender freigegeben", regel)
+
+    # --- Im Hintergrund, beim Eingang der Mail
+
+    def eingang(self, text, absender="Erika Beispiel <erika@example.org>", anhang=False):
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"], nachricht["Subject"] = absender, "praxis@example.org", "<frei@example.org>", "Termin heute"
+        nachricht.set_content(text)
+        if anhang:
+            nachricht.add_attachment(b"%PDF", maintype="application", subtype="pdf", filename="befund.pdf")
+        roh = nachricht.as_bytes()
+        test = self
+        self.ablage, self.bestaetigungen, self.marken = [], [], []
+
+        class Postfach:
+            normalise_times = True
+
+            def select_folder(self, *args, **kw):
+                return {b"UIDVALIDITY": 7}
+
+            def search(self, kriterien):
+                return [5]
+
+            def fetch(self, uids, teile):
+                return {5: {b"INTERNALDATE": JETZT - dt.timedelta(minutes=10), b"RFC822.SIZE": len(roh), b"BODY[]": roh}}
+
+            def add_flags(self, uids, flags):
+                test.marken.append(tuple(flags))
+
+            def append(self, *args, **kw):
+                pass
+
+        @contextlib.contextmanager
+        def postfach():
+            yield Postfach(), {"sender": "praxis@example.org", "host": "mail.example.org", "username": "praxis@example.org"}, "Entwürfe"
+
+        def bestaetigung(cfg, password, recipient, mid, lines, words):
+            test.bestaetigungen.append((recipient, lines, words["subject"]))
+            return EmailMessage()
+        A.ack = bestaetigung
+        ausgang = sys.modules["outbound"]
+        ausgang.move_original = lambda c, valid, uid, ziel: test.ablage.append((valid, uid, ziel))
+        ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
+        A.wishes = self.alt["wishes"]
+        A._wishes.clear()
+        A._incoming["next"] = 0
+        return postfach
+
+    def modellantwort(self, weitere=False, **zeile):
+        termin = {"person": "Absenderin", "art": "allgemein", "aktion": "absagen", "jahr": 0, "schwanger": "nein", "arzt": [], "wochentage": [],
+                  "wochentage_fest": False, "tag": 27, "monat": 11, "datum_von": "", "datum_bis": "", "von": "14:20", "bis": "",
+                  "zeit_sonstig": False, "alt_datum": "2026-11-27", "alt_uhrzeit": "14:20"}
+        termin.update(zeile)
+        MODEL.update(reply={"termine": [termin], "weitere_anliegen": weitere}, fail=False, calls=0)
+
+    def hintergrund(self, postfach):
+        with contextlib.closing(A.journal()) as db:
+            A.cancel_incoming(db, postfach, int(JETZT.timestamp()))
+
+    def test_absage_wird_beim_eingang_freigegeben_beantwortet_und_abgelegt(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        postfach = self.eingang("Hallo Praxisteam,\nmein Termin heute um 14:20 Uhr klappt nicht, ich sage ihn hiermit ab.\nGruß\nErika Beispiel")
+        self.modellantwort()
+        self.hintergrund(postfach)
+        self.assertEqual(len(self.freigaben), 1)
+        self.assertEqual(self.bestaetigungen, [("erika@example.org", ["Wir haben Ihren Termin am 27.11.2026 14:20 wie gewünscht abgesagt. Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet."], "Ihre Terminabsage")])
+        self.assertEqual((self.ablage, self.marken), ([(7, 5, "Erledigt")], [(b"\\Seen", b"$Johm")]))
+        A._incoming["next"] = 0
+        self.hintergrund(postfach)                                       # jede Mail nur einmal
+        self.assertEqual((MODEL["calls"], len(self.freigaben)), (1, 1))
+        # Beim Öffnen sieht die MFA, was John getan hat.
+        A.wishes = lambda *args: [self.absage(27, 11, "14:20")]
+        absage = self.suche("den Termin heute um 14:20 Uhr sage ich ab, es geht nicht.", quelle="7-5")[0]["wishes"][0]["cancel"]
+        self.assertEqual((absage["state"], len(self.freigaben)), ("freigegeben", 1))
+
+    def test_weiteres_anliegen_freigabe_ja_antwort_und_ablage_nein(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab. Und wäre ein Überweisungsschein möglich?")
+        self.modellantwort(weitere=True)
+        self.hintergrund(postfach)
+        self.assertEqual((len(self.freigaben), self.bestaetigungen, self.ablage), (1, [], []))
+
+        self.setUp()
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab.", anhang=True)
+        self.modellantwort()
+        self.hintergrund(postfach)
+        self.assertEqual((len(self.freigaben), self.bestaetigungen, self.ablage), (1, [], []))
+
+    def test_ohne_absagewort_kein_modellaufruf_nicht_sicher_nur_hinweis(self):
+        postfach = self.eingang("Können Sie mir einen Termin nächste Woche geben?")
+        self.modellantwort()
+        self.hintergrund(postfach)
+        self.assertEqual(MODEL["calls"], 0)
+        self.setUp()
+        self.eintrag("Termin: Frau Beispiel", 2026, 11, 27, 14, 20)
+        postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab.")
+        self.modellantwort()
+        self.hintergrund(postfach)
+        self.assertEqual((self.freigaben, self.bestaetigungen), ([], []))
+        self.assertIn("nicht sicher gefunden", self.hinweise()[0])
+
+    def test_absage_vor_dem_termin_erst_danach_gelesen(self):
+        # Eingegangen um 8:50, Termin um 8:55, gelesen um 9:00.
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 8, 55)
+        postfach = self.eingang("Den Termin heute um 8:55 Uhr sage ich ab.")
+        self.modellantwort(von="08:55", alt_uhrzeit="08:55")
+        self.hintergrund(postfach)
+        self.assertEqual((self.freigaben, self.bestaetigungen), ([], []))
+        self.assertIn("ging am 27.11.2026 08:50 vor dem Termin am 27.11.2026 08:55 ein", self.hinweise()[0])
+
+    # --- Fachgebiet (J42)
+
+    def test_fachgebiet_geht_als_satz_an_die_lesehilfe(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("reading_echt", ROOT / "quelle" / "reading.py")
+        lesen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lesen)
+        merkmale = [{"id": "urgent"}, {"id": "pregnancy"}]
+        alt = A.settings
+        try:
+            A.settings = lambda: {"fachgebiet": "Gynäkologie und  Geburtshilfe"}
+            satz = lesen.area_rule(merkmale)
+            self.assertIn("Praxis für Gynäkologie und Geburtshilfe", satz)
+            self.assertIn("Grund einer Absage", satz)
+            self.assertEqual(lesen.area_rule([{"id": "pregnancy"}]), "")
+            A.settings = lambda: {}
+            self.assertEqual(lesen.area_rule(merkmale), "")
+        finally:
+            A.settings = alt
+
+
+class KiHinweis(unittest.TestCase):
+    """J43: Jede Mail, die John ohne Klick der MFA verschickt, nennt am Ende, dass eine KI sie geschrieben hat."""
+
+    def senden(self, words):
+        gesendet = []
+
+        class Smtp:
+            def __init__(self, *args, **kw):
+                pass
+
+            def starttls(self, **kw):
+                pass
+
+            def login(self, *args):
+                pass
+
+            def send_message(self, nachricht, **kw):
+                gesendet.append(nachricht.get_content())
+
+            def close(self):
+                pass
+        alt = A.smtplib
+        A.smtplib = types.SimpleNamespace(SMTP=Smtp)
+        try:
+            A.ack({"sender": "praxis@example.org", "host": "mail.example.org", "username": "praxis@example.org"}, "geheim",
+                  "erika@example.org", "<x@example.org>", ["Wir haben Ihren Termin am 03.12.2026 10:40 wie gewünscht abgesagt."], words)
+        finally:
+            A.smtplib = alt
+        return gesendet[0]
+
+    def test_hinweis_steht_vor_der_grussformel(self):
+        text = self.senden(dict(wording.DE, hello="Guten Tag Erika Beispiel,"))
+        self.assertEqual(text.strip(), "Guten Tag Erika Beispiel,\n\nWir haben Ihren Termin am 03.12.2026 10:40 wie gewünscht abgesagt.\n\n"
+                         "Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben. Bei Fragen erreichen Sie unser Team wie gewohnt.\n\n"
+                         "Freundliche Grüße\nIhr Praxisteam")
+
+    def test_angebote_von_vor_0_7_bekommen_den_hinweis_trotzdem(self):
+        alt = {k: v for k, v in wording.DE.items() if k not in ("ai_note", "staff_more")}
+        self.assertIn("KI-Assistent der Praxis", self.senden(alt))
+        englisch = {k: v for k, v in wording.EN.items() if k not in ("ai_note", "staff_more")}
+        self.assertIn("the practice's AI assistant", self.senden(englisch))
+
 
 if __name__ == "__main__":
     unittest.main()

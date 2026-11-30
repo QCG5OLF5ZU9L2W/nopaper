@@ -61,6 +61,22 @@ def validate_signals(raw,signals,ctx):
         else:invalid.append(rule)
     return found,invalid
 
+def area():
+    """The specialty of the practice from the settings (J42). Empty without calendar settings."""
+    try:
+        import appointments
+        value=appointments.settings().get("fachgebiet","")
+    except Exception:
+        return ""
+    return " ".join(value.split())[:80] if isinstance(value,str) else ""
+
+def area_rule(signals):
+    """One sentence for the model: urgency means complaints this practice treats, not the reason for a cancellation (J42)."""
+    field=area()
+    if not field or not any(r["id"]=="urgent" for r in signals):return ""
+    return (f"\nDie Praxis ist eine Praxis für {field}. Das Merkmal urgent gilt nur für Beschwerden, deretwegen die Person in dieser "
+            "Praxis vorstellig werden will; der Grund einer Absage und Beschwerden außerhalb dieses Fachgebiets sind kein Treffer für urgent.")
+
 def interpret(ctx):
     signals=rules()
     pair=object_schema({"state":{"type":"string","enum":["none","reported","uncertain"]},"evidence":{"type":"string"}})
@@ -83,7 +99,7 @@ new für einen Terminwunsch, die Bitte um Untersuchung oder Kontrolle, die Frage
 die Nennung eigener Zeitfenster (Beispiel: „Ich habe am Dienstag zwischen 14 und 16 Uhr Zeit“, auch als kurze
 Antwort in einem laufenden Vorgang) und ebenso, wenn angebotene Termine abgelehnt werden, der Terminwunsch
 aber fortbesteht (Beispiel: „Beide Termine passen leider nicht“), change für eine Terminverlegung, cancel für eine Absage, uncertain
-wenn ein Terminbezug möglich ist, sonst none.""",
+wenn ein Terminbezug möglich ist, sonst none."""+area_rule(signals),
                    {"signals":signals,"subject":ctx["subject"],"body":ctx["original"]}, 10000,schema)
     lang = result.get("lang","")
     body = result.get("translation")
