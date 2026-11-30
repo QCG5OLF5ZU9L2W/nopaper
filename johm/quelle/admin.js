@@ -1,0 +1,198 @@
+"use strict";
+// Settings of the calendar extension. Everything is built with DOM methods; no value is ever put into markup.
+const $ = id => document.getElementById(id);
+const S = {settings: null, rev: 0, sources: {}, fixed: {}, history: [], found: null, dirty: false};
+
+function el(tag, attrs, kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "on") for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
+    else if (k === "text") node.textContent = v;
+    else if (v === true) node.setAttribute(k, "");
+    else if (v !== false && v != null) node.setAttribute(k, v);
+  }
+  for (const kid of [].concat(kids || [])) if (kid != null) node.append(kid);
+  return node;
+}
+const note = (text, kind) => { const s = $("status"); s.textContent = text; s.dataset.kind = kind || ""; };
+const changed = () => { S.dirty = true; note("Ungespeicherte Änderungen.", "warn"); };
+async function api(action, body) {
+  const opt = {cache: "no-store"};
+  if (body) { opt.method = "POST"; opt.headers = {"Content-Type": "application/json"}; opt.body = JSON.stringify(body); }
+  const r = await fetch("api/" + action, opt);
+  if (!r.ok) throw new Error(await r.text() || ("Fehler " + r.status));
+  return r.json();
+}
+const fold = t => String(t).trim().toLowerCase();
+const S_ = () => S.settings;
+
+function section(title, hint, kids) {
+  return el("section", {class: "box"}, [el("h2", {text: title}), hint ? el("p", {class: "hint", text: hint}) : null, ...kids]);
+}
+function source(key) {
+  const src = S.sources[key] || "fehlt";
+  return el("span", {class: "src", title: "Woher der Wert kommt", text: src === "Admin" ? "hier eingestellt" : src === "Datei" ? "aus kalender.json" : "fehlt"});
+}
+function numberField(label, key, min, max) {
+  return el("label", {}, [label + " ", el("input", {type: "number", min, max, value: S_()[key] ?? "", on: {input: e => { S_()[key] = Number(e.target.value); changed(); }}}), source(key)]);
+}
+function chips(options, chosen, onToggle, label) {
+  return el("div", {class: "chips", role: "group", "aria-label": label}, options.map(o => {
+    const on = chosen.some(c => fold(c) === fold(o));
+    return el("button", {type: "button", "aria-pressed": String(on), text: o, on: {click: () => { onToggle(o, !on); render(); changed(); }}});
+  }));
+}
+function rasters() {
+  const all = new Map();
+  const add = t => { if (t && !all.has(fold(t))) all.set(fold(t), t.trim()); };
+  (S_().free_titles || []).forEach(add);
+  (S_().doctors || []).forEach(d => (d.rasters || []).forEach(add));
+  Object.values(S_().appointment_types || {}).forEach(k => (k.free_titles || []).forEach(add));
+  if (S.found) S.found.forEach(c => Object.keys(c.rasters).forEach(add));
+  return [...all.values()].sort((a, b) => a.localeCompare(b, "de"));
+}
+function rasterCount(t) {
+  if (!S.found) return null;
+  return S.found.filter(c => (S_().calendars || []).some(x => x.path === c.path)).reduce((n, c) => n + (c.rasters[t] || 0), 0);
+}
+
+function renderOperation() {
+  const s = S_();
+  return section("Betrieb", "Vorschau: John zeigt Vorschläge, reserviert und bucht aber nichts. Live: John reserviert beim Senden und wertet Antworten aus.", [
+    el("div", {class: "row"}, [
+      el("label", {}, [el("input", {type: "radio", name: "mode", checked: s.mode === "preview", on: {change: () => { s.mode = "preview"; changed(); }}}), " Vorschau"]),
+      el("label", {}, [el("input", {type: "radio", name: "mode", checked: s.mode === "live", on: {change: () => { s.mode = "live"; changed(); }}}), " Live"]),
+      source("mode")]),
+    el("label", {}, ["Postfächer mit Kalender (eine Adresse je Zeile) ", source("mailboxes"),
+      el("textarea", {rows: 2, on: {input: e => { s.mailboxes = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.mailboxes || []).join("\n"))]),
+    el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460),
+      numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120)])]);
+}
+
+function renderCalendars() {
+  const s = S_();
+  s.calendars = s.calendars || [];
+  const rows = [];
+  const known = new Map((S.found || []).map(c => [c.path, c]));
+  const paths = [...new Set([...s.calendars.map(c => c.path), ...known.keys()])];
+  for (const path of paths) {
+    const f = known.get(path), entry = s.calendars.find(c => c.path === path);
+    const swatch = el("span", {class: "swatch"}); if (f && f.color) swatch.style.background = f.color;
+    const total = f ? Object.values(f.rasters).reduce((a, b) => a + b, 0) : null;
+    rows.push(el("tr", {class: entry ? "" : "off"}, [
+      el("td", {}, el("input", {type: "checkbox", checked: !!entry, "aria-label": "Kalender prüfen", on: {change: e => {
+        if (e.target.checked) s.calendars.push({path, label: (f && f.name || path).slice(0, 20)}); else s.calendars = s.calendars.filter(c => c.path !== path);
+        render(); changed(); }}})),
+      el("td", {}, [swatch, " ", f ? f.name : path, el("div", {class: "hint", text: path})]),
+      el("td", {}, entry ? el("input", {type: "text", maxlength: 20, value: entry.label, "aria-label": "Kürzel", on: {input: e => { entry.label = e.target.value; changed(); }}}) : ""),
+      el("td", {}, entry ? el("select", {"aria-label": "Art", on: {change: e => { entry.blocks_only = e.target.value === "block"; if (!entry.blocks_only) delete entry.blocks_only; changed(); }}}, [
+        el("option", {value: "slots", selected: !entry.blocks_only, text: "Termine"}), el("option", {value: "block", selected: !!entry.blocks_only, text: "nur Sperrhinweise"})]) : ""),
+      el("td", {text: f ? (f.writable ? "ja" : "nein") : "?"}),
+      el("td", {text: total == null ? "?" : String(total)})]));
+  }
+  return section("Kalender", "Welche Nextcloud-Kalender John liest. Das Kürzel erscheint in Johns Vorschlägen und dient der Zuordnung zu Behandlern. „Nur Sperrhinweise“: Einträge dort sperren Zeiten, sind aber keine Plätze.", [
+    el("div", {class: "row"}, [el("button", {type: "button", text: S.found ? "Erneut aus Nextcloud lesen" : "Kalender aus Nextcloud lesen", on: {click: discover}}), source("calendars")]),
+    el("table", {class: "grid"}, [el("thead", {}, el("tr", {}, ["prüfen", "Kalender", "Kürzel", "Art", "Schreibrecht", "freie Raster (8 Wochen)"].map(t => el("th", {text: t})))), el("tbody", {}, rows)])]);
+}
+
+function renderRasters() {
+  const s = S_();
+  s.free_titles = s.free_titles || [];
+  const list = rasters();
+  return section("Raster", "Rastertitel, die einen freien Platz bedeuten (Titel mit Doppelpunkt, z. B. „Termin:“). Nur markierte Raster bietet John per Mail an. Eintragen aus dem Chat geht in jedes freie Raster.", [
+    el("table", {class: "grid"}, [el("thead", {}, el("tr", {}, ["frei für Vorschläge", "Raster", "gefunden"].map(t => el("th", {text: t})))),
+      el("tbody", {}, list.map(t => el("tr", {}, [
+        el("td", {}, el("input", {type: "checkbox", checked: s.free_titles.some(x => fold(x) === fold(t)), "aria-label": "frei für Vorschläge", on: {change: e => {
+          s.free_titles = s.free_titles.filter(x => fold(x) !== fold(t)); if (e.target.checked) s.free_titles.push(t); render(); changed(); }}})),
+        el("td", {text: t}), el("td", {text: rasterCount(t) == null ? "?" : String(rasterCount(t))})])))]),
+    el("div", {class: "row"}, [el("input", {type: "text", id: "newraster", placeholder: "weiteres Raster, z. B. Vorsorge:", maxlength: 16}),
+      el("button", {type: "button", text: "hinzufügen", on: {click: () => { const v = $("newraster").value.trim(); if (!/^[^\s:]{1,15}:$/.test(v)) { note("Raster als Wort mit Doppelpunkt eingeben.", "error"); return; }
+        s.free_titles.push(v); render(); changed(); }}}), source("free_titles")])]);
+}
+
+function renderKinds() {
+  const s = S_();
+  s.appointment_types = s.appointment_types || {};
+  const free = s.free_titles || [];
+  const rows = Object.entries(s.appointment_types).map(([key, k]) => el("div", {class: "card"}, [
+    el("div", {class: "row"}, [
+      el("label", {}, ["Bezeichnung für Patientinnen ", el("input", {type: "text", value: k.label || "", maxlength: 60, on: {input: e => { k.label = e.target.value; changed(); }}})]),
+      el("span", {class: "hint", text: "Kennung: " + key}),
+      el("label", {}, [el("input", {type: "radio", name: "urgent", checked: k.urgent === true, on: {change: () => { Object.values(s.appointment_types).forEach(x => delete x.urgent); k.urgent = true; changed(); }}}), " Akut"]),
+      el("label", {}, ["eigene Frist (Stunden) ", el("input", {type: "number", min: 1, max: s.hold_hours || 120, value: k.hold_hours ?? "", on: {input: e => { if (e.target.value) k.hold_hours = Number(e.target.value); else delete k.hold_hours; changed(); }}})]),
+      el("button", {type: "button", class: "quiet", text: "entfernen", on: {click: () => { if (confirm("Terminart „" + (k.label || key) + "“ entfernen?")) { delete s.appointment_types[key]; render(); changed(); } }}})]),
+    chips(free, k.free_titles || [], (t, on) => { k.free_titles = (k.free_titles || []).filter(x => fold(x) !== fold(t)); if (on) k.free_titles.push(t); }, "Raster der Terminart")]));
+  return section("Terminarten", "Was John in Mails erkennt und anbietet. Jede Terminart besteht aus einem oder mehreren freien Rastern. Ohne genannten Anlass sucht John in allen freien Rastern.", [
+    ...rows,
+    el("div", {class: "row"}, [el("input", {type: "text", id: "newkind", placeholder: "Kennung, z. B. vorsorge", maxlength: 20}),
+      el("button", {type: "button", text: "Terminart hinzufügen", on: {click: () => { const v = $("newkind").value.trim().toLowerCase();
+        if (!/^[a-z0-9_]{1,20}$/.test(v) || v === "allgemein" || v === "manuell" || s.appointment_types[v]) { note("Kennung: Kleinbuchstaben, Ziffern, _; nicht doppelt.", "error"); return; }
+        s.appointment_types[v] = {label: "", free_titles: []}; render(); changed(); }}}), source("appointment_types")]),
+    el("label", {}, ["Freie Tage zusätzlich zu den bundesweiten Feiertagen (je Zeile JJJJ-MM-TT, jährlich MM-TT) ", source("extra_holidays"),
+      el("textarea", {rows: 3, on: {input: e => { s.extra_holidays = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.extra_holidays || []).join("\n"))])]);
+}
+
+function renderDoctors() {
+  const s = S_();
+  s.doctors = s.doctors || [];
+  const labels = (s.calendars || []).map(c => c.label);
+  const list = rasters();
+  return section("Behandler", "Wem ein Platz gehört, entscheidet sein Raster. Der Kalender zählt nur für Raster, die niemandem zugeordnet sind.", [
+    ...s.doctors.map((d, i) => el("div", {class: "card"}, [
+      el("div", {class: "row"}, [el("label", {}, ["Name ", el("input", {type: "text", value: d.name || "", maxlength: 60, on: {input: e => { d.name = e.target.value; changed(); }}})]),
+        el("button", {type: "button", class: "quiet", text: "entfernen", on: {click: () => { if (confirm("„" + (d.name || "Behandler") + "“ entfernen?")) { s.doctors.splice(i, 1); render(); changed(); } }}})]),
+      el("div", {class: "hint", text: "Raster"}), chips(list, d.rasters || [], (t, on) => { d.rasters = (d.rasters || []).filter(x => fold(x) !== fold(t)); if (on) d.rasters.push(t); }, "Raster von " + d.name),
+      el("div", {class: "hint", text: "Kalender"}), chips(labels, d.calendars || [], (t, on) => { d.calendars = (d.calendars || []).filter(x => x !== t); if (on) d.calendars.push(t); }, "Kalender von " + d.name)])),
+    el("div", {class: "row"}, [el("button", {type: "button", text: "Behandler hinzufügen", on: {click: () => { s.doctors.push({name: "", rasters: [], calendars: []}); render(); changed(); }}}), source("doctors")])]);
+}
+
+function renderForward() {
+  const s = S_();
+  s.forward_recipients = s.forward_recipients || [];
+  return section("Weiterleiten", "Empfänger, die im Mailarbeitsplatz beim Weiterleiten als Knopf erscheinen. Andere Adressen können dort trotzdem eingegeben werden.", [
+    ...s.forward_recipients.map((r, i) => el("div", {class: "row"}, [
+      el("input", {type: "text", value: r.name || "", placeholder: "Name", maxlength: 60, "aria-label": "Name", on: {input: e => { r.name = e.target.value; changed(); }}}),
+      el("input", {type: "email", value: r.address || "", placeholder: "Adresse", "aria-label": "Adresse", on: {input: e => { r.address = e.target.value.trim(); changed(); }}}),
+      el("button", {type: "button", class: "quiet", text: "entfernen", on: {click: () => { s.forward_recipients.splice(i, 1); render(); changed(); }}})])),
+    el("div", {class: "row"}, [el("button", {type: "button", text: "Empfänger hinzufügen", on: {click: () => { s.forward_recipients.push({name: "", address: ""}); render(); changed(); }}}), source("forward_recipients")])]);
+}
+
+function renderFooter() {
+  const fixed = Object.entries(S.fixed).filter(([, v]) => v).map(([k, v]) => el("li", {text: k + ": " + v}));
+  const hist = S.history.slice().reverse().map(h => el("li", {text: new Date(h.at * 1000).toLocaleString("de-DE") + " · " + h.by + " · " + (h.keys.join(", ") || "keine Änderung")}));
+  return [
+    el("div", {class: "actions sticky"}, [el("button", {type: "button", text: "Prüfen", on: {click: () => run("pruefen")}}),
+      el("button", {type: "button", text: "Speichern", on: {click: () => run("speichern")}}), el("pre", {id: "report"})]),
+    section("Nur auf dem Server", "Diese Werte stehen in kalender.json und werden hier nicht geändert. Kennwörter und Schlüssel erscheinen nie auf dieser Seite.", [el("ul", {}, fixed)]),
+    section("Letzte Änderungen", null, [hist.length ? el("ul", {}, hist) : el("p", {class: "hint", text: "Noch nichts hier gespeichert."})])];
+}
+
+function render() {
+  const y = window.scrollY;
+  $("admin").replaceChildren(renderOperation(), renderCalendars(), renderRasters(), renderKinds(), renderDoctors(), renderForward(), ...renderFooter());
+  window.scrollTo(0, y);
+}
+
+async function discover() {
+  note("Kalender werden aus Nextcloud gelesen …");
+  try { S.found = (await api("kalender")).calendars; render(); note(S.found.length + " Kalender gefunden. Raster der nächsten acht Wochen gezählt.", "ok"); }
+  catch (e) { note(e.message, "error"); }
+}
+async function run(action) {
+  note(action === "pruefen" ? "Einstellungen werden gegen Nextcloud geprüft …" : "Einstellungen werden geprüft und gespeichert …");
+  $("report").textContent = "";
+  try {
+    const r = await api(action, {settings: S.settings, rev: S.rev});
+    $("report").textContent = (r.report || []).join("\n");
+    if (action === "speichern") { S.rev = r.rev; S.dirty = false; await load(true); note("Gespeichert. John arbeitet ab sofort mit diesen Einstellungen.", "ok"); }
+    else note("Prüfung bestanden. Noch nicht gespeichert.", "ok");
+  } catch (e) { note(e.message, "error"); }
+}
+async function load(keep) {
+  const r = await api("stand");
+  Object.assign(S, {settings: r.settings, rev: r.rev, sources: r.sources, fixed: r.fixed, history: r.history});
+  render();
+  if (!keep) note("Geladen. Zum Abgleich mit Nextcloud „Kalender aus Nextcloud lesen“.");
+}
+window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+load().catch(e => note(e.message, "error"));
