@@ -3,6 +3,7 @@
 """Offline-Tests der Kalender-Erweiterung. Postfach, Kalender und Sprachmodell sind Stellvertreter.
 Es werden ausschliesslich erfundene Daten verwendet."""
 import contextlib
+import io
 import datetime as dt
 import json
 import os
@@ -455,6 +456,36 @@ class Texte(unittest.TestCase):
         self.assertEqual(A.subject_commands("Terminbestätigung [OK AAAAAAAAAA]"), {"AAAAAAAAAA": "OK"})
         self.assertEqual(A.subject_commands("Terminabsage [NO AAAAAAAAAA BBBBBBBBBB]"), {"AAAAAAAAAA": "NO", "BBBBBBBBBB": "NO"})
         self.assertEqual(A.subject_commands("Re: Ihr Termin"), {})
+
+
+class Wochen(unittest.TestCase):
+    """Wochenangaben rechnet der Code, nicht das Modell (Anlass: „nächste Woche (oder danach)“ an einem Montag)."""
+    MONTAG = dt.datetime(2027, 3, 1, 17, 0)
+
+    def test_wochen(self):
+        w = lambda text: A.week_window(text, self.MONTAG)
+        self.assertEqual(w("ob nächste Woche (oder danach) ein kurzfristiger Termin möglich wäre"), ("2027-03-08", ""))
+        self.assertEqual(w("Geht es kommende Woche?"), ("2027-03-08", "2027-03-14"))
+        self.assertEqual(w("übernächste Woche wäre gut"), ("2027-03-15", "2027-03-21"))
+        self.assertEqual(w("noch diese Woche"), ("2027-03-01", "2027-03-07"))
+        self.assertEqual(w("ab nächster Woche jederzeit"), ("2027-03-08", ""))
+        self.assertEqual(w("diese oder nächste Woche"), ("2027-03-01", "2027-03-14"))
+        self.assertIsNone(w("nicht diese Woche, eher übernächste Woche"))
+        self.assertIsNone(w("bitte zeitnah"))
+        self.assertEqual(A.week_window("diese Woche", dt.datetime(2027, 3, 4, 9, 0)), ("2027-03-04", "2027-03-07"))
+
+    def test_lesen_ersetzt_die_falsch_gezaehlte_woche(self):
+        alt = A.HTTP
+        zeile = {"person": "Absenderin", "art": "allgemein", "aktion": "neu", "jahr": 0, "schwanger": "nein", "arzt": [], "wochentage": [],
+                 "wochentage_fest": False, "tag": 0, "monat": 0, "datum_von": "2027-03-02", "datum_bis": "2027-03-08", "von": "", "bis": "",
+                 "zeit_sonstig": False, "alt_datum": "", "alt_uhrzeit": ""}
+        antwort = json.dumps({"done": True, "message": {"content": json.dumps({"termine": [zeile], "weitere_anliegen": False})}}).encode()
+        A.HTTP = types.SimpleNamespace(open=lambda *a, **k: contextlib.closing(io.BytesIO(antwort)))
+        try:
+            gefunden = A.read_wishes("Hallo, ist nächste Woche (oder danach) ein Termin möglich?", self.MONTAG, CFG, True)
+        finally:
+            A.HTTP = alt
+        self.assertEqual((gefunden[0]["date_from"], gefunden[0]["date_to"]), ("2027-03-08", ""))
 
 
 class Antworten(unittest.TestCase):

@@ -10,6 +10,10 @@ Neueste Fassung zuerst. Die Nummern J1–J48 verweisen auf die Entscheidungen in
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
 
+## 0.8.2 (2026-11-30)
+
+- **Fehler behoben: Wochenangaben** (J5): „nächste Woche (oder danach)“ an einem Montag wurde zu morgen bis in sieben Tagen. Jetzt rechnet der Code die Kalenderwoche aus („diese“, „nächste“, „kommende“, „übernächste Woche“), und „oder danach“ lässt das Ende offen.
+
 ## 0.8.1 (2026-11-30)
 
 Auf Anweisung des Verantwortlichen („so bauen wir das bitte“).
