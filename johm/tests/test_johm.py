@@ -212,64 +212,6 @@ class Suche(unittest.TestCase):
         self.assertEqual(self.alter_termin(eintraege, old_date="2026-12-08")[0], [("Termin: Erika Beispiel", True)])
         self.assertEqual(self.alter_termin(eintraege[1:], old_date="2026-12-08", old_time="10:00")[0], [("Termin: Max Muster", False)])
 
-    # --- Absage und neuer Wunsch in einer Mail sind eine Verlegung (J37)
-
-    def zeile(self, **werte):
-        leer = {"person": "Absenderin", "art": "allgemein", "aktion": "neu", "jahr": 0, "schwanger": "nein", "arzt": [], "wochentage": [],
-                "wochentage_fest": False, "tag": 0, "monat": 0, "datum_von": "", "datum_bis": "", "von": "", "bis": "", "zeit_sonstig": False,
-                "alt_datum": "", "alt_uhrzeit": ""}
-        return dict(leer, **werte)
-
-    def lesen(self, *zeilen):
-        MODEL["reply"] = {"termine": list(zeilen)}
-        return A.read_wishes("Ich muss meinen Termin absagen und bitte um einen neuen.", JETZT, CFG, True)
-
-    def test_absage_mit_neuem_wunsch_wird_verlegung(self):
-        for absage in (self.zeile(aktion="absagen", alt_datum="2026-11-30", alt_uhrzeit="15:00"),
-                       self.zeile(aktion="absagen", tag=30, monat=11, von="15:00", zeit_sonstig=True)):
-            wuensche = self.lesen(absage, self.zeile(art="vorsorge"))
-            self.assertEqual(len(wuensche), 1)
-            w = wuensche[0]
-            self.assertEqual((w["action"], w["old_date"], w["old_time"], w["kind"]), ("verschieben", "2026-11-30", "15:00", "vorsorge"))
-            self.assertTrue(w["hint"].startswith("Verlegung"))
-
-    def test_absage_mit_zwei_neuen_wuenschen_bleibt_bei_der_mfa(self):
-        wuensche = self.lesen(self.zeile(aktion="absagen", alt_datum="2026-11-30"), self.zeile(art="vorsorge"), self.zeile())
-        self.assertEqual([w["action"] for w in wuensche], ["absagen", "neu", "neu"])
-        self.assertEqual(wuensche[0]["kind"], "manuell")
-
-    def test_absage_und_wunsch_verschiedener_personen_bleiben_getrennt(self):
-        wuensche = self.lesen(self.zeile(aktion="absagen", alt_datum="2026-11-30"), self.zeile(person="Tochter"))
-        self.assertEqual([w["action"] for w in wuensche], ["absagen", "neu"])
-
-    def verlegung(self, titel, art):
-        eintrag = dict(start=stempel(2026, 11, 30, 15, 0), end=stempel(2026, 11, 30, 15, 15), title=titel, calendar="A", raster=True, free=False,
-                       path="termine_a", href="/alt.ics")
-        A.client = lambda: types.SimpleNamespace(
-            zone=ZONE, cfg=CFG, agenda=lambda a, b: [dict(eintrag)] if a <= eintrag["start"] < b else [],
-            scan=lambda a, b: sorted((dict(p) for p in self.plaetze if a <= p["start"] < b), key=lambda p: p["start"]))
-        A._old.clear()
-        self.wuensche = [dict(A.blank_wish("Absenderin"), kind=art, action="verschieben", old_date="2026-11-30", old_time="15:00", hint="Verlegung")]
-        self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0)]
-        return self.suche()["wishes"][0]
-
-    def test_verlegung_uebernimmt_den_anlass_des_bisherigen_termins(self):
-        w = self.verlegung("Termin: Erika Beispiel", "allgemein")
-        self.assertTrue(w["old_pick"])
-        self.assertEqual(w["label"], "Vorsorge")
-        self.assertIn("Anlass aus dem bisherigen Termin", w["hint"])
-        self.assertEqual([o["time"] for o in w["options"]], ["09:00"])
-
-    def test_verlegung_eines_nicht_angebotenen_rasters_bleibt_manuell(self):
-        w = self.verlegung("Schw: Erika Beispiel", "vorsorge")
-        self.assertTrue(w["old_pick"])
-        self.assertEqual((w["label"], w["options"]), ("Manuell vergeben", []))
-
-    def test_anlass_eines_akutrasters_wird_nicht_geerbt(self):
-        self.assertEqual(A.kind_of_old(CFG, "Akut:", "vorsorge"), "manuell")
-        self.assertEqual(A.kind_of_old(CFG, "sTermin:", "allgemein"), "vorsorge")
-        self.assertEqual(A.kind_of_old(CFG, "Termin:", "vorsorge"), "vorsorge")
-
     def test_ungueltige_vorgaben_werden_verworfen(self):
         sauber = A.clean_override({"doctors": ["Dr. Beispiel", "Dr. Niemand"], "weekdays": [1, 9, True], "from": "25:00", "to": "10:00",
                                    "date_from": "2027-13-01", "date_to": "2027-01-31", "kind": "gibt-es-nicht"}, CFG)

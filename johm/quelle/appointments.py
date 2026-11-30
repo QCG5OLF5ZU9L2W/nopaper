@@ -171,7 +171,6 @@ Ohne Terminanliegen ist termine leer. Person ist eine kurze Rollenbezeichnung oh
     except (KeyError,TypeError,ValueError):
         raise ValueError("Terminwünsche bitte manuell prüfen.") from None
     if not isinstance(found,list) or len(found)>10 or not all(isinstance(row,dict) and {"person","art","jahr"}<=set(row) for row in found):raise ValueError("Terminwünsche bitte manuell prüfen.")
-    found=as_move(found,today)
     clock=r"(?:[01]\d|2[0-3]):[0-5]\d"
     def iso(value):
         try:return dt.date.fromisoformat(value).isoformat() if isinstance(value,str) and value else ""
@@ -229,47 +228,6 @@ Ohne Terminanliegen ist termine leer. Person ist eine kurze Rollenbezeichnung oh
                        "from":start,"to":end,"date_from":first,"date_to":last,"doctors":sorted(set(calendars)),
                        "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant})
     return result
-
-def as_move(found,today):
-    """A cancellation and a new request of the same person in one mail are a move (J37). Decided in code, not by the model:
-    exactly one cancellation and exactly one new request, no move already. The cancelled date becomes the existing appointment."""
-    groups={}
-    for row in found:groups.setdefault(norm_name(row.get("person","")),[]).append(row)
-    drop=set()
-    for rows in groups.values():
-        cancel=[r for r in rows if r.get("aktion")=="absagen"]
-        new=[r for r in rows if r.get("aktion")=="neu"]
-        if len(cancel)!=1 or len(new)!=1 or any(r.get("aktion")=="verschieben" for r in rows):continue
-        old,move=cancel[0],dict(new[0],aktion="verschieben")
-        if not move.get("alt_datum"):
-            date,clock=old.get("alt_datum") or "",old.get("alt_uhrzeit") or ""
-            day,month=old.get("tag"),old.get("monat")
-            # The model may put the cancelled date into the time wish fields. Only an exact calendar day counts.
-            if not date and type(day) is int and type(month) is int and 1<=day<=31 and 1<=month<=12:
-                for year in (today.year,today.year+1):
-                    try:candidate=dt.date(year,month,day)
-                    except ValueError:continue
-                    if candidate>=today.date():
-                        date=candidate.isoformat()
-                        break
-                if not clock and isinstance(old.get("von"),str) and not old.get("bis"):clock=old["von"]
-            move["alt_datum"],move["alt_uhrzeit"]=date,clock
-        new[0].clear();new[0].update(move)
-        drop.add(id(old))
-    return [r for r in found if id(r) not in drop]
-
-def kind_of_old(cfg,raster,current):
-    """The occasion of a move is that of the existing appointment (J37): the type whose free rasters contain its raster.
-    An urgent raster or a raster no type offers: manual."""
-    raster=" ".join(raster.casefold().split())
-    holds=lambda value:raster in {" ".join(str(t).casefold().split()) for t in value.get("free_titles",[])}
-    # Moving an urgent appointment is for staff to decide.
-    if any(value.get("urgent") and holds(value) for value in kinds(cfg).values()):return "manuell"
-    fits={key for key,value in kinds(cfg).items() if holds(value)}
-    special=fits-{"allgemein"}
-    if current in special or (current in fits and not special):return current
-    if len(special)==1:return next(iter(special))
-    return "allgemein" if "allgemein" in fits else "manuell"
 
 _old={}
 
@@ -456,16 +414,8 @@ def search(ctx,days=None,override=None):
                 at=dt.datetime.fromtimestamp(old["start"],dav.zone)
                 w["old_options"].append({"id":old["id"],"label":WEEKDAYS[at.weekday()]+at.strftime(" %d.%m.%Y %H:%M")+" · "+old["calendar"]+" · "+old["title"]})
                 w["old_refs"][old["id"]]={"cal":old["path"],"href":old["href"],"start":old["start"],"title":old["title"]}
+                if old.get("sure"):w["old_pick"]=old["id"]
                 raster=re.match(r"\s*([^\s:]{1,12}:)",old["title"])
-                if old.get("sure"):
-                    w["old_pick"]=old["id"]
-                    # The occasion comes from the existing appointment, not from the model. Urgency, a manual case
-                    # and a type set by staff stay as they are.
-                    if w["kind"] not in ("manuell",urgent) and not (w.get("staff") and override["kind"]):
-                        inherited=kind_of_old(dav.cfg,raster.group(1) if raster else "",w["kind"])
-                        if inherited!=w["kind"]:
-                            w["kind"]=inherited
-                            w["hint"]=(w["hint"]+" · " if w["hint"] else "")+("Anlass des bisherigen Termins nicht automatisch anbietbar" if inherited=="manuell" else "Anlass aus dem bisherigen Termin")
                 same.add(doctor_of(dav.cfg,raster.group(1).casefold() if raster else "",old["calendar"]))
             # Without a named doctor the move stays with the doctor of the existing appointment.
             if len(same)==1 and next(iter(same)) and not w.get("doctors") and not w.get("staff"):w["doctors"]=[next(iter(same))]

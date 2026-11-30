@@ -2,15 +2,9 @@
 
 Neueste Fassung zuerst. Die Nummern J1–J37 verweisen auf die Entscheidungen in `AGENTS.md`.
 
-## 0.6.1 (2026-11-30)
-
-Auf Anweisung des Verantwortlichen. Nur offline geprüft.
-
-- **Absage mit Bitte um einen neuen Termin wird als Verlegung erkannt** (J37): Der bisherige Termin wird gesucht, vorgewählt, wenn er eindeutig ist, und nach dem Versand des Angebots freigegeben (J9). Entschieden im Code, ohne längeren Prompt.
-- **Anlass einer Verlegung aus dem bisherigen Termin** (J37): Die Terminart folgt dem Raster des gefundenen Termins. Akut- und nicht angebotene Raster gehen an die MFA.
-
 ## Entschieden, nicht gebaut
 
+- **Absage mit Bitte um einen neuen Termin wird als Verlegung erkannt, Anlass aus dem bisherigen Termin** (J37, 2026-11-30). Entwurf auf dem Branch `claude/johm-verlegung-j37`. Bis zum Bau landen Absage und neuer Wunsch weiterhin getrennt bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
 
 ## 0.6.0 (2026-11-29)
