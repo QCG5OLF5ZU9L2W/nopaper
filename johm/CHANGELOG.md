@@ -4,7 +4,7 @@ Neueste Fassung zuerst. Die Nummern J1–J44 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **KI-Hinweis** als erste Zeile jeder Mail, die John ohne Klick der MFA verschickt (J43, 2026-11-30).
+- **KI-Hinweis** („Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben …“) vor der Grußformel jeder Mail, die John ohne Klick der MFA verschickt (J43, 2026-11-30).
 - **VisitPlan-Kalender neben den Raster-Kalendern:** je Eintrag nach `X-VISITPLAN-KIND:slot` die Regeln von VisitPlan (reservieren mit „Reserviert bis …“ in der Vorlage, buchen, freigeben), sonst wie bisher (J44, 2026-11-30).
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
