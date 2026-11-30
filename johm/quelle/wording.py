@@ -23,7 +23,19 @@ DE = {
  "booked":"Wir bestätigen den Termin für {name} am {when} ({clinic}).", "moved":"Ihr bisheriger Termin am {when} entfällt damit.", "released":"Ihren bisherigen Termin am {when} haben wir wie gewünscht freigegeben.", "cancelled":"Wir haben Ihren Termin am {when} wie gewünscht abgesagt.", "missing":"Bitte reichen Sie Ihre Telefonnummer für Rückfragen nach.",
  # J43: Mails that John sends without a click of staff say that an AI wrote them.
  "ai_note":"Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben. Bei Fragen erreichen Sie unser Team wie gewohnt.",
- "staff_more":"Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet."
+ "staff_more":"Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet.",
+ # J48: waiting list. One paragraph in the reply staff sends, consent only through the prepared mail.
+ "wl_added":"Wir haben Sie auf unsere Nachrückliste gesetzt. Wird ein früherer Termin frei, bieten wir ihn Ihnen gern an.",
+ "wl_keep":"Bis dahin können Sie einen der oben genannten Termine buchen; er bleibt bestehen, bis Sie einen früheren annehmen.",
+ "wl_consent":"Ohne Ihre Zustimmung bieten wir Ihnen frei werdende Termine nicht per E-Mail oder SMS an.",
+ "wl_yes_link":"Ja, freie Termine dürfen Sie mir per E-Mail anbieten", "wl_no_link":"Nicht auf die Nachrückliste",
+ "wl_yes_subject":"Nachrückliste: Zustimmung", "wl_no_subject":"Nachrückliste: bitte austragen",
+ "wl_f_mail":"Angebot per E-Mail", "wl_f_sms":"Angebot per SMS (ja/nein)", "wl_f_mobile":"Mobilnummer",
+ "wl_subject":"Ihre Nachrückliste",
+ "wl_ok":"Vielen Dank. Wird ein früherer Termin frei, bieten wir ihn Ihnen per E-Mail an.",
+ "wl_ok_sms":"Vielen Dank. Wird ein früherer Termin frei, bieten wir ihn Ihnen per E-Mail und per SMS an.",
+ "wl_off":"Wir haben Sie wie gewünscht von unserer Nachrückliste genommen.",
+ "wl_end":"Möchten Sie nicht mehr auf der Nachrückliste stehen, genügt eine kurze Nachricht an uns."
 }
 EN = {
  "alternatives":"Please choose exactly one appointment per group.",
@@ -43,7 +55,18 @@ EN = {
  "subject":"Your appointment confirmation", "hello":"Hello,", "bye":"Kind regards,\nYour practice team",
  "booked":"We confirm the appointment for {name} on {when} ({clinic}).", "moved":"Your previous appointment on {when} is hereby cancelled.", "released":"As requested, we have released your previous appointment on {when}.", "cancelled":"As requested, we have cancelled your appointment on {when}.", "missing":"Please send us a phone number where we can reach you.",
  "ai_note":"This message was written by John, the practice's AI assistant. If you have any questions, you can reach our team as usual.",
- "staff_more":"Any further requests will be handled by the practice team if necessary."
+ "staff_more":"Any further requests will be handled by the practice team if necessary.",
+ "wl_added":"We have put you on our waiting list. If an earlier appointment becomes available, we will be happy to offer it to you.",
+ "wl_keep":"Until then you can book one of the appointments above; it stays in place until you accept an earlier one.",
+ "wl_consent":"Without your consent we will not offer you appointments by email or text message.",
+ "wl_yes_link":"Yes, you may offer me free appointments by email", "wl_no_link":"Please do not put me on the waiting list",
+ "wl_yes_subject":"Waiting list: consent", "wl_no_subject":"Waiting list: please remove me",
+ "wl_f_mail":"Offers by email", "wl_f_sms":"Offers by text message (yes/no)", "wl_f_mobile":"Mobile number",
+ "wl_subject":"Your waiting list entry",
+ "wl_ok":"Thank you. If an earlier appointment becomes available, we will offer it to you by email.",
+ "wl_ok_sms":"Thank you. If an earlier appointment becomes available, we will offer it to you by email and text message.",
+ "wl_off":"As requested, we have removed you from our waiting list.",
+ "wl_end":"If you no longer wish to be on the waiting list, a short message to us is enough."
 }
 
 def translated(lang, values):

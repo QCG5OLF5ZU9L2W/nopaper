@@ -488,6 +488,188 @@ class Wochen(unittest.TestCase):
         self.assertEqual((gefunden[0]["date_from"], gefunden[0]["date_to"]), ("2027-03-08", ""))
 
 
+import nachruecker as N  # noqa: E402
+import urllib.error  # noqa: E402
+
+
+class NachrueckDav:
+    """Nachgestellte Nextcloud für die Nachrückliste: Planungsdaten, Kalenderliste, Aufgaben."""
+    def __init__(self, geteilt=True, schreiben=True, plan=None):
+        self.cfg = {"username": "john", "timezone": "Europe/Berlin"}
+        self.base = "https://cloud.example.org"
+        self.home = self.base + "/remote.php/dav/calendars/john/"
+        self.zone = ZONE
+        self.ablage, self.aufrufe = {}, []
+        self.geteilt, self.schreiben = geteilt, schreiben
+        self.plan = plan if plan is not None else {"version": 1, "types": [{"code": "KV", "name": "Vorsorge"}, {"code": "GYN", "name": "Sprechstunde"}],
+            "practitioners": [{"id": "p1", "name": "Dr. Erika Muster", "waitlists": {"2027": "anna/visitplan-wait-p1-2027"}},
+                              {"id": "p2", "name": "Max Beispiel", "waitlists": {}}]}
+        N._cache.clear()
+
+    def fehler(self, code):
+        return urllib.error.HTTPError("https://x.example.org", code, "x", {}, None)
+
+    def request(self, method, url, body=None, headers=None):
+        self.aufrufe.append((method, url))
+        if method == "GET" and "/ocs/" in url:
+            if self.plan == 404:
+                raise self.fehler(404)
+            return json.dumps({"ocs": {"data": self.plan}}).encode(), {}
+        if method == "PROPFIND":
+            ziel = "/remote.php/dav/calendars/john/visitplan-wait-p1-2027_shared_by_anna/" if self.geteilt else "/remote.php/dav/calendars/john/termine/"
+            return ('<d:multistatus xmlns:d="DAV:"><d:response><d:href>' + ziel + "</d:href></d:response></d:multistatus>").encode(), {}
+        if method == "PUT":
+            if not self.schreiben:
+                raise self.fehler(403)
+            self.ablage[url] = body
+            return b"", {"ETag": '"2"'}
+        if method == "GET":
+            if url not in self.ablage:
+                raise self.fehler(404)
+            return self.ablage[url], {"ETag": '"1"'}
+        if method == "DELETE":
+            self.ablage.pop(url, None)
+            return b"", {}
+        if method == "REPORT":
+            teile = "".join("<d:response><d:href>" + u + "</d:href><d:propstat><d:prop><c:calendar-data>" + v.decode().replace("&", "&amp;").replace("<", "&lt;")
+                            + "</c:calendar-data></d:prop></d:propstat></d:response>" for u, v in self.ablage.items())
+            return ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + teile + "</d:multistatus>").encode(), {}
+        raise AssertionError(method)
+
+
+class Nachrueckliste(unittest.TestCase):
+    """J48: Erkennen, Knopf, Eintrag in die Liste von VisitPlan, Fehlermeldungen, Einwilligung."""
+
+    def test_nachrueckwunsch_erkennen(self):
+        q = lambda text, modell="": A.quote_of(modell, text)
+        self.assertEqual(q("Ich hätte gern einen Vorsorgetermin. Falls kurzfristig etwas frei wird, komme ich gern."), "Falls kurzfristig etwas frei wird, komme ich gern")
+        self.assertIn("Warteliste", q("Gibt es eine Warteliste? Ich brauche eine Kontrolle im Juni."))
+        self.assertIn("früher", q("Mein Termin ist am 20.08. Geht es auch früher?"))
+        self.assertIn("spontan", q("Ich sage ab. Bitte einen neuen Termin, gern auch spontan."))
+        self.assertIn("absagt", q("Falls jemand absagt, rufen Sie mich bitte an."))
+        self.assertEqual(q("Ich kann leider nur dienstags."), "")
+        self.assertEqual(q("Danke!\n\n> Falls etwas frei wird, melden Sie sich."), "")        # nur im Zitat
+        self.assertEqual(q("Termin bitte bald.", modell="Ich komme sofort"), "")               # Beleg steht nicht in der Mail
+        self.assertEqual(q("Gern vormittags, sonst egal.", modell="Gern vormittags"), "Gern vormittags")
+
+    def wunsch(self, **mehr):
+        w = {"action": "neu", "kind": "vorsorge", "pregnant": False, "date_from": "2027-03-01", "fallback": False,
+             "options": [{"date": "2027-03-03"}], "waitlist_quote": ""}
+        w.update(mehr)
+        return w
+
+    def test_knopf_und_hervorhebung(self):
+        heute, live, info = dt.datetime(2027, 3, 1, 9, 0, tzinfo=ZONE), {"mode": "live"}, {"pregnancy": "none"}
+        m = lambda w, cfg=live, i=info: A.waitlist_marker(cfg, w, heute, i)
+        self.assertEqual(m(self.wunsch()), {"offer": True, "highlight": False, "why": ""})
+        self.assertTrue(m(self.wunsch(waitlist_quote="falls etwas frei wird"))["highlight"])
+        self.assertEqual(m(self.wunsch(options=[]))["why"], "im Wunschzeitraum nichts frei")
+        self.assertEqual(m(self.wunsch(options=[{"date": "2027-03-30"}]))["why"], "erster freier Platz erst am 30.03.2027")
+        for w, cfg, i in ((self.wunsch(pregnant=True), live, info), (self.wunsch(action="absagen"), live, info), (self.wunsch(kind="manuell"), live, info),
+                          (self.wunsch(kind=A.ALL), live, info), (self.wunsch(), {"mode": "preview"}, info), (self.wunsch(), live, {"pregnancy": "reported"})):
+            self.assertEqual(m(w, cfg, i), {"offer": False})
+
+    def test_eintrag_im_format_von_visitplan(self):
+        dav = NachrueckDav()
+        plan = N.planning(dav)
+        url = N.create(dav, plan, "C0DE00000A", "KV", "p1", "2027-03-01", "2027-03-31", False, "Beispiel", "Erika", "erika@example.org")
+        self.assertTrue(url.startswith(dav.home + "visitplan-wait-p1-2027_shared_by_anna/johm-"))
+        _, props, _ = N.todo_part(dav.ablage[url])
+        werte = {n: N.get(props, n) for n in ("SUMMARY", "DTSTART", "DUE", "PRIORITY", "STATUS", "X-VISITPLAN-KIND", "X-VISITPLAN-TYPE", "X-VISITPLAN-PRACTITIONER", "X-VISITPLAN-BY", "X-JOHM-CODE")}
+        self.assertEqual(werte, {"SUMMARY": "KV: Erika Beispiel", "DTSTART": "20270301", "DUE": "20270331", "PRIORITY": "5", "STATUS": "NEEDS-ACTION", "X-VISITPLAN-KIND": "waiter",
+                                 "X-VISITPLAN-TYPE": "KV", "X-VISITPLAN-PRACTITIONER": "p1", "X-VISITPLAN-BY": "johm", "X-JOHM-CODE": "C0DE00000A"})
+        self.assertEqual(N.template_get(N.get(props, "DESCRIPTION")), {"Name": "Beispiel", "Vorname": "Erika", "Telefon": "", "E-Mail": "erika@example.org",
+                                                                       "Angebot per Mail": "nein", "Angebot per SMS": "nein", "Anmerkung": ""})
+        self.assertIn(b"DTSTART;VALUE=DATE:20270301", dav.ablage[url])
+        # Einwilligung und späteres Datum, fremde Zeilen bleiben
+        dav.ablage[url] = dav.ablage[url].replace(b"END:VTODO", b"X-FREMD:bleibt\r\nEND:VTODO")
+        N.change(dav, url, fields={"Angebot per Mail": "ja", "Telefon": "0151 0000000"}, due="2027-03-20")
+        _, props, _ = N.todo_part(dav.ablage[url])
+        felder = N.template_get(N.get(props, "DESCRIPTION"))
+        self.assertEqual((felder["Angebot per Mail"], felder["Telefon"], N.get(props, "DUE"), N.get(props, "X-FREMD")), ("ja", "0151 0000000", "20270320", "bleibt"))
+        self.assertEqual(N.existing(dav, plan, "ERIKA@example.org")[0][0]["summary"], "KV: Erika Beispiel")
+
+    def test_fehler_werden_mit_ursache_gemeldet(self):
+        with self.assertRaisesRegex(N.Fehler, "nicht installiert, nicht aktiviert oder älter als 0.5.21"):
+            N.planning(NachrueckDav(plan=404))
+        dav = NachrueckDav(geteilt=False)
+        with self.assertRaisesRegex(N.Fehler, "dem Konto „john“ nicht freigegeben.*Bearbeitungsrecht"):
+            N.create(dav, N.planning(dav), "C", "KV", "p1", "2027-03-01", "2027-03-31", False, "B", "E", "e@example.org")
+        dav = NachrueckDav(schreiben=False)
+        with self.assertRaisesRegex(N.Fehler, "nur lesend freigegeben \\(403\\)"):
+            N.create(dav, N.planning(dav), "C", "KV", "p1", "2027-03-01", "2027-03-31", False, "B", "E", "e@example.org")
+        with self.assertRaisesRegex(N.Fehler, "noch keine Nachrückliste für 2028 \\(vorhanden: 2027\\)"):
+            N.create(dav, N.planning(dav), "C", "KV", "p1", "2027-03-01", "2028-01-31", False, "B", "E", "e@example.org")
+        with self.assertRaisesRegex(N.Fehler, "Max Beispiel keine Nachrücklisten"):
+            N.waitlist_for(dav, N.planning(dav), "p2", 2027)
+        with self.assertRaisesRegex(N.Fehler, "unbekannte Fassung 2"):
+            N.planning(NachrueckDav(plan={"version": 2, "types": [], "practitioners": []}))
+
+    def test_terminart_und_behandler_vorbelegen(self):
+        plan = NachrueckDav().plan
+        cfg = dict(CFG, appointment_types={"vorsorge": {"label": "Vorsorge", "free_titles": ["KV:"]}})
+        self.assertEqual(A.plan_code(cfg, plan, "vorsorge"), "KV")
+        self.assertEqual(A.plan_code(dict(cfg, visitplan_types={"vorsorge": "GYN"}), plan, "vorsorge"), "GYN")
+        self.assertEqual(A.plan_practitioner(plan, ["Dr. Muster"]), "p1")
+        self.assertEqual(A.plan_practitioner(plan, []), "p1")                            # nur ein Behandler hat Listen
+
+    def nur_nachrueckliste(self, senden=True):
+        erstellt, entfernt = [], []
+        dav = NachrueckDav()
+        dav.cfg = dict(CFG, username="john")
+        fresh = {"wishes": [{"waitlist": {"offer": True}}], "lang": "de", "days": 60}
+        alt = {n: getattr(A, n) for n in ("search", "client", "enabled", "mailbox_sender")}
+        altn = {n: getattr(N, n) for n in ("create", "remove")}
+        A.search, A.client, A.enabled = (lambda ctx, days=None, override=None: fresh), (lambda: dav), (lambda: True)
+        A.mailbox_sender = lambda: "Praxis <praxis@example.org>"
+        N.create = lambda *a: erstellt.append(a) or "https://cloud.example.org/w/neu.ics"
+        N.remove = lambda d, url: entfernt.append(url)
+        try:
+            msg = EmailMessage()
+            msg.set_content("Guten Tag,\n\nderzeit ist leider nichts frei.\n\nFreundliche Grüße\nIhr Praxisteam")
+            wahl = {"index": 0, "type": "KV", "practitioner": "p1", "first": "2026-12-01", "last": "2027-01-31", "urgent": True, "name": "Beispiel", "vorname": "Erika"}
+            with contextlib.closing(A.journal()) as db, db:
+                db.execute("DELETE FROM waiter")
+            try:
+                with A.prepare([], {"source": "9-9"}, msg, "erika@example.org", wahl) as angenommen:
+                    if not senden:
+                        raise ValueError("SMTP abgelehnt")
+                    angenommen()
+            except ValueError:
+                pass
+            with contextlib.closing(A.journal()) as db:
+                zeilen = [dict(r) for r in db.execute("SELECT * FROM waiter")]
+            return msg, erstellt, entfernt, zeilen
+        finally:
+            for n, v in alt.items():
+                setattr(A, n, v)
+            for n, v in altn.items():
+                setattr(N, n, v)
+
+    def test_antwort_nur_mit_nachrueckliste(self):
+        msg, erstellt, entfernt, zeilen = self.nur_nachrueckliste()
+        self.assertEqual(erstellt[0][3:], ("KV", "p1", max("2026-12-01", dt.date.today().isoformat()), "2027-01-31", True, "Beispiel", "Erika", "erika@example.org"))
+        text = msg.get_body(("plain",)).get_content()
+        self.assertIn("nichts frei.\n\nWir haben Sie auf unsere Nachrückliste gesetzt.", text)
+        self.assertNotIn("oben genannten Termine", text)                  # ohne Angebot kein Satz dazu
+        self.assertLess(text.index("Nachrückliste"), text.index("Freundliche Grüße"))
+        html = msg.get_body(("html",)).get_content()
+        code = zeilen[0]["code"]
+        self.assertIn("mailto:praxis@example.org?subject=Nachr%C3%BCckliste%3A%20Zustimmung%20%5BNR%20" + code + "%5D", html)
+        self.assertIn("%5BNR-NEIN%20" + code + "%5D", html)
+        self.assertEqual((zeilen[0]["state"], entfernt), ("sent", []))
+
+    def test_nicht_gesendet_entfernt_den_eintrag(self):
+        _, erstellt, entfernt, zeilen = self.nur_nachrueckliste(senden=False)
+        self.assertEqual((len(erstellt), entfernt, zeilen), (1, ["https://cloud.example.org/w/neu.ics"], []))
+
+    def test_mobilnummer(self):
+        self.assertEqual(A.mobile_number("0151 2345 6789"), ("0151 2345 6789", True))
+        self.assertEqual(A.mobile_number("+49 30 1234567"), ("+49 30 1234567", False))  # Festnetz: keine SMS (J38)
+        self.assertEqual(A.mobile_number("+43 664 1234567"), ("+43 664 1234567", True))
+        self.assertEqual(A.mobile_number("abc"), ("", False))
+
+
 class Antworten(unittest.TestCase):
     """Die Bearbeitung von Antworten auf ein Angebot, mit nachgestelltem Postfach und Kalender."""
     ANGEBOT = "<angebot@example.org>"
@@ -571,7 +753,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -750,6 +932,74 @@ class Antworten(unittest.TestCase):
         self.antwort("Leider passt mir keiner der angebotenen Termine. Besser passen würde mir: freitags", betreff=f"Terminabsage [NO {self.M}]")
         A.maintain(self.postfach)
         self.assertEqual((self.stand(), self.abgelegt), ({self.M: "released"}, []))
+
+    # --- J48: Einwilligung per Maillink und Buchung kürzt die Nachrückliste
+
+    def nachrueckeintrag(self, code="ABCDEF0123", erster="2027-01-01", letzter="2027-03-31"):
+        geaendert = []
+        alt = N.change
+        N.change = lambda dav, url, fields=None, status=None, due=None: geaendert.append((url, fields, status, due)) or {}
+        self.addCleanup(setattr, N, "change", alt)
+        A._waitseen["next"] = 0
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("DELETE FROM waiter")
+            db.execute("INSERT INTO waiter VALUES(?,?,?,?,?,?,?,?,?)", (code, "1-1", "https://cloud.example.org/w/1.ics", "patientin@example.org", erster, letzter,
+                                                                   int(time.time()), "sent", json.dumps({k: wording.DE[k] for k in ("wl_subject", "wl_ok", "wl_ok_sms", "wl_off", "wl_end", "wl_f_mail", "wl_f_sms", "wl_f_mobile", "hello", "bye", "ai_note")})))
+        return geaendert
+
+    def zustand(self, code="ABCDEF0123"):
+        with contextlib.closing(A.journal()) as db:
+            return db.execute("SELECT state FROM waiter WHERE code=?", (code,)).fetchone()[0]
+
+    def test_einwilligung_per_link_mit_mobilnummer(self):
+        geaendert = self.nachrueckeintrag()
+        self.antwort("Angebot per E-Mail: ja\nAngebot per SMS (ja/nein): ja\nMobilnummer: 0151 2345 6789\n\nGesendet von meinem iPhone",
+                     betreff="Nachrückliste: Zustimmung [NR ABCDEF0123]")
+        A.maintain(self.postfach)
+        self.assertEqual(geaendert, [("https://cloud.example.org/w/1.ics", {"Angebot per Mail": "ja", "Telefon": "0151 2345 6789", "Angebot per SMS": "ja"}, None, None)])
+        self.assertEqual((self.zustand(), self.abgelegt), ("consented", [(1, "Erledigt")]))
+        self.assertIn("per E-Mail und per SMS", self.bestaetigungen[0][0])
+        self.assertIn("Zustimmung per Mail eingegangen", self.hinweise()[-1])
+        A._waitseen["next"] = 0
+        A.maintain(self.postfach)                                       # nur einmal
+        self.assertEqual(len(geaendert), 1)
+
+    def test_festnetz_ergibt_keine_sms_fremde_adresse_nichts(self):
+        geaendert = self.nachrueckeintrag()
+        self.antwort("Angebot per E-Mail: ja\nAngebot per SMS (ja/nein): ja\nMobilnummer: 030 1234567", betreff="Nachrückliste: Zustimmung [NR ABCDEF0123]",
+                     absender="Fremd <fremd@example.org>")
+        A.maintain(self.postfach)
+        self.assertEqual((geaendert, self.zustand()), ([], "sent"))
+        self.antwort("Angebot per E-Mail: ja\nAngebot per SMS (ja/nein): ja\nMobilnummer: 030 1234567", betreff="Nachrückliste: Zustimmung [NR ABCDEF0123]")
+        A._waitseen["next"] = 0
+        A.maintain(self.postfach)
+        self.assertEqual(geaendert[0][1], {"Angebot per Mail": "ja", "Telefon": "030 1234567"})
+
+    def test_austragen_per_link(self):
+        geaendert = self.nachrueckeintrag()
+        self.antwort("\n", betreff="Nachrückliste: bitte austragen [NR-NEIN ABCDEF0123]")
+        A.maintain(self.postfach)
+        self.assertEqual((geaendert[0][2], self.zustand()), ("CANCELLED", "cancelled"))
+        self.assertIn("von unserer Nachrückliste genommen", self.bestaetigungen[0][0])
+
+    def test_gebuchter_termin_kuerzt_den_eintrag(self):
+        geaendert = self.nachrueckeintrag(erster="2027-01-01")          # angeboten: 11.01.2027
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("UPDATE offer SET source='1-1'")
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.stand(), {self.M: "booked"})
+        self.assertEqual(geaendert[-1][3], "2027-01-10")
+        self.assertIn("nur noch auf einen Termin bis 10.01.2027", self.hinweise()[-1])
+        geaendert = self.nachrueckeintrag(erster="2027-01-11")
+        self.angebot((self.T, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("UPDATE offer SET source='1-1' WHERE code=?", (self.T,))
+        self.post.clear()
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.T}]")
+        A.maintain(self.postfach)
+        self.assertEqual((geaendert[-1][2], self.zustand()), ("CANCELLED", "cancelled"))
 
     # --- Absage als Antwort auf die Buchungsbestätigung
 

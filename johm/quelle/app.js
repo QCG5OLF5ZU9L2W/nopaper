@@ -52,7 +52,7 @@ async function task(fn){
   }
   finally{busy=false;fields.forEach(x=>x.disabled=false);}
 }
-function canLeave(){return (!dirty&&!picks.size)||confirm("Ungespeicherte Fassung verwerfen?");}
+function canLeave(){return (!dirty&&!picks.size&&!waitPick)||confirm("Ungespeicherte Fassung verwerfen?");}
 function refreshAlerts(){
   api("calendar-status").then(alerts=>{el("alerts").textContent=alerts.map(r=>r.state==="note"?"Hinweis · "+r.when+" · "+r.label:(r.state==="sent"?"Im Kalender reserviert bis "+r.until:"Termin manuell prüfen")+" · "+r.label+" · "+r.when+" · Code "+r.code).join("\n");}).catch(()=>{el("alerts").textContent="Kalenderstatus derzeit nicht verfügbar.";});
 }
@@ -65,7 +65,7 @@ function bindRow(b,row){
       el("pdflinks").replaceChildren(...(data.pdfs||[]).map((name,n)=>{const a=document.createElement("a");a.href="api/pdf?"+new URLSearchParams({id:row.id,rev:data.revision,n:String(n)});a.target="_blank";a.rel="noopener noreferrer";a.textContent="PDF anzeigen: "+name;a.style.marginRight="1em";return a;}));
       el("faxpanel").hidden=!(data.fax||(data.pdfs||[]).length);el("faxtext").textContent=(data.fax||"")+(data.fax?.length>22000?"\n\nFür den Chat werden die ersten 22.000 Zeichen verwendet.":"");el("send").hidden=data.faxBlocked;
       el("subject").textContent=data.subject;el("original").textContent=data.original;
-      el("address").textContent="Von "+data.sender+" · Antwort an "+data.to;
+      el("address").textContent="Von "+data.sender+(data.received?" · "+data.received:"")+" · Antwort an "+data.to;
       el("revise").textContent=row.kind==="review"?"Antwort vorschlagen":"Entwurf überarbeiten";
       el("save").textContent=row.kind==="review"?"Ersten Entwurf speichern":"Entwurf übernehmen";
       el("draft").value=data.draft;el("work").hidden=false;
@@ -165,7 +165,7 @@ el("draft").oninput=()=>{dirty=true;saveKey=null;};
 el("ask").onclick=()=>task(()=>chat("ask"));el("revise").onclick=()=>task(()=>chat("revise"));
 el("refresh").onclick=()=>task(loadList);
 el("save").onclick=()=>task(async()=>{
-  if(picks.size){notice("Die Terminauswahl ist für den Direktversand. Zum reinen Speichern Auswahl aufheben.");return;}
+  if(picks.size||waitPick){notice("Terminauswahl und Nachrückliste sind für den Direktversand. Zum reinen Speichern Auswahl aufheben.");return;}
   if(!item||!dirty){notice("Der Entwurf wurde noch nicht geändert.");return;}
   saveKey??=crypto.randomUUID();
   const result=await api("save",{id:item.id,revision:item.revision,text:el("draft").value,action:saveKey});
@@ -176,8 +176,8 @@ el("send").onclick=()=>task(async()=>{
   const text=editableBase();
   if([...picks.values()].some(row=>row.preview)){notice("Vorschau: Der markierte Platz kann erst im Livebetrieb reserviert und versendet werden.");return;}
   if(!item || !text.trim()){notice("Bitte zuerst einen Antworttext eingeben.");return;}
-  if(!confirm("Antwort jetzt an "+item.to+" senden?"+(picks.size?" Dabei "+picks.size+" Termin(e) reservieren"+([...picks.values()].some(p=>p.old)?" und den bisherigen Termin freigeben":"")+".":"")))return;
-  const result=await api("send",{id:item.id,revision:item.revision,text,picks:[...picks.values()]});
+  if(!confirm("Antwort jetzt an "+item.to+" senden?"+(picks.size?" Dabei "+picks.size+" Termin(e) reservieren"+([...picks.values()].some(p=>p.old)?" und den bisherigen Termin freigeben":"")+".":"")+(waitPick?" Auf die Nachrückliste: "+waitPick.label+".":"")))return;
+  const result=await api("send",{id:item.id,revision:item.revision,text,picks:[...picks.values()],waitlist:waitPick});
   reset();
   notice(result.notice);
   try{await loadList();notice(result.notice);}catch{notice(result.notice+" Liste bitte aktualisieren.");}
@@ -246,14 +246,59 @@ function applySlots(base,phrases){
 }
 let calRequest=0, calOverride=null, calShown=null;
 function clearCalendar(){
-  ++calRequest;picks.clear();draftBlock="";calOverride=null;calShown=null;
+  ++calRequest;picks.clear();waitPick=null;draftBlock="";calOverride=null;calShown=null;
   el("caldays").value="";el("calendar").hidden=true;el("offerpreview").hidden=true;el("wishes").replaceChildren();
 }
 function previewOffer(){
   const rows=[...picks.values()];
   const heading=rows.some(r=>r.preview)?"Vorschau der Terminauswahl":"Terminangebot beim Senden";
-  el("offerpreview").textContent=rows.length?heading+":\n"+rows.map(r=>r.person+" · "+r.label).join("\n")+"\n"+rows[0].deadlineLabel:"";
-  el("offerpreview").hidden=!rows.length;
+  el("offerpreview").textContent=(rows.length?heading+":\n"+rows.map(r=>r.person+" · "+r.label).join("\n")+"\n"+rows[0].deadlineLabel:"")+(waitPick?(rows.length?"\n\n":"")+"Nachrückliste beim Senden: "+waitPick.label:"");
+  el("offerpreview").hidden=!rows.length&&!waitPick;
+}
+// J48: "Auf die Nachrückliste". Staff confirm type, practitioner, dates and name; written into VisitPlan when the reply is sent.
+let waitPick=null;
+function waitlistView(w,index,source,version,days){
+  const box=document.createElement("div");box.className="waitlist"+(w.waitlist.highlight?" highlight":"");
+  const button=document.createElement("button");button.type="button";button.textContent="Auf die Nachrückliste";
+  const why=document.createElement("span");why.className="hint";why.textContent=w.waitlist.why?" "+w.waitlist.why:"";
+  const form=document.createElement("div");form.hidden=true;
+  box.append(button,why,form);
+  const field=(label,input)=>{const l=document.createElement("label");l.append(label+" ",input);return l;};
+  button.onclick=()=>task(async()=>{
+    if(item!==source||version!==calRequest)return;
+    if(!form.hidden){form.hidden=true;return;}
+    form.replaceChildren();form.hidden=false;
+    const info=document.createElement("p");info.textContent="Nachrückliste wird aus VisitPlan geladen …";form.append(info);
+    let o;
+    try{o=await api("waitlist",{id:source.id,revision:source.revision,index,days,override:calOverride});}
+    catch(e){info.textContent="Nachrückliste nicht verfügbar: "+e.message;return;}
+    if(item!==source||version!==calRequest)return;
+    info.textContent=o.existing.length?"Steht schon auf der Nachrückliste: "+o.existing.map(e=>e.summary+" · "+e.practitioner).join("; ")+". Ein zweiter Eintrag ist meist nicht nötig.":"";
+    info.hidden=!o.existing.length;
+    const select=(list,value)=>{const s=document.createElement("select");s.append(new Option("bitte wählen",""));for(const [v,text] of list)s.append(new Option(text,v,false,v===value));s.value=value||"";return s;};
+    const type=select(o.types.map(x=>[x.code,x.code+" · "+x.name]),o.preset.type);
+    const doctor=select(o.practitioners.map(x=>[x.id,x.name]),o.preset.practitioner);
+    const first=document.createElement("input");first.type="date";first.value=o.preset.first;
+    const last=document.createElement("input");last.type="date";last.value=o.preset.last;
+    const urgent=document.createElement("input");urgent.type="checkbox";urgent.checked=!!o.preset.urgent;
+    const vorname=document.createElement("input");vorname.value=o.preset.vorname;vorname.placeholder="Vorname";
+    const name=document.createElement("input");name.value=o.preset.name;name.placeholder="Name";
+    const keep=document.createElement("button");keep.type="button";keep.textContent="Für die Antwort vormerken";
+    const drop=document.createElement("button");drop.type="button";drop.textContent="Nicht vormerken";
+    const state=document.createElement("p");state.className="hint";
+    const show=()=>{state.textContent=waitPick&&waitPick.index===index?"Vorgemerkt: Beim Senden kommt "+(vorname.value+" "+name.value).trim()+" auf die Nachrückliste, und die Antwort bekommt den Absatz mit dem Einwilligungslink.":"";button.setAttribute("aria-pressed",String(!!(waitPick&&waitPick.index===index)));previewOffer();};
+    keep.onclick=()=>{
+      if(!type.value||!doctor.value||!first.value||!last.value||!name.value.trim()){state.textContent="Bitte Terminart, Behandler, beide Daten und den Namen angeben.";return;}
+      if(first.value>last.value){state.textContent="Das früheste Datum liegt nach dem spätesten.";return;}
+      waitPick={index,days,override:calOverride,type:type.value,practitioner:doctor.value,first:first.value,last:last.value,urgent:urgent.checked,name:name.value.trim(),vorname:vorname.value.trim(),label:(type.selectedOptions[0]||{}).text+" · "+(doctor.selectedOptions[0]||{}).text+" · "+first.value+" bis "+last.value};
+      show();
+    };
+    drop.onclick=()=>{if(waitPick&&waitPick.index===index)waitPick=null;show();};
+    const problems=document.createElement("p");problems.className="hint";problems.textContent=(o.problems||[]).length?"Nicht alle Listen lesbar: "+o.problems.join(" "):"";
+    form.append(field("Terminart",type),field("Behandler",doctor),field("frühestens",first),field("spätestens",last),field("dringend",urgent),vorname,name,keep,drop,state,problems);
+    show();
+  });
+  return box;
 }
 // A cancellation (J41): what John did with it, or the entries staff can free with one click.
 function cancelView(w,index,source){
@@ -283,7 +328,7 @@ function cancelView(w,index,source){
 async function loadCalendar(source,days,override){
   calOverride=override||null;
   if(draftBlock){try{el("draft").value=editableBase().replace(slotToken,"").trim();}catch(e){notice(e.message);return;}}
-  const version=++calRequest;picks.clear();draftBlock="";previewOffer();
+  const version=++calRequest;picks.clear();waitPick=null;draftBlock="";previewOffer();
   el("calendar").hidden=false;el("wishes").replaceChildren();el("more").hidden=true;
   el("calstatus").textContent="Terminanfrage wird geprüft …";
   try{
@@ -356,7 +401,7 @@ async function loadCalendar(source,days,override){
         const chip=(option,text)=>{
           const button=document.createElement("button");
           button.type="button";button.textContent=text;paint(button,option.color);
-          button.title=option.label+(option.minutes?" ("+option.minutes+" Min)":"");
+          button.title=option.label+(option.raster&&!option.label.includes(option.raster)?" · "+option.raster:"")+(option.minutes?" ("+option.minutes+" Min)":"");
           button.setAttribute("aria-pressed","false");
           button.onclick=()=>toggle(option);
           if(!buttons.has(option.id))buttons.set(option.id,[]);
@@ -460,6 +505,7 @@ async function loadCalendar(source,days,override){
           section.append(name);
         }
       }
+      if(w.waitlist&&w.waitlist.offer)section.append(waitlistView(w,index,source,version,result.days));
       el("wishes").append(section);
     });
   }catch(e){if(version===calRequest){el("calstatus").textContent="Kalendersuche nicht verfügbar. "+e.message;}}

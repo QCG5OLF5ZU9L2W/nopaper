@@ -138,12 +138,26 @@ def context(c,folder,item,*,pdf_config=None):
     if not all(texts) or any(len(t)>32000 for t in texts):
         raise ValueError("Kein geeigneter Mailtext. Bitte im Mailprogramm öffnen.")
     ctx=dict(revision=rev+orev,source=f"{iv}-{source}",original=texts[0],draft=texts[1],
-                      subject=str(original.get("Subject","")),sender=str(original.get("From","")),to=str(draft.get("To","")))
+                      subject=str(original.get("Subject","")),sender=str(original.get("From","")),to=str(draft.get("To","")),received=received(original))
     if pdf_config is not None:
         ctx["fax"]=faxocr.for_original(c,pdf_config,ctx["source"],original,size)
     # Names of the PDF attachments for the "PDF anzeigen" links (J47); the files themselves are fetched on click.
     ctx["pdfs"]=anhaenge.names(original) if size<=MAX_BYTES else []
     return draft,ctx
+
+def received(msg):
+    """J49: when the mail was written, in the practice's time, e.g. "Mo 30.11.2026 17:45". Empty without a usable Date."""
+    from email.utils import parsedate_to_datetime
+    from zoneinfo import ZoneInfo
+    try:
+        when=parsedate_to_datetime(str(msg.get("Date","")))
+        if when is None or when.tzinfo is None:return ""
+        try:zone=ZoneInfo(appointments.settings().get("timezone") or "Europe/Berlin")
+        except Exception:zone=ZoneInfo("Europe/Berlin")
+        when=when.astimezone(zone)
+        return ("Mo","Di","Mi","Do","Fr","Sa","So")[when.weekday()]+when.strftime(" %d.%m.%Y %H:%M")
+    except (TypeError,ValueError,IndexError,OverflowError):
+        return ""
 
 def review_context(c,cfg,folder,item,*,include_pdf=False):
     match=re.fullmatch(r"r-([0-9]{1,12})-([0-9]{1,12})",item)
@@ -167,7 +181,7 @@ def review_context(c,cfg,folder,item,*,include_pdf=False):
     source=f"{valid}-{uid}"
     if review.linked(c,folder,source,m):raise Conflict("Ein Entwurf ist schon vorhanden. Liste aktualisieren.")
     ctx=dict(source=source,original=original,draft="",revision=revision,kind="review",
-                  subject=str(m.get("Subject","")),sender=str(m.get("From","")),to=str(addr or "Empfänger in Mailcow prüfen"))
+                  subject=str(m.get("Subject","")),sender=str(m.get("From","")),to=str(addr or "Empfänger in Mailcow prüfen"),received=received(m))
     if include_pdf:
         ctx["fax"]=faxocr.for_original(c,cfg,source,m,size)
     ctx["pdfs"]=anhaenge.names(m) if size<=MAX_BYTES else []
@@ -245,11 +259,11 @@ def pdf_file(item,revision,number):
         if ctx["revision"]!=revision:raise Conflict("Mail inzwischen geändert. Bitte neu öffnen.")
         return anhaenge.content(original,number)
 
-def send_reply(item, revision, text, picks=None):
+def send_reply(item, revision, text, picks=None, waitlist=None):
     with mailbox() as (c,cfg,folder), (review.state()/"worker.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         return outbound.submit(c,cfg,folder,item,revision,text,credential("password").rstrip("\r\n"),
-                               context,review_context,Conflict,picks)
+                               context,review_context,Conflict,picks,waitlist)
 
 def forward_mail(item,revision,to,note):
     with mailbox() as (c,cfg,folder), (review.state()/"worker.lock").open("a") as lock:
@@ -409,7 +423,7 @@ async def guard(req,handler):
             res=await handler(req)
     except web.HTTPException as e: res=web.Response(status=e.status,text=e.text)
     except (Conflict,transfer.Changed) as e: res=web.Response(status=409,text=str(e))
-    except ValueError as e: res=web.Response(status=400,text=str(e) if type(e) is ValueError else "Ungültige Daten.")
+    except ValueError as e: res=web.Response(status=400,text=str(e) if type(e) is ValueError or type(e).__name__ in ("Fehler","Uncertain") else "Ungültige Daten.")
     except Exception as e:
         print("Arbeitsplatz: "+type(e).__name__,flush=True)
         res=web.Response(status=502,text="Mailcow, Anmeldung oder Modell nicht erreichbar. Bitte erneut prüfen.")
@@ -429,7 +443,7 @@ async def route(req):
                             "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(list_mail)
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
-    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release") and req.method=="POST":
+    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","waitlist") and req.method=="POST":
         p=await req.json()
         item=p["id"]
         if action=="open":
@@ -445,6 +459,15 @@ async def route(req):
                 if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
                 return reading.analyse(ctx) if action=="reading" else appointments.search(ctx,p.get("days"),p.get("override"))
             value=await asyncio.to_thread(candidates)
+        elif action=="waitlist":
+            # J48: what staff confirm before the reply puts the person on VisitPlan's waiting list.
+            if not appointments.enabled():raise web.HTTPForbidden()
+            def options():
+                with mailbox() as (c,cfg,folder):
+                    ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+                if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
+                return appointments.waitlist_options(ctx,p.get("index"),p.get("days"),p.get("override"))
+            value=await asyncio.to_thread(options)
         elif action=="cancel-release":
             # Staff free the appointment of a cancellation John did not find for sure (J41).
             if not appointments.enabled():raise web.HTTPForbidden()
@@ -467,7 +490,7 @@ async def route(req):
         elif action=="send":
             if "[Vorname Nachname]" in str(p.get("text","")):raise ValueError("Bitte Vor- und Nachnamen in der Anrede ergänzen.")
             async with write_lock():
-                value=await asyncio.to_thread(send_reply,item,p.get("revision"),bounded(p.get("text"),8000),p.get("picks"))
+                value=await asyncio.to_thread(send_reply,item,p.get("revision"),bounded(p.get("text"),8000),p.get("picks"),p.get("waitlist"))
         else:
             async with write_lock():
                 value=await asyncio.to_thread(new_version,item,p.get("revision"),bounded(p.get("text"),8000),p.get("action"))

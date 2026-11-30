@@ -1,14 +1,22 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J48 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J50 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
-- **Auf die Nachrückliste aus johm** (J48, 2026-11-30): Knopf „Auf die Nachrückliste“ bei passenden Terminwünschen; der Eintrag entsteht beim Senden der Antwort in der Liste von VisitPlan, die Antwort sagt der Patientin höflich, dass sie auf der Liste steht und bis dahin einen der angebotenen Termine buchen kann; die Einwilligung zu Angeboten per Mail oder SMS gibt sie über einen Maillink. Setzt J44 voraus.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Nachgereichte Nummer ablegen** (Teil 3 von J39): kommt mit J38.
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
+
+## 0.9.0 (2026-11-30)
+
+Auf Anweisung des Verantwortlichen („1. Freigabe … 3. bitte qualifizierten Fehler anzeigen“). Nur offline gegen eine nachgestellte Nextcloud geprüft.
+
+- **Auf die Nachrückliste aus johm** (J48): Knopf je Terminwunsch, hervorgehoben bei ausdrücklichem Wunsch (mit Beleg), wenn nichts frei ist oder der erste freie Platz mehr als 14 Tage nach dem Wunschbeginn liegt. Die MFA bestätigt Terminart, Behandler, Zeitraum, Dringlichkeit und Namen; beim Senden entsteht der Eintrag in der Liste von VisitPlan, die Antwort bekommt einen Absatz mit Einwilligungslink. Einwilligung und Austragen per Maillink, gebuchter Termin kürzt den Eintrag. Jeder Fehler mit Ursache und Abhilfe. Neue Einstellung `visitplan_types`.
+- **Datum und Uhrzeit der Mail** in der Kopfzeile (J49).
+- **Raster im Tooltip** eines Platzes (J50).
+- Meldungen aus dem Versand („Versandstatus unklar“) erscheinen jetzt im Wortlaut statt als „Ungültige Daten.“.
 
 ## 0.8.2 (2026-11-30)
 

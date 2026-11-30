@@ -10,6 +10,7 @@ caldav_slots.py
 probe.py
 admin.py
 anhaenge.py
+nachruecker.py
 admin.html
 admin.js
 app.js

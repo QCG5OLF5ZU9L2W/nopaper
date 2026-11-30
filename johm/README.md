@@ -72,6 +72,7 @@ gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „
 | `hosts` | Hostnamen, unter denen der Mailarbeitsplatz im Browser erreichbar ist. |
 | `fax_address` | Adresse eines Faxgateways, an die nie geantwortet wird. Leer, wenn es keines gibt. |
 | `freed_color` | Optional: Farbe eines Platzes, der nach einer Absage per Mail frei wurde, bis er wieder belegt ist (J45). Standard `lightskyblue`, leer = keine. |
+| `visitplan_types` | Optional: Terminart von johm → Kürzel in VisitPlan für die Nachrückliste (J48), z. B. `{"vorsorge": "KV"}`. Ohne Eintrag nimmt John das Kürzel, das als freies Raster der Terminart eingetragen ist. Das Konto braucht in Nextcloud Bearbeitungsrecht auf die Nachrücklisten der Behandler. |
 | `fachgebiet` | Optional: Fachgebiet der Praxis, z. B. „Gynäkologie und Geburtshilfe“. Hilft der Lesehilfe, Dringlichkeit einzuordnen (J42). |
 | `calendar_home`, `username`, `password_file` | Zugang zum Nextcloud-Kalender. |
 | `calendars` | Kalender mit Pfad und Kürzel. `blocks_only` für einen Kalender, der nur Sperrhinweise enthält. |

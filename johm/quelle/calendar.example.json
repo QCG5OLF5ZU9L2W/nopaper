@@ -5,6 +5,7 @@
   "timezone": "Europe/Berlin",
   "fachgebiet": "",
   "freed_color": "lightskyblue",
+  "visitplan_types": {},
   "mailboxes": [
     "praxis@example.org"
   ],
