@@ -1,8 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J37 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J38 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
+
+- **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, bei einer Mobilnummer mit „SMS-Erinnerung: ja“ (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 
 - **Absage mit Bitte um einen neuen Termin wird als Verlegung erkannt, Anlass aus dem bisherigen Termin** (J37, 2026-11-30). Entwurf auf dem Branch `claude/johm-verlegung-j37`. Bis zum Bau landen Absage und neuer Wunsch weiterhin getrennt bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
