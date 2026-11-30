@@ -449,7 +449,9 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
 def release_old(db,dav,out,choice,source,index,now):
     ref=out["refs"][choice]
     stamp=dt.datetime.fromtimestamp(now,dav.zone).strftime("%d.%m.%Y %H:%M")
-    try:freed=dav.free_entry(ref,note="Abgesagt per Mail am "+stamp)
+    # J45: who cancelled stays visible in the calendar until the slot is booked again; the title's name, never the mail's.
+    who=" ".join(ref["title"].split(":",1)[1].split()) if ":" in ref["title"] else ""
+    try:freed=dav.free_entry(ref,note="Abgesagt per Mail am "+stamp+(" von "+who if who else ""),freed=True)
     except (OSError,ValueError,KeyError,TypeError) as error:
         print("Absage per Mail:",type(error).__name__,flush=True)
         freed=False
@@ -1337,6 +1339,10 @@ def sweep_cancellations():
                     print("Absage im Kalender:",type(error).__name__,flush=True)
                     complete=False
                     continue
+                try:dav.clean_rebooked(name,href)
+                except (OSError,ValueError,KeyError) as error:
+                    print("Frei gewordener Termin:",type(error).__name__,flush=True)
+                    complete=False
                 for item in done:
                     if item["code"]:
                         with db:db.execute("UPDATE offer SET state='released' WHERE code=? AND state IN ('sent','manual')",(item["code"],))

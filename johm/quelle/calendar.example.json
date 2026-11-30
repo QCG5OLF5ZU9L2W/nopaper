@@ -4,6 +4,7 @@
   "username": "praxis",
   "timezone": "Europe/Berlin",
   "fachgebiet": "",
+  "freed_color": "lightskyblue",
   "mailboxes": [
     "praxis@example.org"
   ],

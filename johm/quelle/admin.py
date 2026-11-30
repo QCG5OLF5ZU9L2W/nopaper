@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -130,6 +130,8 @@ def validate(cfg):
             dt.date.fromisoformat(day if len(day) > 5 else "2028-" + day)
         except ValueError:
             fail(f"Freier Tag „{day}“: als JJJJ-MM-TT oder jährlich als MM-TT angeben.")
+    if cfg.get("freed_color", "") and not re.fullmatch(r"#[0-9A-Fa-f]{6}|[a-z]{3,20}", str(cfg["freed_color"])):
+        fail("Farbe für frei gewordene Termine: #RRGGBB oder ein Farbname wie lightskyblue.")
     area = cfg.get("fachgebiet", "")
     if not isinstance(area, str) or len(area) > 80 or any(ord(ch) < 32 for ch in area):
         fail("Fachgebiet: höchstens 80 Zeichen Text.")
