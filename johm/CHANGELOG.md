@@ -6,9 +6,15 @@ Neueste Fassung zuerst. Die Nummern J1–J48 verweisen auf die Entscheidungen in
 
 - **Auf die Nachrückliste aus johm** (J48, 2026-11-30): Knopf „Auf die Nachrückliste“ bei passenden Terminwünschen; der Eintrag entsteht beim Senden der Antwort in der Liste von VisitPlan, die Antwort sagt der Patientin höflich, dass sie auf der Liste steht und bis dahin einen der angebotenen Termine buchen kann; die Einwilligung zu Angeboten per Mail oder SMS gibt sie über einen Maillink. Setzt J44 voraus.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
-- **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
+- **Nachgereichte Nummer ablegen** (Teil 3 von J39): kommt mit J38.
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
+
+## 0.8.1 (2026-11-30)
+
+Auf Anweisung des Verantwortlichen („so bauen wir das bitte“).
+
+- **Erledigte Antworten legt John selbst ab** (J39): Eine Zusage auf ein Angebot, die gebucht und bestätigt ist, und eine Absage auf die Buchungsbestätigung, die freigegeben und beantwortet ist, verschiebt John nach „Erledigt“ (gelesen, Markierung `$Johm`). Nur wenn nichts weiter in der Mail steht, kein Anhang dabei ist und nichts an die MFA ging.
 
 ## 0.8.0 (2026-11-30)
 

@@ -1158,6 +1158,54 @@ def verify_holds(dav,rows):
         if not dav.held_available(s,r["code"],r["fingerprint"]):
             raise ValueError("Kalender inzwischen geändert oder gesperrt. Angebot neu prüfen.")
 
+# J39: what may stand in an answer besides the decision itself, so John files it without staff.
+SIGNATURE=re.compile(r"(?i)^\s*(?:gesendet (?:von|mit|vom)|von meinem|sent from|get outlook|envoyé de|inviato da|enviado desde)\b")
+# Words a short answer may hold besides the decision: consent, thanks, greeting, date and time. Any other word (a question
+# without question mark, a further request, a symptom) keeps the mail with staff. Deliberately short.
+PLAIN=set("""ja jawohl gern gerne ok okay passt super prima perfekt top toll klasse wunderbar alles klar sehr gut danke vielen dank herzlichen
+bestens besten lieben liebe lg mfg vg viele grüße gruß grüßen grüsse gruss mit freundlichen freundliche schöne schönen sonnige
+tag abend wochenende woche bis dann am um uhr den dem der die das termin den termin ich nehme komme bestätige gebucht hallo guten
+morgen sehr geehrte geehrter damen und herren frau herr dr praxis team montag dienstag mittwoch donnerstag freitag samstag
+yes thanks thank you great fine best regards kind see""".split())
+
+# A cancellation names its reason in its own words, so it cannot be held to PLAIN; these words point to a further request.
+MORE=re.compile(r"(?i)\?|\b(?:rezept|überweis|befund|ergebnis|labor|attest|bescheinigung|krankschreib|frage|außerdem|zusätzlich|"
+                r"neue[nm]?\s+termin|anderen\s+termin|ersatztermin|verschieb|verleg|rückruf|zurückrufen|dringend|notfall|schwanger)")
+
+def nothing_more(text,labels,names=()):
+    """True if the answer holds only the decision: the prepared sentences, the form lines, consent, thanks, a greeting,
+    names, date or time, and a mobile signature. Anything else, a question or a further request, keeps it with staff."""
+    sentences=[re.escape(w[k].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN) for k in ("ok_body","no_body")]
+    allowed=PLAIN|{w.casefold() for n in names for w in re.findall(r"\w+",str(n or ""))}
+    rest=[]
+    for line in text.splitlines():
+        s=line.strip()
+        if not s or SIGNATURE.match(s):continue
+        if any(re.fullmatch(p,s.rstrip(),re.I|re.S) for p in sentences):continue
+        if any(s.casefold().startswith(label.casefold()+":") for label in (labels or {}).values()):continue
+        rest.append(s)
+    rest=" ".join(rest)
+    words=[w for w in re.findall(r"[^\W\d_]+",rest.casefold())]
+    return len(rest)<=160 and "?" not in rest and all(w in allowed for w in words)
+
+def has_attachment(msg):
+    return any(part.get_content_disposition()=="attachment" or part.get_filename() for part in msg.walk())
+
+def file_done(c,drafts,uid,what):
+    """J39: an answer John handled completely goes to "Erledigt", read and marked $Johm. Only after success; a failure
+    leaves it in the inbox and changes nothing else."""
+    from outbound import move_original,done_folder
+    try:
+        box=c.select_folder("INBOX",readonly=False)
+        valid=box.get(b"UIDVALIDITY","") if isinstance(box,dict) else ""
+        c.add_flags([uid],[b"\\Seen",b"$Johm"])
+        move_original(c,valid,uid,done_folder(c,drafts))
+        print(what+": abgelegt",flush=True)
+        return True
+    except Exception as error:
+        print(what+": Ablage",type(error).__name__,flush=True)
+        return False
+
 def plain_reply(msg):
     text=mailbody(msg) or ""
     return re.split(r"(?im)^\s*(?:>|Am .+schrieb|On .+wrote|Von:|From:|-----Original|-- $)",text,maxsplit=1)[0].strip()
@@ -1267,7 +1315,7 @@ def cancel_by_mail(db,mailbox,now):
     if not known:return
     dav=client()
     if len(_cancel["seen"])>20000:_cancel["seen"].clear()
-    with mailbox() as (c,cfg,_):
+    with mailbox() as (c,cfg,drafts):
         c.normalise_times=False
         for folder in dav.cfg["reply_folders"]:
             if not c.folder_exists(folder):continue
@@ -1328,6 +1376,10 @@ def cancel_by_mail(db,mailbox,now):
                     print("Absage per Mail:",type(error).__name__,flush=True)
                     told=False
                 with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Absage per Mail: Termin am "+when+" ("+s.get("doctor",s["label"])+") freigegeben."+("" if told else " Die Bestätigung an die Patientin konnte nicht gesendet werden.")))
+                # J39 (2): freed and answered, nothing else in the mail: filed.
+                if told and folder=="INBOX" and not has_attachment(msg) and not MORE.search(text):
+                    file_done(c,drafts,uid,"Absage per Mail")
+                    c.select_folder(folder,readonly=True)
 
 def norm_sms(s):
     return {"sms yes":"ja","sms no":"nein","sms ja":"ja","sms nein":"nein","":"offen"}.get(s.casefold())
@@ -1437,7 +1489,7 @@ def maintain(mailbox):
             rows=db.execute("SELECT * FROM offer WHERE state='sent' ORDER BY created").fetchall()
             if not rows:return
             dav=client()
-            with mailbox() as (c,cfg,_):
+            with mailbox() as (c,cfg,drafts):
                 c.normalise_times=False
                 c.select_folder("INBOX",readonly=True)
                 groups={}
@@ -1466,7 +1518,7 @@ def maintain(mailbox):
                         if len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1:continue
                         if senders[0].addresses[0].addr_spec.casefold()!=r0["recipient"].casefold():continue
                         if str(msg.get("Auto-Submitted","no")).casefold()!="no":continue
-                        text=plain_reply(msg); lines=[]; booked=[]; patient_names=[]
+                        text=plain_reply(msg); lines=[]; booked=[]; patient_names=[]; before=set(handled); trouble=False
                         by_wish={}
                         for candidate in group:
                             if candidate["code"] in handled:continue
@@ -1578,6 +1630,7 @@ def maintain(mailbox):
                                     freed=False
                                 with db:db.execute("INSERT INTO notice VALUES(?,?)",(int(time.time()),"Verlegung bestätigt: bisheriger Termin am "+old_when+(" freigegeben." if freed else " konnte nicht freigegeben werden. Bitte im Kalender prüfen.")))
                                 if freed and words.get("moved"):lines.append(words["moved"].format(when=old_when))
+                                trouble=trouble or not freed
                         if booked:
                             if r0["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
                             sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
@@ -1590,6 +1643,13 @@ def maintain(mailbox):
                                 with db:db.executemany("INSERT INTO receipt VALUES(?,?,?)",[(str(receipt["Message-ID"]).strip(),code,now) for code in booked])
                         if interpreted:
                             with db:db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(reply_key,now))
+                        # J39 (1): every appointment of the offer is booked or released, the confirmation is in "Gesendet",
+                        # nothing went to staff, and the mail holds nothing more: John files it.
+                        states={row[0] for row in db.execute("SELECT state FROM offer WHERE mid=?",(mid,))}
+                        if (folder=="INBOX" and handled-before and not trouble and states<={"booked","released"} and "booked" in states
+                                and not has_attachment(msg)
+                                and nothing_more(text,json.loads(r0["slot"]).get("fields"),[*patient_names,senders[0].addresses[0].display_name])):
+                            file_done(c,drafts,uid,"Antwort auf Angebot")
                         # A timely answer that could not be read is reviewed, not silently discarded.
                         if not strict and not stale and not interpreted:ambiguous=True
                     if now>=r0["deadline"]:

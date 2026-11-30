@@ -464,6 +464,7 @@ class Antworten(unittest.TestCase):
 
     def setUp(self):
         self.kalender, self.bestaetigungen, self.post = [], [], {}
+        self.markiert, self.abgelegt = [], []
         self.freigebbar = True
         MODEL.update(reply=None, fail=False, calls=0)
         test = self
@@ -488,7 +489,7 @@ class Antworten(unittest.TestCase):
 
         class Postfach:
             def select_folder(self, *args, **kw):
-                return {}
+                return {b"UIDVALIDITY": 7}
 
             def folder_exists(self, folder):
                 return True
@@ -497,10 +498,27 @@ class Antworten(unittest.TestCase):
                 return list(test.post)
 
             def fetch(self, uids, teile):
+                if teile == ["FLAGS"]:
+                    return {uid: {b"FLAGS": ()} for uid in uids if uid in test.post}
                 return {uid: test.post[uid] for uid in uids if uid in test.post}
 
             def append(self, *args, **kw):
                 pass
+
+            # J39: Ablage nach „Erledigt“
+            def has_capability(self, name):
+                return True
+
+            def list_folders(self):
+                return [((), b"/", "Erledigt")]
+
+            def add_flags(self, uids, flags):
+                test.markiert.extend((uid, tuple(flags)) for uid in uids)
+
+            def move(self, uids, ziel):
+                for uid in uids:
+                    test.abgelegt.append((uid, ziel))
+                    test.post.pop(uid, None)
 
         @contextlib.contextmanager
         def postfach():
@@ -518,6 +536,9 @@ class Antworten(unittest.TestCase):
         A.ack = bestaetigung
         A._retry.clear()
         A._cancel.update(next=0, seen=set())
+        ausgang = sys.modules["outbound"]
+        ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
+        ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
             for tabelle in ("offer", "reply_done", "notice", "moved", "receipt"):
                 db.execute("DELETE FROM " + tabelle)
@@ -651,6 +672,54 @@ class Antworten(unittest.TestCase):
         self.assertEqual((self.stand(), self.hinweise()), ({self.M: "released"}, []))
         self.assertNotIn(("ALT", "Termin: Erika Beispiel"), self.kalender)
 
+    # --- J39: vollständig erledigte Antworten legt John selbst nach „Erledigt“
+
+    def test_zusage_per_link_mit_leeren_feldern_wird_gebucht_und_abgelegt(self):
+        self.angebot((self.M, 0))
+        self.antwort("Ich bestätige den Termin am Montag, 11.01.2027, 09:00 Uhr.\n\nVor- und Nachname: \nTelefon: \n"
+                     "SMS-Erinnerung (ja/nein): nein\n\nGesendet von Outlook für iOS<https://aka.example.org/x>", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.kalender[0][:3]), ({self.M: "booked"}, (self.M, "book", "Erika Beispiel")))
+        self.assertEqual((self.abgelegt, self.markiert), ([(1, "Erledigt")], [(1, (b"\\Seen", b"$Johm"))]))
+
+    def test_zusage_mit_weiterem_anliegen_bleibt_im_posteingang(self):
+        self.angebot((self.M, 0))
+        self.antwort("Ich bestätige den Termin.\nIch bräuchte noch ein Rezept für die Pille.\n\nVor- und Nachname: Erika Beispiel",
+                     betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "booked"}, []))
+
+    def test_freie_zusage_wird_abgelegt_mit_frage_nicht(self):
+        self.angebot((self.M, 0))
+        self.antwort("Passt, danke!\nErika Beispiel")
+        MODEL["reply"] = {"klar": True, "entscheidungen": [{"code": self.M, "aktion": "bestaetigen"}], "name": "Erika Beispiel", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        self.assertEqual(self.abgelegt, [(1, "Erledigt")])
+        self.tearDown(); self.setUp()
+        self.angebot((self.M, 0))
+        self.antwort("Passt. Muss ich nüchtern kommen")
+        MODEL["reply"] = {"klar": True, "entscheidungen": [{"code": self.M, "aktion": "bestaetigen"}], "name": "", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "booked"}, []))
+
+    def test_offenes_oder_unklares_wird_nicht_abgelegt(self):
+        self.angebot((self.M, 0))
+        self.antwort("Vielleicht, ich melde mich noch.")
+        MODEL["reply"] = {"klar": False, "entscheidungen": [], "name": "", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        self.assertEqual(self.abgelegt, [])
+        self.tearDown(); self.setUp()
+        self.angebot((self.M, 0), alt=True)                            # Verlegung, alter Termin nicht freigegeben
+        self.freigebbar = False
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "booked"}, []))
+        self.tearDown(); self.setUp()
+        self.angebot((self.M, 0))                                      # nur abgelehnt: der neue Wunsch gehört zur MFA
+        self.antwort("Leider passt mir keiner der angebotenen Termine. Besser passen würde mir: freitags", betreff=f"Terminabsage [NO {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "released"}, []))
+
     # --- Absage als Antwort auf die Buchungsbestätigung
 
     def gebucht_und_absage(self, text="Guten Tag! Ich muss diesen Termin stornieren.", absender="Erika Beispiel <patientin@example.org>",
@@ -676,9 +745,14 @@ class Antworten(unittest.TestCase):
         self.assertEqual(self.kalender[-1], ("ABSAGE", "Erika Beispiel"))
         self.assertEqual(self.bestaetigungen, [["Wir haben Ihren Termin am 11.01.2027 09:00 wie gewünscht abgesagt. Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet."]])
         self.assertIn("Absage per Mail: Termin am 11.01.2027 09:00", self.hinweise()[-1])
+        self.assertEqual(self.abgelegt, [(1, "Erledigt"), (2, "Erledigt")])           # J39: Zusage und Absage abgelegt
         A._cancel["next"] = 0
         A.maintain(self.postfach)                                      # wird nur einmal bearbeitet
         self.assertEqual((MODEL["calls"], len(self.bestaetigungen)), (1, 1))
+
+    def test_absage_mit_weiterer_bitte_bleibt_im_posteingang(self):
+        self.gebucht_und_absage(text="Ich muss diesen Termin stornieren. Das Rezept hole ich trotzdem ab.")
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "cancelled"}, [(1, "Erledigt")]))
 
     def test_absage_andere_mitteilung_aendert_nichts(self):
         self.gebucht_und_absage(text="Vielen Dank, meine Nummer ist 030 000000.", modell={"anliegen": "anderes", "beleg": "Vielen Dank"})
