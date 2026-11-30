@@ -1,6 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J35 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J36 verweisen auf die Entscheidungen in `AGENTS.md`.
+
+## Entschieden, nicht gebaut
+
+- **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
 
 ## 0.6.0 (2026-11-29)
 
