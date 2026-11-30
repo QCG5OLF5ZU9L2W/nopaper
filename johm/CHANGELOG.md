@@ -4,6 +4,7 @@ Neueste Fassung zuerst. Die Nummern J1–J54 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
+- **Angebot an Nachrücker per Mail durch johm** (J53, 2026-11-30): „Möchten Sie früher kommen?“ mit [Früheren Termin annehmen] und [Bisherigen Termin behalten]; jede Antwort sagt, welcher Termin jetzt gilt, auch bei abgelaufenem Angebot, doppeltem Klick oder Abbruch.
 - **Absage- und Umbuchungslink in der Buchungsbestätigung** (J54, 2026-11-30): „Termin absagen“ gibt den Platz ohne Modell sofort frei, auch am Wochenende; „Anderen Termin wünschen“ geht fertig vorbereitet an die MFA, ohne selbstständiges Neuangebot. Schon versendete Bestätigungen bekommen einmalig einen Nachtrag mit den Links.
 - **Zusage und Nachrückwunsch mit einem Klick** (J51, 2026-11-30): je angebotenem Termin ein zweiter Link „bestätigen – und gern früher, falls etwas frei wird“; bucht und trägt in die Nachrückliste ein, spätestens bis zum Tag vor dem gebuchten Termin. Wartet auf die Zusage von VisitPlan, den gebuchten Termin beim Ja zu einem früheren freizugeben (Abstimmungspapier).
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
