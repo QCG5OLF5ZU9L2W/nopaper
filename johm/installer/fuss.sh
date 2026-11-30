@@ -54,7 +54,17 @@ if [[ ! -e "$pass" ]]; then
 fi
 chatkey=$conf/chat-tool.key
 if [[ ! -e "$chatkey" ]]; then (set -C; /usr/bin/python3 -c 'import secrets;print(secrets.token_urlsafe(32))' >"$chatkey"); fi
-PYTHONPATH="$base" /usr/bin/python3 "$tmp/probe.py" "$cfg"
+# Settings from /johm/admin lie in the desk's own state directory (0.7.2). Never add a second StateDirectory=:
+# STATE_DIRECTORY then holds two paths and the desk loses its databases.
+state_name=$(systemctl show "$service" --property=StateDirectory --value | tr ' ' '\n' | grep -vx 'johm-kalender' | head -n1 || true)
+[[ "$state_name" =~ ^[A-Za-z0-9._/-]+$ && "$state_name" != *..* ]] || { echo "Zustandsordner des Mailarbeitsplatzes unklar."; exit 1; }
+state_dir=/var/lib/$state_name
+# Settings saved by 0.6.0 to 0.7.1 in their own directory move over once.
+if [[ -f /var/lib/johm-kalender/einstellungen.json && ! -e "$state_dir/johm-einstellungen.json" && -d "$state_dir" && $mode == --install ]]; then
+  install -m 0600 -o "$(stat -c %U "$state_dir")" -g "$(stat -c %G "$state_dir")" /var/lib/johm-kalender/einstellungen.json "$state_dir/johm-einstellungen.json"
+  echo "Einstellungen aus /var/lib/johm-kalender übernommen."
+fi
+STATE_DIRECTORY="$state_dir" PYTHONPATH="$base" /usr/bin/python3 "$tmp/probe.py" "$cfg"
 PYTHONPATH="$tmp:$base" /usr/bin/python3 -c 'import desk;desk.make_app()'
 if [[ $mode == --check ]]; then echo "Leseprüfung erfolgreich. Kalenderkonfiguration: $cfg"; exit 0; fi
 release="$target/$(sha256sum "$0" | cut -c1-24)"
@@ -101,9 +111,6 @@ LoadCredential=reading-rules:$conf/lesehilfe.json
 LoadCredential=nc-config:$cfg
 LoadCredential=nc-pass:$pass
 LoadCredential=chat-key:$chatkey
-# Settings changed under /johm/admin. Only the desk writes here; the file holds no secrets.
-StateDirectory=johm-kalender
-StateDirectoryMode=0700
 Environment=PYTHONPATH=$base
 ExecStart=
 ExecStart=/usr/bin/python3 $release/desk.py

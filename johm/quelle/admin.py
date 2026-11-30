@@ -2,8 +2,10 @@
 """Settings of the calendar extension that admins change in the browser (/johm/admin).
 
 The file /etc/nopaper-mail/kalender.json stays the base: Nextcloud address, user, password file,
-host names, fax gateway, model. What admins set here is stored as an overlay in the service's own
-state directory and wins over the base for the keys in EDITABLE. Secrets are never part of it.
+host names, fax gateway, model. What admins set here is stored as an overlay in the state directory
+of the mail desk (johm-einstellungen.json) and wins over the base for the keys in EDITABLE. Secrets are
+never part of it. The extension adds no state directory of its own: a second StateDirectory= turns
+STATE_DIRECTORY into a list and the desk no longer finds its databases (0.7.2).
 """
 import datetime as dt
 import json
@@ -19,7 +21,7 @@ ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A
 
 
 def path():
-    return Path(os.environ.get("STATE_DIRECTORY", "/var/lib/johm-kalender").split(":")[0]) / "einstellungen.json"
+    return Path(os.environ.get("STATE_DIRECTORY", "/var/lib/nopaper-mail").split(":")[0]) / "johm-einstellungen.json"
 
 
 def overlay():
