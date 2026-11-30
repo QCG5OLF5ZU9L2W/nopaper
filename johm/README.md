@@ -19,14 +19,32 @@ Entscheidungen und offene Punkte stehen in [`AGENTS.md`](AGENTS.md), Änderungen
   Nextcloud-Benutzer mit Schreibrecht darauf.
 - Ollama mit dem Modell aus der Konfiguration.
 
-## Bauen und installieren
+## Installieren und aktualisieren
+
+Installiert wird immer aus einem git-Arbeitsstand von `main` (J40), nie aus einem weitergegebenen
+Skript und nie aus einem Branch. Änderungen kommen erst über einen zusammengeführten PR nach `main`.
+
+Einmalig auf dem Server des Mailarbeitsplatzes:
 
 ```
-bash johm/werkzeuge/installer-bauen.sh
-sudo ./johm/johm-kalender-install.sh --check     # prüft Konfiguration und Kalender, ändert nichts am Dienst
-sudo ./johm/johm-kalender-install.sh             # installiert und schaltet um
-sudo ./johm/johm-kalender-install.sh --rollback  # schaltet die Erweiterung ab
+sudo git clone https://github.com/QCG5OLF5ZU9L2W/nopaper /root/johm
 ```
+
+Jede Installation und jedes Update:
+
+```
+cd /root/johm && git switch main && git pull --ff-only
+git log -1 --oneline                                 # dieser Stand wird installiert
+bash johm/werkzeuge/installer-bauen.sh
+sudo bash johm/johm-kalender-install.sh --check     # prüft Konfiguration und Kalender, ändert nichts am Dienst
+sudo bash johm/johm-kalender-install.sh             # installiert und schaltet um
+```
+
+Abschalten: `sudo bash johm/johm-kalender-install.sh --rollback`. Eine ältere Fassung: nach
+`git switch --detach <commit>` dieselben Schritte, danach `git switch main`.
+
+Im Klon wird auf dem Server nichts geändert; `git pull --ff-only` bricht sonst ab. Das gebaute
+`johm-kalender-install.sh` ist nicht versioniert.
 
 Beim ersten Lauf legt das Skript `/etc/nopaper-mail/kalender.json` aus der Beispielkonfiguration an.
 Sie muss vor dem zweiten Lauf ausgefüllt werden.

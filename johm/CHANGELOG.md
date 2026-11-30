@@ -1,6 +1,16 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J35 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J42 verweisen auf die Entscheidungen in `AGENTS.md`.
+
+## Entschieden, nicht gebaut
+
+- **Fachgebiet der Praxis** als Einstellung; Dringlichkeit bezieht sich auf Beschwerden im Fachgebiet, der Grund einer Absage macht keinen Akuttermin (J42, 2026-11-30).
+- **Abgesagt ist abgesagt:** Einen sicher gefundenen Termin (Tag, ggf. Uhrzeit, Vor- und Nachname, genau ein Treffer) gibt John sofort frei, auch wenn die Mail noch etwas anderes enthält, und zwar schon beim Eingang der Mail, nicht erst beim Öffnen; sonst Knopf „Freigeben“ für die MFA statt einer Platzsuche (J41, 2026-11-30).
+- **Absage mit Bitte um einen neuen Termin:** Die Absage wird sofort freigegeben (J41), der neue Termin ist ein eigenes Anliegen mit dem Anlass des bisherigen Termins (J37, 2026-11-30, am selben Tag geändert; der Entwurf auf `claude/johm-verlegung-j37` folgt noch der ersten Fassung).
+- **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
+- **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
+- **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
+- **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
 
 ## 0.6.0 (2026-11-29)
 
