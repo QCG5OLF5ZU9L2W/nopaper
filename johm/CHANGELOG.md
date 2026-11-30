@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J51 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J54 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Absage- und Umbuchungslink in der Buchungsbestätigung** (J54, 2026-11-30): „Termin absagen“ gibt den Platz ohne Modell sofort frei, auch am Wochenende; „Anderen Termin wünschen“ geht fertig vorbereitet an die MFA, ohne selbstständiges Neuangebot. Schon versendete Bestätigungen bekommen einmalig einen Nachtrag mit den Links.
 - **Zusage und Nachrückwunsch mit einem Klick** (J51, 2026-11-30): je angebotenem Termin ein zweiter Link „bestätigen – und gern früher, falls etwas frei wird“; bucht und trägt in die Nachrückliste ein, spätestens bis zum Tag vor dem gebuchten Termin. Wartet auf die Zusage von VisitPlan, den gebuchten Termin beim Ja zu einem früheren freizugeben (Abstimmungspapier).
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Nachgereichte Nummer ablegen** (Teil 3 von J39): kommt mit J38.
