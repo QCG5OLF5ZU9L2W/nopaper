@@ -660,8 +660,9 @@ def search(ctx,days=None,override=None):
             wants.append(blank_wish("Patientin"))
         for w in wants:
             if w.get("pregnant") or w["action"]=="absagen":continue
-            if w["kind"]=="manuell":w["kind"]="allgemein"
-            if override["kind"]:w["kind"]=override["kind"]
+            # The search of staff replaces every filter John read from the mail (J16, J46, binding rules with VisitPlan
+            # of 2026-11-30): only what she names is filtered. Without a named type every free raster counts.
+            w["kind"]=override["kind"] or ALL
             # The request of staff replaces every time wish read from the mail, also when it names none.
             w.update({"weekdays":override["weekdays"],"day":0,"month":0,"year":0,"from":override["from"],"to":override["to"],"all":override["all"],"weekdays_soft":False,"staff":True})
             w.update(doctors=override["doctors"],date_from=override["date_from"],date_to=override["date_to"],hint=staff_hint(override))
