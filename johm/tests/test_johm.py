@@ -212,6 +212,32 @@ class Suche(unittest.TestCase):
         self.assertEqual(self.alter_termin(eintraege, old_date="2026-12-08")[0], [("Termin: Erika Beispiel", True)])
         self.assertEqual(self.alter_termin(eintraege[1:], old_date="2026-12-08", old_time="10:00")[0], [("Termin: Max Muster", False)])
 
+    def test_suche_der_mfa_ohne_ruecksicht_auf_art_zeigt_jedes_freie_raster(self):
+        # J46: dringend erkannt, die MFA will aber alle freien Plätze morgen, auch Raster, die keiner Terminart gehören.
+        self.merkmale = [{"id": "urgent", "state": "reported", "label": "Dringend", "evidence": "erfundene Beschwerden"}]
+        self.plaetze = [platz("akut:", 2026, 11, 28, 13, 15), platz("termin:", 2026, 11, 28, 10, 0), platz("skv:", 2026, 11, 28, 11, 15),
+                        platz("termin:", 2026, 11, 30, 9, 0)]
+        zeilen = [dict(start=p["start"], end=p["end"], title={"skv:": "sKV:"}.get(p["title"], p["title"]), calendar="A", raster=True, free=True,
+                       path="termine_a", href="/x.ics") for p in self.plaetze]
+        A.client = lambda: types.SimpleNamespace(
+            zone=ZONE, cfg=CFG, agenda=lambda a, b: [dict(z) for z in zeilen if a <= z["start"] < b],
+            scan=lambda a, b: sorted((dict(p) for p in self.plaetze if a <= p["start"] < b), key=lambda p: p["start"]))
+        vorgabe = {"kind": "alle", "date_from": "2026-11-28", "date_to": "2026-11-28"}
+        wunsch = self.suche(vorgabe)["wishes"][0]
+        self.assertEqual(wunsch["label"], "Alle freien Plätze")
+        self.assertEqual([o["time"] for o in wunsch["options"]], ["10:00", "11:15", "13:15"])
+        self.assertTrue(wunsch["options"][1]["label"].endswith("· sKV:"))
+        self.assertIn("alle Raster", wunsch["hint"])
+        # Ohne diese Worte bleibt es beim Akuttermin.
+        self.assertEqual([o["time"] for o in self.suche({"date_from": "2026-11-28", "date_to": "2026-11-28"})["wishes"][0]["options"]], ["13:15"])
+
+    def test_worte_fuer_alle_arten_und_alle_aerzte(self):
+        for satz in ("finde alle freien Termine morgen ohne rücksicht auf arzt oder art", "egal welche Terminart", "alle Raster morgen"):
+            self.assertTrue(A.ALL_KINDS.search(satz), satz)
+        self.assertTrue(A.ALL_DOCTORS.search("ohne rücksicht auf arzt oder art"))
+        for satz in ("Vorsorge morgen bei Dr. Muster", "alle freien Termine morgen"):
+            self.assertFalse(A.ALL_KINDS.search(satz), satz)
+
     def test_ungueltige_vorgaben_werden_verworfen(self):
         sauber = A.clean_override({"doctors": ["Dr. Beispiel", "Dr. Niemand"], "weekdays": [1, 9, True], "from": "25:00", "to": "10:00",
                                    "date_from": "2027-13-01", "date_to": "2027-01-31", "kind": "gibt-es-nicht"}, CFG)

@@ -1,6 +1,6 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J45 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J46 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
@@ -9,6 +9,12 @@ Neueste Fassung zuerst. Die Nummern J1–J45 verweisen auf die Entscheidungen in
 - **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
+
+## 0.7.3 (2026-11-30)
+
+Auf Anweisung des Verantwortlichen („sofort“). Nur offline geprüft.
+
+- **Suche der MFA ohne Rücksicht auf Terminart oder Arzt** (J46): „ohne Rücksicht auf Arzt oder Art“, „egal welche Terminart“, „alle Raster“ und Ähnliches zeigen jedes freie Raster des Zeitraums, auch solche außerhalb der Terminarten und trotz erkannter Dringlichkeit, mit dem Raster im Vorschlag und der kürzesten Bestätigungsfrist.
 
 ## 0.7.2 (2026-11-30)
 
