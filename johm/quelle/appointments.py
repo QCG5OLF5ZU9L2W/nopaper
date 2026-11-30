@@ -476,8 +476,8 @@ def release_old(db,dav,out,choice,source,index,now):
     ref=out["refs"][choice]
     stamp=dt.datetime.fromtimestamp(now,dav.zone).strftime("%d.%m.%Y %H:%M")
     # J45: who cancelled stays visible in the calendar until the slot is booked again; the title's name, never the mail's.
-    who=" ".join(ref["title"].split(":",1)[1].split()) if ":" in ref["title"] else ""
-    try:freed=dav.free_entry(ref,note="Abgesagt per Mail am "+stamp+(" von "+who if who else ""),freed=True)
+    who=" ".join(ref["title"].split(":",1)[1].split(";")[0].split()) if ":" in ref["title"] else ""
+    try:freed=dav.free_entry(ref,note="Abgesagt per Mail am "+stamp+(" von "+who if who else ""),freed=True,who=who)
     except (OSError,ValueError,KeyError,TypeError) as error:
         print("Absage per Mail:",type(error).__name__,flush=True)
         freed=False
@@ -1117,7 +1117,7 @@ def prepare(picks,ctx,msg,recipient):
                 # The calendar entry names a person staff can recognise: entered name, sender name, else the mail address.
                 from email.utils import parseaddr
                 shown=(name or wording.full_name(parseaddr(str(msg["To"]))[0]) or recipient)+" · "+w["label"]
-                try:digest=dav.change(s,code,"hold",name=shown,until=when)
+                try:digest=dav.change(s,code,"hold",name=shown,until=when,until_ts=deadline,email=recipient)
                 except Exception:
                     mark(db,code,"manual")
                     raise ValueError("Kalenderänderung fehlgeschlagen. Reservierungsstatus prüfen.") from None

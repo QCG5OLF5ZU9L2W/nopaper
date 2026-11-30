@@ -362,6 +362,72 @@ class Kalender(unittest.TestCase):
         self.assertIn("self.unmark(ev)\n            ev.add(\"X-JOHM-ORIGINAL\",title)", quelle)
 
 
+    # --- J44: Einträge von VisitPlan (Format nach docs/kalendereintrag.md, 0.5.22)
+
+    VORLAGE = ("▶ In VisitPlan bearbeiten: https://cloud.example.org/index.php/apps/visitplan/#slot=a1/2027-02-04/vp-1\\n"
+               "Pflichtfelder: Name, Vorname, Telefon\\nName: \\nVorname: \\nE-Mail: \\nTelefon: \\nSMS-Erinnerung: nein\\nAnmerkung: \\nNotiz der Praxis")
+
+    def visitplan(self, *mehr):
+        self.eintrag("UID:vp-1", "DTSTART:20270204T101500", "DTEND:20270204T103000", "SUMMARY:KV", "X-VISITPLAN-KIND:slot",
+                     "X-VISITPLAN-STATE:free", "X-VISITPLAN-TYPE:KV", "DESCRIPTION:" + self.VORLAGE, *mehr)
+        start = C.instant(dt.datetime(2027, 2, 4, 10, 15), self.dav.zone)
+        return {"cal": "termine_a", "href": self.href, "uid": "vp-1", "rid": start, "start": start, "end": start + 900, "etag": '"1"', "title": "kv:"}
+
+    def ereignis(self):
+        return C.Calendar.from_ical(self.ablage[self.url]).walk("VEVENT")[0]
+
+    def test_visitplan_vorlage_lesen_und_schreiben(self):
+        felder = C.vp_fields("Pflichtfelder: Name, Vorname, Telefon\nNachname: Muster\nVorname: Erika\nTelefonnummer: 0151\nSMS-Erinnerung: ja")
+        self.assertEqual(felder, {"name": "Muster", "vorname": "Erika", "telefon": "0151", "sms": "ja"})
+        neu = C.vp_set("Kopf\nName: \nVorname: \nNotiz", {"name": "Muster", "anmerkung": "x"})
+        self.assertEqual(neu, "Kopf\nName: Muster\nVorname: \nAnmerkung: x\nNotiz")
+
+    def test_visitplan_frei_belegt_und_was_john_nie_als_platz_liest(self):
+        self.visitplan()
+        ev = self.ereignis()
+        self.assertEqual((C.vp_title(ev), C.vp_free(ev), C.vp_skip(ev)), ("KV:", True, False))
+        self.eintrag("SUMMARY:ENTFÄLLT · KV", "X-VISITPLAN-KIND:slot", "X-VISITPLAN-STATE:off", "TRANSP:TRANSPARENT")
+        self.assertTrue(C.vp_skip(self.ereignis()))
+        self.eintrag("SUMMARY:Urlaub", "X-VISITPLAN-KIND:vacation")
+        self.assertTrue(C.vp_skip(self.ereignis()))
+        # Ausgefüllte Vorlage gilt als belegt, auch wenn VisitPlan den Zustand noch nicht nachgezogen hat.
+        self.visitplan()
+        self.ablage[self.url] = self.ablage[self.url].replace(b"Name: \\n", b"Name: Muster\\n", 1)
+        self.assertFalse(C.vp_free(self.ereignis()))
+
+    def test_visitplan_reservieren_buchen_freigeben(self):
+        platz_vp = self.visitplan()
+        frist = C.instant(dt.datetime(2027, 2, 2, 9, 0), self.dav.zone)
+        self.dav.change(platz_vp, "C0DE000001", "hold", name="Erika Beispiel · Vorsorge", until="02.02. 09:00", until_ts=frist, email="erika@example.org")
+        ev = self.ereignis()
+        felder = C.vp_fields(ev["DESCRIPTION"])
+        self.assertEqual((ev["SUMMARY"], ev["X-VISITPLAN-STATE"], ev["X-JOHM-CODE"], ev["X-JOHM-ORIGINAL"]),
+                         ("KV: Erika Beispiel; Reserviert bis 02.02.2027 09:00", "booked", "C0DE000001", "KV:"))
+        self.assertEqual((felder["name"], felder["vorname"], felder["email"], felder["anmerkung"]), ("Beispiel", "Erika", "erika@example.org", "Reserviert bis 02.02.2027 09:00"))
+        self.assertTrue(ev["DESCRIPTION"].startswith("▶ In VisitPlan bearbeiten") and ev["DESCRIPTION"].endswith("Notiz der Praxis"))
+        stand = C.vp_fingerprint(ev)
+        # VisitPlan schreibt Titel und versteckte Felder nach jedem Speichern neu; das stört die Buchung nicht.
+        self.ablage[self.url] = self.ablage[self.url].replace(b"SUMMARY:KV: Erika Beispiel; Reserviert", b"SUMMARY:KV: Erika Beispiel ; Reserviert")
+        self.dav.change(platz_vp, "C0DE000001", "book", name="Erika Beispiel", phone="0151 000000", sms="ja", expected=stand)
+        ev = self.ereignis()
+        felder = C.vp_fields(ev["DESCRIPTION"])
+        self.assertEqual((ev["SUMMARY"], "X-JOHM-CODE" in ev, felder["telefon"], felder["sms"], felder["anmerkung"], felder["email"]),
+                         ("KV: Erika Beispiel", False, "0151 000000", "ja", "", "erika@example.org"))
+        # Absage per Mail: Vorlage geleert, wer abgesagt hat steht in X-VISITPLAN-FREED-BY, nie unter der Vorlage.
+        verweis = {"cal": "termine_a", "href": self.href, "start": platz_vp["start"], "title": "KV: Erika Beispiel"}
+        self.assertTrue(self.dav.free_entry(verweis, note="Abgesagt per Mail am 01.02.2027 08:00 von Erika Beispiel", freed=True, who="Erika Beispiel"))
+        ev = self.ereignis()
+        felder = C.vp_fields(ev["DESCRIPTION"])
+        self.assertEqual((ev["SUMMARY"], ev["X-VISITPLAN-STATE"], ev["X-VISITPLAN-FREED-BY"], felder["name"], felder["sms"]),
+                         ("KV", "free", "Erika Beispiel, Absage per Mail", "", "nein"))
+        self.assertNotIn("Abgesagt per Mail", ev["DESCRIPTION"])
+        self.assertNotIn("X-VISITPLAN-PERSON", ev)
+
+    def test_visitplan_eintraege_setzt_die_absage_im_titel_nie_zurueck(self):
+        self.eintrag("SUMMARY:ABSAGEN · KV: Erika Muster", "X-VISITPLAN-KIND:slot", "X-VISITPLAN-STATE:cancel")
+        self.assertEqual(self.dav.reset_cancelled("termine_a", self.href), [])
+
+
 class Texte(unittest.TestCase):
     def test_anrede_ohne_platzhalter(self):
         self.assertEqual(wording.addressed("Guten Tag [Vorname Nachname],\n\nvielen Dank.", "de", "e@example.org").split("\n")[0], "Guten Tag,")
@@ -1180,7 +1246,7 @@ class Absagen(unittest.TestCase):
         A.dt = types.SimpleNamespace(datetime=FesteZeit, timedelta=dt.timedelta, date=dt.date, time=dt.time)
         test = self
 
-        def freigeben(verweis, note="", freed=False):
+        def freigeben(verweis, note="", freed=False, who=""):
             test.freigaben.append((verweis["title"], note))
             test.markiert = freed
             return True

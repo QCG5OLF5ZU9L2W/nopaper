@@ -5,11 +5,16 @@ Neueste Fassung zuerst. Die Nummern J1–J48 verweisen auf die Entscheidungen in
 ## Entschieden, nicht gebaut
 
 - **Auf die Nachrückliste aus johm** (J48, 2026-11-30): Knopf „Auf die Nachrückliste“ bei passenden Terminwünschen; der Eintrag entsteht beim Senden der Antwort in der Liste von VisitPlan, die Antwort sagt der Patientin höflich, dass sie auf der Liste steht und bis dahin einen der angebotenen Termine buchen kann; die Einwilligung zu Angeboten per Mail oder SMS gibt sie über einen Maillink. Setzt J44 voraus.
-- **VisitPlan-Kalender neben den Raster-Kalendern:** je Eintrag nach `X-VISITPLAN-KIND:slot` die Regeln von VisitPlan (reservieren mit „Reserviert bis …“ in der Vorlage, buchen, freigeben), sonst wie bisher (J44, 2026-11-30).
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
+
+## 0.8.0 (2026-11-30)
+
+Auf Anweisung des Verantwortlichen („dann bau“). Nur offline gegen nachgestellte Einträge geprüft.
+
+- **VisitPlan-Kalender neben den Raster-Kalendern** (J44): Einträge von VisitPlan (`X-VISITPLAN-KIND:slot`) liest John als Raster „<Kürzel>:“ und schreibt sie über die Vorlage: reservieren mit „Reserviert bis …“, buchen, freigeben. Nach einer Absage per Mail stehen Zeitpunkt und Name in `X-VISITPLAN-FREED` und `X-VISITPLAN-FREED-BY`. Einstellung: VisitPlan-Kalender auswählen, Kürzel als freie Raster mit Doppelpunkt eintragen und Terminarten zuordnen, Behandler über den Kalender.
 
 ## 0.7.4 (2026-11-30)
 

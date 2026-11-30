@@ -31,6 +31,101 @@ def interval(event,zone):
     else:end=start if isinstance(start,datetime) else start+timedelta(days=1)
     return instant(start,zone),instant(end,zone)
 
+# --- Entries written by VisitPlan (J44). The format is VisitPlan's docs/kalendereintrag.md (0.5.22): one entry per
+# slot with X-VISITPLAN-KIND:slot, its state in X-VISITPLAN-STATE, the person in a template in DESCRIPTION that wins
+# over the hidden fields. John reads such a slot as if it were a raster titled "<Kürzel>:", so the settings
+# (free rasters, types, doctors) work for both formats, and writes it the way VisitPlan describes.
+VP_LABELS={"name":"name","nachname":"name","vorname":"vorname","e-mail":"email","email":"email","telefon":"telefon",
+           "telefonnummer":"telefon","sms-erinnerung":"sms","sms reminder":"sms","anmerkung":"anmerkung"}
+VP_WRITE=(("name","Name"),("vorname","Vorname"),("email","E-Mail"),("telefon","Telefon"),("sms","SMS-Erinnerung"),("anmerkung","Anmerkung"))
+VP_PERSON=("X-VISITPLAN-PERSON","X-VISITPLAN-FIRSTNAME","X-VISITPLAN-EMAIL","X-VISITPLAN-PHONE","X-VISITPLAN-SMS","X-VISITPLAN-NOTE")
+VP_LINE=re.compile(r"^\s*([^\W\d_][\w .-]*?)\s*\*?\s*:\s?(.*)$")
+
+def is_vp(ev):
+    return str(ev.get("X-VISITPLAN-KIND",""))=="slot"
+
+def vp_fields(desc):
+    """Values of the template, first occurrence of each field."""
+    out={}
+    for line in str(desc or "").splitlines():
+        m=VP_LINE.match(line)
+        key=VP_LABELS.get(m.group(1).strip().casefold()) if m else None
+        if key and key not in out:out[key]=m.group(2).strip()
+    return out
+
+def vp_set(desc,values):
+    """The template with these fields changed. Other lines, the two fixed lines on top and notes below, stay."""
+    lines=str(desc or "").splitlines()
+    done=set();last=-1
+    for i,line in enumerate(lines):
+        m=VP_LINE.match(line)
+        key=VP_LABELS.get(m.group(1).strip().casefold()) if m else None
+        if not key:continue
+        last=i
+        if key in values and key not in done:
+            lines[i]=m.group(1).strip()+": "+values[key]
+            done.add(key)
+    missing=[label+": "+values[key] for key,label in VP_WRITE if key in values and key not in done]
+    lines[last+1:last+1]=missing
+    return "\n".join(lines)
+
+def vp_code(ev):
+    """Kürzel of the appointment type: X-VISITPLAN-TYPE, else read from the title."""
+    code=str(ev.get("X-VISITPLAN-TYPE","")).strip()
+    if not code:code=str(ev.get("SUMMARY","")).split("·")[-1].split(":")[0].strip()
+    return code
+
+def vp_free(ev):
+    f=vp_fields(ev.get("DESCRIPTION",""))
+    return str(ev.get("X-VISITPLAN-STATE","")).strip().casefold()=="free" and not f.get("name") and not f.get("vorname")
+
+def vp_title(ev):
+    """The title John works with: a free slot reads as its raster "<Kürzel>:", anything else as VisitPlan wrote it."""
+    return vp_code(ev)+":" if vp_free(ev) else " ".join(str(ev.get("SUMMARY","")).split())
+
+def vp_skip(ev):
+    """VisitPlan entries John never treats as slots: notes, holidays, absences, and slots that no longer take time
+    (entfällt, abgesagt)."""
+    return "X-VISITPLAN-KIND" in ev and (not is_vp(ev) or str(ev.get("TRANSP","")).strip().upper()=="TRANSPARENT")
+
+def vp_fingerprint(ev):
+    """What must not change between reserving and booking. VisitPlan rewrites title and hidden fields after every
+    save, so the whole entry cannot be compared."""
+    f=vp_fields(ev.get("DESCRIPTION",""))
+    return hashlib.sha256(json.dumps([str(ev.get("X-JOHM-CODE","")),str(ev.get("UID","")),str(ev.get("DTSTART").to_ical() if ev.get("DTSTART") is not None and hasattr(ev.get("DTSTART"),"to_ical") else ev.get("DTSTART")),
+                                      f.get("name",""),f.get("vorname","")]).encode()).hexdigest()
+
+def vp_split(person):
+    """VisitPlan reads the last word as the name, the words before as the first name."""
+    words=str(person or "").split()
+    return (words[-1],(" ".join(words[:-1]))) if words else ("","")
+
+def vp_fill(ev,name,first,extra,note):
+    """Booked or reserved: template, state, hidden fields and title, as VisitPlan describes for a full write."""
+    values=dict(extra,name=name,vorname=first,anmerkung=note)
+    ev_desc=vp_set(ev.get("DESCRIPTION",""),values)
+    code=vp_code(ev)
+    for k in ("DESCRIPTION","SUMMARY","X-VISITPLAN-STATE","X-VISITPLAN-FREED","X-VISITPLAN-FREED-BY")+VP_PERSON:ev.pop(k,None)
+    ev.add("DESCRIPTION",ev_desc)
+    ev.add("X-VISITPLAN-STATE","booked")
+    ev.add("SUMMARY",(code+": "+" ".join(v for v in (first,name) if v)).strip()+("; "+note if note else ""))
+    for key,prop in (("name","X-VISITPLAN-PERSON"),("vorname","X-VISITPLAN-FIRSTNAME"),("email","X-VISITPLAN-EMAIL"),("telefon","X-VISITPLAN-PHONE"),("anmerkung","X-VISITPLAN-NOTE")):
+        if values.get(key):ev.add(prop,values[key])
+    ev.add("X-VISITPLAN-SMS","1" if values.get("sms")=="ja" else "0")
+
+def vp_clear(ev,freed_by=""):
+    """Free again: template emptied (field names and the fixed lines stay), state free, title the Kürzel."""
+    desc=vp_set(ev.get("DESCRIPTION",""),{"name":"","vorname":"","email":"","telefon":"","sms":"nein","anmerkung":""})
+    code=vp_code(ev)
+    for k in ("DESCRIPTION","SUMMARY","X-VISITPLAN-STATE","X-JOHM-ORIGINAL","X-JOHM-CODE","X-VISITPLAN-FREED","X-VISITPLAN-FREED-BY")+VP_PERSON:ev.pop(k,None)
+    ev.add("DESCRIPTION",desc)
+    ev.add("X-VISITPLAN-STATE","free")
+    ev.add("SUMMARY",code)
+    if freed_by:
+        # Contract "frei geworden" with VisitPlan 0.5.22: who cancelled stays visible until the slot is booked again.
+        ev.add("X-VISITPLAN-FREED",datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+        ev.add("X-VISITPLAN-FREED-BY",freed_by)
+
 from functools import lru_cache
 
 @lru_cache(maxsize=16)
@@ -116,9 +211,9 @@ class DAV:
                 if not data:raise ValueError("Kalendereintrag unvollständig. Keine verlässliche Verfügbarkeit.")
                 href=row.findtext(D+"href");self.url(name,href)
                 for ev in Calendar.from_ical(data).walk("VEVENT"):
-                    if norm(ev.get("STATUS",""))=="cancelled":continue
+                    if norm(ev.get("STATUS",""))=="cancelled" or vp_skip(ev):continue
                     a,b=interval(ev,self.zone)
-                    title=norm(ev.get("SUMMARY",""))
+                    title=norm(vp_title(ev) if is_vp(ev) else ev.get("SUMMARY",""))
                     notice=title+" "+norm(ev.get("DESCRIPTION",""))
                     if re.search(r"\bnichts\s+eintragen\b",notice) or any(re.search(rule,notice,re.I) for rule in self.cfg["global_blocks"]):
                         blocked.append((a,b));continue
@@ -222,7 +317,7 @@ class DAV:
             if not tag.startswith('"'):raise ValueError("Kalender liefert keinen starken ETag.")
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
         return done
-    def free_entry(self,ref,note="",freed=False):
+    def free_entry(self,ref,note="",freed=False,who=""):
         """Free the existing appointment of a confirmed move. Only if it still looks exactly as when it was found."""
         url=self.url(ref["cal"],ref["href"])
         raw,headers=self.request("GET",url)
@@ -231,8 +326,17 @@ class DAV:
         cal=Calendar.from_ical(raw)
         for ev in cal.walk("VEVENT"):
             if any(k in ev for k in ("RRULE","RDATE")):continue
-            title=" ".join(str(ev.get("SUMMARY","")).split())
+            title=vp_title(ev) if is_vp(ev) else " ".join(str(ev.get("SUMMARY","")).split())
             if interval(ev,self.zone)[0]!=ref["start"] or title!=ref["title"]:continue
+            if is_vp(ev):
+                # J44/J45: VisitPlan's slot is freed through its template; who cancelled goes to X-VISITPLAN-FREED-BY,
+                # never as a note under the template (it would stay there for the next patient).
+                if vp_free(ev):return False
+                vp_clear(ev,(who+", Absage per Mail" if who else "Absage per Mail") if freed else "")
+                if freed:ev.add("X-JOHM-RELEASED",datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+                ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
+                self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
+                return True
             found=re.findall(r"(?<!\w)([A-Za-zÄÖÜäöüß]{1,12}:)",title)
             if not found or "X-VISITPLAN-KIND" in ev:return False
             before=str(ev.get("COLOR",""))
@@ -257,9 +361,11 @@ class DAV:
         for ev in cal.walk("VEVENT"):
             if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE"):continue
             if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY",""))!=expected:continue
-            raster=re.match(r"\s*([^\s:]{1,12}:)",str(ev.get("SUMMARY","")))
-            if not raster:return False
-            self.clear_entry(ev,raster.group(1))
+            if is_vp(ev):vp_clear(ev,(name+", " if name else "")+"Absage per Mail")
+            else:
+                raster=re.match(r"\s*([^\s:]{1,12}:)",str(ev.get("SUMMARY","")))
+                if not raster:return False
+                self.clear_entry(ev,raster.group(1))
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
@@ -272,7 +378,8 @@ class DAV:
         done=[]
         for ev in cal.walk("VEVENT"):
             title=" ".join(str(ev.get("SUMMARY","")).split())
-            if not re.search(MARKED,title) or any(k in ev for k in ("RRULE","RDATE")):continue
+            # VisitPlan has its own cancellation states; John never resets its entries here (J44).
+            if "X-VISITPLAN-KIND" in ev or not re.search(MARKED,title) or any(k in ev for k in ("RRULE","RDATE")):continue
             raster=" ".join(str(ev.get("X-JOHM-ORIGINAL","")).split())
             if not raster:
                 found=[t for t in re.findall(r"(?<!\w)([A-Za-zÄÖÜäöüß]{1,12}:)",title) if not re.search(MARKED,t)]
@@ -299,9 +406,9 @@ class DAV:
                 data=next((ps.findtext(D+"prop/"+C+"calendar-data") for ps in row.findall(D+"propstat") if " 200 " in (ps.findtext(D+"status") or "") and ps.findtext(D+"prop/"+C+"calendar-data")),None)
                 if not data:raise ValueError("Kalendereintrag unvollständig.")
                 for ev in Calendar.from_ical(data).walk("VEVENT"):
-                    if norm(ev.get("STATUS",""))=="cancelled":continue
+                    if norm(ev.get("STATUS",""))=="cancelled" or vp_skip(ev):continue
                     a,b=interval(ev,self.zone)
-                    title=" ".join(str(ev.get("SUMMARY","")).split())
+                    title=vp_title(ev) if is_vp(ev) else " ".join(str(ev.get("SUMMARY","")).split())
                     notice=norm(title)+" "+norm(ev.get("DESCRIPTION",""))
                     if re.search(r"\bnichts\s+eintragen\b",notice) or any(re.search(rule,notice,re.I) for rule in self.cfg["global_blocks"]):
                         blocked.append((a,b))
@@ -314,9 +421,9 @@ class DAV:
         possible=self.scan(slot["start"],slot["end"],held=code)
         if not any(s["id"]==slot["id"] for s in possible):return False
         raw,_=self.request("GET",self.url(slot["cal"],slot["href"]))
-        return any(str(e.get("X-JOHM-CODE",""))==code and hashlib.sha256(e.to_ical()).hexdigest()==expected
+        return any(str(e.get("X-JOHM-CODE",""))==code and (vp_fingerprint(e) if is_vp(e) else hashlib.sha256(e.to_ical()).hexdigest())==expected
                    for e in Calendar.from_ical(raw).walk("VEVENT"))
-    def change(self,slot,code,action,name="",phone="",sms="offen",until="",expected="",note=""):
+    def change(self,slot,code,action,name="",phone="",sms="offen",until="",expected="",note="",until_ts=None,email=""):
         url=self.url(slot["cal"],slot["href"])
         raw,headers=self.request("GET",url)
         tag=headers.get("ETag","")
@@ -341,7 +448,31 @@ class DAV:
                 cal.add_component(ev)
         if interval(ev,self.zone)!=(slot["start"],slot["end"]) or ev.get("ATTENDEE") or ev.get("ORGANIZER"):
             raise ValueError("Termin wurde geändert oder ist eine Einladung.")
-        fingerprint=lambda:hashlib.sha256(ev.to_ical()).hexdigest()
+        vp=is_vp(ev)
+        fingerprint=(lambda:vp_fingerprint(ev)) if vp else (lambda:hashlib.sha256(ev.to_ical()).hexdigest())
+        if vp:
+            # J44: VisitPlan's slot, written through its template.
+            if action=="hold":
+                if not vp_free(ev) or ev.get("X-JOHM-CODE"):raise ValueError("Termin inzwischen belegt.")
+                person=str(name).split(" · ")[0].strip()
+                last,first=("Reservierung","") if "@" in person or not person else vp_split(person)
+                stamp=datetime.fromtimestamp(until_ts,self.zone).strftime("Reserviert bis %d.%m.%Y %H:%M") if until_ts else ""
+                ev.add("X-JOHM-ORIGINAL",vp_code(ev)+":")
+                ev.add("X-JOHM-CODE",code)
+                vp_fill(ev,last,first,{"email":email or (person if "@" in person else "")},stamp)
+            else:
+                if str(ev.get("X-JOHM-CODE",""))!=code or fingerprint()!=expected:
+                    raise ValueError("Reservierung manuell geändert. Bitte prüfen.")
+                if action=="release":vp_clear(ev)
+                else:
+                    keep=vp_fields(ev.get("DESCRIPTION",""))
+                    last,first=vp_split(name)
+                    for k in ("X-JOHM-ORIGINAL","X-JOHM-CODE"):ev.pop(k,None)
+                    vp_fill(ev,last,first,{"telefon":phone,"sms":"ja" if sms=="ja" else "nein","email":email or keep.get("email","")},note)
+            ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
+            digest=fingerprint()
+            self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
+            return digest
         if action=="hold":
             title=str(ev.get("SUMMARY",""))
             if norm(title) not in {norm(t) for t in self.cfg["free_titles"]} or ev.get("X-JOHM-CODE"):
