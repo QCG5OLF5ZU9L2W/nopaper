@@ -14,7 +14,7 @@ Neueste Fassung zuerst. Die Nummern J1–J46 verweisen auf die Entscheidungen in
 
 Auf Anweisung des Verantwortlichen („sofort“). Nur offline geprüft.
 
-- **Suche der MFA ohne Rücksicht auf Terminart oder Arzt** (J46): „ohne Rücksicht auf Arzt oder Art“, „egal welche Terminart“, „alle Raster“ und Ähnliches zeigen jedes freie Raster des Zeitraums, auch solche außerhalb der Terminarten und trotz erkannter Dringlichkeit, mit dem Raster im Vorschlag und der kürzesten Bestätigungsfrist.
+- **Suche der MFA ohne Rücksicht auf Terminart oder Arzt** (J46): „ohne Rücksicht auf Arzt oder Art“, „egal welche Terminart“, „alle Raster“ und Ähnliches zeigen jedes freie Raster des Zeitraums, auch solche außerhalb der Terminarten und trotz erkannter Dringlichkeit, mit dem Raster im Vorschlag und der kürzesten Bestätigungsfrist. Die Vorgabe der MFA ersetzt jeden Filter aus der Mail; ohne genannte Terminart zählt jedes freie Raster. „find alle Termine“ startet jetzt die Kalendersuche.
 
 ## 0.7.2 (2026-11-30)
 

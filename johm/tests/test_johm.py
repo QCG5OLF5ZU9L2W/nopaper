@@ -238,6 +238,11 @@ class Suche(unittest.TestCase):
             self.assertTrue(A.ALL_KINDS.search(satz), satz)
         self.assertTrue(A.ALL_DOCTORS.search("ohne rücksicht auf arzt oder art"))
         self.assertFalse(A.ALL_KINDS.search("Vorsorge morgen bei Dr. Muster"))
+        # Diese Bitten der MFA starten die Kalendersuche, nicht eine Besprechung der Mail.
+        for satz in ("find alle termine.", "finde Termine morgen", "alle Termine morgen", "welche Termine sind frei?", "Liste die Termine am Freitag"):
+            self.assertTrue(A.asks_for_slots(satz), satz)
+        for satz in ("Fasse die Mail zusammen", "Termin bestätigen und freundlich antworten"):
+            self.assertFalse(A.asks_for_slots(satz), satz)
 
     def test_ungueltige_vorgaben_werden_verworfen(self):
         sauber = A.clean_override({"doctors": ["Dr. Beispiel", "Dr. Niemand"], "weekdays": [1, 9, True], "from": "25:00", "to": "10:00",

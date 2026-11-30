@@ -86,6 +86,14 @@ def lead_hours(cfg,kind):
 ALL_KINDS=re.compile(r"(?i)ohne\s+r(?:ü|ue)cksicht\s+auf[^.?!\n]{0,40}\b(?:art|terminart|anlass|raster)|egal\s+(?:welche[rs]?\s+)?(?:art|terminart|anlass|raster)|(?:jede|alle)\s+(?:art|arten|terminart(?:en)?|raster)\b|unabhängig\s+von[^.?!\n]{0,40}\b(?:art|terminart|anlass)")
 ALL_DOCTORS=re.compile(r"(?i)ohne\s+r(?:ü|ue)cksicht\s+auf[^.?!\n]{0,40}\b(?:arzt|ärztin|behandler)|egal\s+(?:welche[rs]?\s+)?(?:arzt|ärztin|behandler)|(?:jede[rn]?|alle)\s+(?:arzt|ärzte|ärztinnen|behandler)\b|unabhängig\s+von[^.?!\n]{0,40}\b(?:arzt|ärztin|behandler)")
 
+CALENDAR_TOPIC=re.compile(r"\b(?:termin\w*|kalender\w*|slots?|zeitfenster|plätze|appointments?|availability|verfügbarkeit)\b",re.I)
+# "find alle Termine" must search the calendar, not discuss the mail (J46, 2026-11-30).
+AVAILABILITY=re.compile(r"frei|verfügbar|verfügbarkeit|wann|welch|nächst|früh|such|prüf|schau|zeig|haben wir|gibt es|passend|\bfind\w*|\balle\b|\bliste\w*|\bgib\b|available|availability|open slots",re.I)
+
+def asks_for_slots(instruction):
+    """Does the MFA ask John in the chat to look for appointments? Then the calendar is searched (J16)."""
+    return bool(CALENDAR_TOPIC.search(instruction) and AVAILABILITY.search(instruction))
+
 def widen(dav,begin,end):
     """Every untouched raster title in the window counts as free, as when staff enter from the chat (J33, J46)."""
     found={r["title"] for r in dav.agenda(begin,end) if r["free"]}
