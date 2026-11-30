@@ -287,6 +287,49 @@ class Kalender(unittest.TestCase):
         self.assertEqual(self.gelesen()[0][0], "Termin: Andere Person")
 
 
+    # --- J45: frei gewordener Platz bleibt sichtbar, bis er wieder belegt ist
+
+    def freigeben(self):
+        start = C.instant(dt.datetime(2027, 2, 4, 10, 15), self.dav.zone)
+        verweis = {"cal": "termine_a", "href": self.href, "start": start, "title": "Termin: Erika Beispiel"}
+        self.eintrag("SUMMARY:Termin: Erika Beispiel", "DTSTART:20270204T101500", "DTEND:20270204T103000", "COLOR:green",
+                     "DESCRIPTION:Notiz der Praxis\\nTelefon: 030 000000\\nSMS-Erinnerung: ja")
+        self.assertTrue(self.dav.free_entry(verweis, note="Abgesagt per Mail am 03.02.2027 08:12 von Erika Beispiel", freed=True))
+
+    def eigenschaften(self):
+        ev = C.Calendar.from_ical(self.ablage[self.url]).walk("VEVENT")[0]
+        return {k: ev.get(k) for k in ("SUMMARY", "DESCRIPTION", "COLOR", "X-JOHM-COLOR-BEFORE") if ev.get(k) is not None} | {"frei": "X-JOHM-RELEASED" in ev}
+
+    def test_frei_gewordener_platz_hat_farbe_und_namen(self):
+        self.freigeben()
+        self.assertEqual(self.eigenschaften(), {"SUMMARY": "Termin:", "DESCRIPTION": "Notiz der Praxis\nAbgesagt per Mail am 03.02.2027 08:12 von Erika Beispiel",
+                                                "COLOR": "lightskyblue", "X-JOHM-COLOR-BEFORE": "green", "frei": True})
+        # Noch frei: der Abgleich lässt alles stehen.
+        self.assertEqual(self.dav.clean_rebooked("termine_a", self.href), 0)
+
+    def test_neu_belegt_im_kalender_name_und_farbe_verschwinden(self):
+        self.freigeben()
+        self.ablage[self.url] = self.ablage[self.url].replace(b"SUMMARY:Termin:", b"SUMMARY:Termin: Max Muster")
+        self.assertEqual(self.dav.clean_rebooked("termine_a", self.href), 1)
+        self.assertEqual(self.eigenschaften(), {"SUMMARY": "Termin: Max Muster", "DESCRIPTION": "Notiz der Praxis", "COLOR": "green", "frei": False})
+
+    def test_eigene_eigenschaften_verloren_farbe_am_wert_erkannt(self):
+        self.eintrag("SUMMARY:Termin: Max Muster", "COLOR:lightskyblue", "DESCRIPTION:Abgesagt per Mail am 03.02.2027 08:12 von Erika Beispiel")
+        self.assertEqual(self.dav.clean_rebooked("termine_a", self.href), 1)
+        self.assertEqual(self.eigenschaften(), {"SUMMARY": "Termin: Max Muster", "frei": False})
+        # Einträge von VisitPlan fasst dieser Weg nicht an.
+        self.eintrag("SUMMARY:GYN: Max Muster", "X-VISITPLAN-KIND:slot", "DESCRIPTION:Abgesagt per Mail am 03.02.2027 08:12 von Erika Beispiel")
+        self.assertEqual(self.dav.clean_rebooked("termine_a", self.href), 0)
+
+    def test_reservierung_durch_john_raeumt_ebenfalls_auf(self):
+        self.freigeben()
+        ev = C.Calendar.from_ical(self.ablage[self.url]).walk("VEVENT")[0]
+        self.assertTrue(self.dav.unmark(ev))
+        self.assertEqual((ev.get("DESCRIPTION"), ev.get("COLOR"), "X-JOHM-RELEASED" in ev), ("Notiz der Praxis", "green", False))
+        quelle = (ROOT / "quelle" / "caldav_slots.py").read_text(encoding="utf-8")
+        self.assertIn("self.unmark(ev)\n            ev.add(\"X-JOHM-ORIGINAL\",title)", quelle)
+
+
 class Texte(unittest.TestCase):
     def test_anrede_ohne_platzhalter(self):
         self.assertEqual(wording.addressed("Guten Tag [Vorname Nachname],\n\nvielen Dank.", "de", "e@example.org").split("\n")[0], "Guten Tag,")
@@ -1098,8 +1141,9 @@ class Absagen(unittest.TestCase):
         A.dt = types.SimpleNamespace(datetime=FesteZeit, timedelta=dt.timedelta, date=dt.date, time=dt.time)
         test = self
 
-        def freigeben(verweis, note=""):
+        def freigeben(verweis, note="", freed=False):
             test.freigaben.append((verweis["title"], note))
+            test.markiert = freed
             return True
         self.dav = types.SimpleNamespace(
             zone=ZONE, cfg=CFG, free_entry=freigeben,
@@ -1157,7 +1201,9 @@ class Absagen(unittest.TestCase):
         ergebnis, _ = self.suche("Hallo,\nden Termin heute um 14:20 Uhr sage ich ab, es geht nicht.\nGruß")
         wunsch = ergebnis["wishes"][0]
         self.assertEqual((wunsch["cancel"]["state"], wunsch["cancel"]["when"], wunsch["options"]), ("freigegeben", "27.11.2026 14:20", []))
-        self.assertEqual(self.freigaben, [("Termin: Erika Beispiel", "Abgesagt per Mail am 27.11.2026 09:00")])
+        # J45: Wer abgesagt hat, steht im Kalender, bis der Platz wieder belegt ist; der Name kommt aus dem Eintrag.
+        self.assertEqual(self.freigaben, [("Termin: Erika Beispiel", "Abgesagt per Mail am 27.11.2026 09:00 von Erika Beispiel")])
+        self.assertTrue(self.markiert)
         self.assertTrue(self.hinweise()[0].startswith("HEUTE frei: Absage per Mail: Termin am 27.11.2026 14:20"))
         self.assertNotIn("Erika", " ".join(self.hinweise()))
         self.suche("Hallo,\nden Termin heute um 14:20 Uhr sage ich ab, es geht nicht.")

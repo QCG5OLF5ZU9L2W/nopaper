@@ -1,6 +1,6 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J44 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J45 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
@@ -9,6 +9,12 @@ Neueste Fassung zuerst. Die Nummern J1–J44 verweisen auf die Entscheidungen in
 - **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
+
+## 0.7.1 (2026-11-30)
+
+Auf Anweisung des Verantwortlichen. Nur offline geprüft.
+
+- **Frei gewordener Platz bleibt sichtbar** (J45, Raster-Kalender): Nach einer Absage per Mail bekommt der freie Platz die Farbe aus `freed_color` (Standard `lightskyblue`) und die Notiz „Abgesagt per Mail am … von <Name>“. Wird er wieder belegt, ob durch John oder in der Kalender-App, verschwinden Notiz und Farbe, spätestens nach zwei Minuten. VisitPlan-Einträge bleiben unberührt.
 
 ## 0.7.0 (2026-11-30)
 

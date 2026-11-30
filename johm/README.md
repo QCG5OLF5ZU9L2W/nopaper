@@ -71,6 +71,7 @@ gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „
 | `mode` | `preview` zeigt Vorschläge, reserviert und sendet nichts mit Terminen. `live` reserviert beim Senden und wertet Antworten aus. |
 | `hosts` | Hostnamen, unter denen der Mailarbeitsplatz im Browser erreichbar ist. |
 | `fax_address` | Adresse eines Faxgateways, an die nie geantwortet wird. Leer, wenn es keines gibt. |
+| `freed_color` | Optional: Farbe eines Platzes, der nach einer Absage per Mail frei wurde, bis er wieder belegt ist (J45). Standard `lightskyblue`, leer = keine. |
 | `fachgebiet` | Optional: Fachgebiet der Praxis, z. B. „Gynäkologie und Geburtshilfe“. Hilft der Lesehilfe, Dringlichkeit einzuordnen (J42). |
 | `calendar_home`, `username`, `password_file` | Zugang zum Nextcloud-Kalender. |
 | `calendars` | Kalender mit Pfad und Kürzel. `blocks_only` für einen Kalender, der nur Sperrhinweise enthält. |

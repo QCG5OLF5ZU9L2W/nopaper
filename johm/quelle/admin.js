@@ -67,6 +67,8 @@ function renderOperation() {
       el("textarea", {rows: 2, on: {input: e => { s.mailboxes = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.mailboxes || []).join("\n"))]),
     el("label", {}, ["Fachgebiet der Praxis (hilft John, Dringlichkeit einzuordnen, z. B. „Gynäkologie und Geburtshilfe“) ",
       el("input", {type: "text", maxlength: 80, value: s.fachgebiet || "", on: {input: e => { s.fachgebiet = e.target.value; changed(); }}}), source("fachgebiet")]),
+    el("label", {}, ["Farbe für frei gewordene Termine nach Absage per Mail (#RRGGBB oder Farbname, leer = keine) ",
+      el("input", {type: "text", maxlength: 20, value: s.freed_color || "", on: {input: e => { s.freed_color = e.target.value.trim(); changed(); }}}), source("freed_color")]),
     el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460),
       numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120)])]);
 }

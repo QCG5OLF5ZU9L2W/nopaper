@@ -52,6 +52,8 @@ def holidays(year,extra=()):
     return days
 
 MARKED=r"(?i)\b(?:absage|abgesagt|storno|storniert)\b"
+# J45: the note John leaves on a slot that a patient cancelled by mail, until it is booked again.
+FREED_LINE=re.compile(r"^\s*Abgesagt per Mail am \d")
 A="{http://apple.com/ns/ical/}"
 _colors={}
 
@@ -130,7 +132,9 @@ class DAV:
                     slot["id"]=hashlib.sha256(json.dumps(slot,sort_keys=True).encode()).hexdigest()
                     slot["etag"]=next((ps.findtext(D+"prop/"+D+"getetag") for ps in ok if ps.findtext(D+"prop/"+D+"getetag")),None)
                     # After the id: the colour is display only and must not change which slot this is.
-                    slot["color"]=tint(ev.get("COLOR","")) or self.calendar_color(name)
+                    # A slot that became free carries its own colour (J45); proposals show the colour it had before.
+                    shown=ev.get("X-JOHM-COLOR-BEFORE","") if "X-JOHM-RELEASED" in ev else ev.get("COLOR","")
+                    slot["color"]=tint(shown) or self.calendar_color(name)
                     slots.append(slot)
         candidates_by_day={}
         for item in slots:
@@ -173,13 +177,52 @@ class DAV:
         return [h for h in hrefs if h],root.findtext(D+"sync-token") or token
     def clear_entry(self,ev,raster,note=""):
         """Back to the free raster title. Phone and SMS lines go, other notes of the practice stay."""
-        kept=[line for line in str(ev.get("DESCRIPTION","")).splitlines() if not re.match(r"\s*(?:Telefon|SMS-Erinnerung):",line)]
+        kept=[line for line in str(ev.get("DESCRIPTION","")).splitlines() if not re.match(r"\s*(?:Telefon|SMS-Erinnerung):",line) and not FREED_LINE.match(line)]
         if note:kept.append(note)
         for k in ("SUMMARY","DESCRIPTION","X-JOHM-ORIGINAL","X-JOHM-CODE","DTSTAMP"):ev.pop(k,None)
         ev.add("SUMMARY",raster)
         if any(line.strip() for line in kept):ev.add("DESCRIPTION","\n".join(kept))
         ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
-    def free_entry(self,ref,note=""):
+    def unmark(self,ev):
+        """Remove what J45 left on a freed slot: the note line with the name and the colour. Returns True if anything went."""
+        desc=str(ev.get("DESCRIPTION",""))
+        lines=desc.splitlines()
+        kept=[line for line in lines if not FREED_LINE.match(line)]
+        changed=len(kept)!=len(lines)
+        if changed:
+            ev.pop("DESCRIPTION",None)
+            if any(line.strip() for line in kept):ev.add("DESCRIPTION","\n".join(kept))
+        color=self.cfg.get("freed_color","")
+        if "X-JOHM-RELEASED" in ev:
+            before=str(ev.get("X-JOHM-COLOR-BEFORE",""))
+            ev.pop("COLOR",None)
+            if before:ev.add("COLOR",before)
+            for k in ("X-JOHM-RELEASED","X-JOHM-COLOR-BEFORE"):ev.pop(k,None)
+            changed=True
+        elif changed and color and str(ev.get("COLOR",""))==color:
+            # The calendar app may have dropped John's own properties; the colour is recognised by its value.
+            ev.pop("COLOR",None)
+        return changed
+    def clean_rebooked(self,name,href):
+        """A freed slot that someone booked again, also in the calendar app: the old name and colour go (J45)."""
+        url=self.url(name,href)
+        raw,headers=self.request("GET",url)
+        tag=headers.get("ETag","")
+        cal=Calendar.from_ical(raw)
+        done=0
+        for ev in cal.walk("VEVENT"):
+            if any(k in ev for k in ("RRULE","RDATE")) or "X-VISITPLAN-KIND" in ev:continue
+            title=" ".join(str(ev.get("SUMMARY","")).split())
+            # Still free (only the raster) or marked for cancellation: nothing to clean yet.
+            if re.fullmatch(r"[^\s:]{1,12}:",title) or re.search(MARKED,title):continue
+            if self.unmark(ev):
+                ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
+                done+=1
+        if done:
+            if not tag.startswith('"'):raise ValueError("Kalender liefert keinen starken ETag.")
+            self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
+        return done
+    def free_entry(self,ref,note="",freed=False):
         """Free the existing appointment of a confirmed move. Only if it still looks exactly as when it was found."""
         url=self.url(ref["cal"],ref["href"])
         raw,headers=self.request("GET",url)
@@ -191,8 +234,15 @@ class DAV:
             title=" ".join(str(ev.get("SUMMARY","")).split())
             if interval(ev,self.zone)[0]!=ref["start"] or title!=ref["title"]:continue
             found=re.findall(r"(?<!\w)([A-Za-zÄÖÜäöüß]{1,12}:)",title)
-            if not found:return False
+            if not found or "X-VISITPLAN-KIND" in ev:return False
+            before=str(ev.get("COLOR",""))
             self.clear_entry(ev,found[0],note)
+            if freed:
+                # J45: visible for people until the slot is booked again; the old colour is kept to restore it.
+                for k in ("COLOR","X-JOHM-RELEASED","X-JOHM-COLOR-BEFORE"):ev.pop(k,None)
+                if self.cfg.get("freed_color"):ev.add("COLOR",self.cfg["freed_color"])
+                ev.add("X-JOHM-RELEASED",datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+                if before:ev.add("X-JOHM-COLOR-BEFORE",before)
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
@@ -296,6 +346,8 @@ class DAV:
             title=str(ev.get("SUMMARY",""))
             if norm(title) not in {norm(t) for t in self.cfg["free_titles"]} or ev.get("X-JOHM-CODE"):
                 raise ValueError("Termin inzwischen belegt.")
+            # The name of whoever cancelled before must not appear in the next reservation (J45).
+            self.unmark(ev)
             ev.add("X-JOHM-ORIGINAL",title)
             ev.add("X-JOHM-CODE",code)
             ev.pop("SUMMARY",None);ev.add("SUMMARY",f"RESERVIERT für {name or code} · bis {until} · {title}")
