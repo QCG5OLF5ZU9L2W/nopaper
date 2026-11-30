@@ -301,9 +301,7 @@ def discuss(item,p):
     if ctx["revision"]!=p.get("revision"):
         raise Conflict("Entwurf wurde im Postfach geändert. Bitte neu öffnen.")
     instruction=bounded(p.get("question"),2500)
-    calendar_topic=re.search(r"\b(?:termin\w*|kalender\w*|slots?|zeitfenster|plätze|appointments?|availability|verfügbarkeit)\b",instruction,re.I)
-    availability=re.search(r"frei|verfügbar|verfügbarkeit|wann|welch|nächst|früh|such|prüf|schau|zeig|haben wir|gibt es|passend|available|availability|open slots",instruction,re.I)
-    if p.get("mode")=="ask" and calendar_topic and availability:
+    if p.get("mode")=="ask" and appointments.asks_for_slots(instruction):
         return appointments.staff_search(ctx,p.get("days"),instruction,p.get("shown"))
     patient_reply=p.get("mode")=="revise" or (p.get("mode")=="ask" and re.search(r"\bantwort\s+(?:vorbereiten|formulieren|erstellen|entwerfen|vorschlagen)\b",instruction,re.I))
     draft="" if ctx.get("kind")=="review" and not p.get("draft") else bounded(p.get("draft"),8000)

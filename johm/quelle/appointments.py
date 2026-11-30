@@ -74,9 +74,31 @@ def urgent_kind(cfg):
     """The appointment type for urgent cases, if the practice has set one up."""
     return next((key for key,value in kinds(cfg).items() if value.get("urgent") is True),"")
 
+ALL="alle"
+
 def lead_hours(cfg,kind):
-    """Hours a patient has to confirm. Slots that start earlier are not offered. A type may set its own."""
+    """Hours a patient has to confirm. Slots that start earlier are not offered. A type may set its own.
+    A search of staff over every raster (J46) takes the shortest time any type allows, so short-notice slots show."""
+    if kind==ALL:return min([cfg["hold_hours"]]+[v["hold_hours"] for v in kinds(cfg).values() if type(v.get("hold_hours")) is int])
     return kinds(cfg).get(kind,{}).get("hold_hours",cfg["hold_hours"])
+
+# J46: staff ask for free slots regardless of type ("ohne Rücksicht auf Art", "egal welche Terminart", "alle Raster").
+ALL_KINDS=re.compile(r"(?i)ohne\s+r(?:ü|ue)cksicht\s+auf[^.?!\n]{0,40}\b(?:art|terminart|anlass|raster)|egal\s+(?:welche[rs]?\s+)?(?:art|terminart|anlass|raster)|(?:jede|alle)\s+(?:art|arten|terminart(?:en)?|raster)\b|unabhängig\s+von[^.?!\n]{0,40}\b(?:art|terminart|anlass)")
+ALL_DOCTORS=re.compile(r"(?i)ohne\s+r(?:ü|ue)cksicht\s+auf[^.?!\n]{0,40}\b(?:arzt|ärztin|behandler)|egal\s+(?:welche[rs]?\s+)?(?:arzt|ärztin|behandler)|(?:jede[rn]?|alle)\s+(?:arzt|ärzte|ärztinnen|behandler)\b|unabhängig\s+von[^.?!\n]{0,40}\b(?:arzt|ärztin|behandler)")
+
+CALENDAR_TOPIC=re.compile(r"\b(?:termin\w*|kalender\w*|slots?|zeitfenster|plätze|appointments?|availability|verfügbarkeit)\b",re.I)
+# "find alle Termine" must search the calendar, not discuss the mail (J46, 2026-11-30).
+AVAILABILITY=re.compile(r"frei|verfügbar|verfügbarkeit|wann|welch|nächst|früh|such|prüf|schau|zeig|haben wir|gibt es|passend|\bfind\w*|\balle\b|\bliste\w*|\bgib\b|available|availability|open slots",re.I)
+
+def asks_for_slots(instruction):
+    """Does the MFA ask John in the chat to look for appointments? Then the calendar is searched (J16)."""
+    return bool(CALENDAR_TOPIC.search(instruction) and AVAILABILITY.search(instruction))
+
+def widen(dav,begin,end):
+    """Every untouched raster title in the window counts as free, as when staff enter from the chat (J33, J46)."""
+    found={r["title"] for r in dav.agenda(begin,end) if r["free"]}
+    dav.cfg=dict(dav.cfg,free_titles=list(dav.cfg["free_titles"])+sorted(found-set(dav.cfg["free_titles"])))
+    return found
 
 def blank_wish(person):
     return {"person":person,"kind":"allgemein","year":0,"action":"neu","weekdays":[],"weekdays_soft":False,"day":0,"month":0,"from":"","to":"",
@@ -400,6 +422,10 @@ def locate(dav,day,clock,words,now):
         r["id"]=hashlib.sha256(json.dumps([r["path"],r["href"],r["start"],r["title"]]).encode()).hexdigest()[:16]
     return found,(sure if sure in found else None)
 
+def raster_label(cfg,title):
+    """The raster as written in the configuration or calendar, e.g. sKV: (the scan compares in lower case)."""
+    return next((t.strip() for t in cfg["free_titles"] if t.strip().casefold()==title),title)
+
 def raster_of(title):
     found=re.match(r"\s*([^\s:]{1,12}:)",str(title))
     return found.group(1) if found else ""
@@ -501,7 +527,7 @@ def clean_override(raw,cfg):
     out={"doctors":sorted({c for c in calendars if isinstance(c,str) and c in names}) if isinstance(calendars,list) else [],
          "weekdays":sorted({d for d in weekdays if type(d) is int and 1<=d<=7}) if isinstance(weekdays,list) else [],
          "from":clock(raw.get("from")),"to":clock(raw.get("to")),"date_from":day(raw.get("date_from")),"date_to":day(raw.get("date_to")),"all":raw.get("all") is True,
-         "kind":raw.get("kind") if isinstance(raw.get("kind"),str) and raw.get("kind") in kinds(cfg) else ""}
+         "kind":raw.get("kind") if isinstance(raw.get("kind"),str) and (raw.get("kind") in kinds(cfg) or raw.get("kind")==ALL) else ""}
     if out["from"] and out["to"] and out["from"]>=out["to"]:out["from"]=out["to"]=""
     if out["date_from"] and out["date_to"] and out["date_from"]>out["date_to"]:out["date_from"]=out["date_to"]=""
     return out
@@ -514,6 +540,7 @@ def staff_hint(o):
     if o["date_from"] and o["date_from"]==o["date_to"]:parts.append(short(o["date_from"]))
     elif o["date_from"] or o["date_to"]:parts.append((short(o["date_from"]) if o["date_from"] else "…")+"–"+(short(o["date_to"]) if o["date_to"] else "…"))
     if o["from"] or o["to"]:parts.append((o["from"] or "…")+"–"+(o["to"] or "…"))
+    if o.get("kind")==ALL:parts.append("alle Raster")
     return "Vorgabe der MFA"+(": "+" ".join(parts) if parts else "")
 
 STAFF_SCHEMA={"type":"object","required":["art","arzt","wochentage","datum_von","datum_bis","von","bis"],"properties":{
@@ -553,6 +580,9 @@ def staff_search(ctx,days,instruction,shown=None):
         override={}
     # "alle Termine": no limit per day.
     override["all"]=bool(re.search(r"(?i)\b(?:alle[rns]?|sämtliche)\b",instruction))
+    # Regardless of type or doctor (J46): decided by these words, not by the model.
+    if ALL_KINDS.search(instruction):override["kind"]=ALL
+    if ALL_DOCTORS.search(instruction):override["doctors"]=[]
     # "Spätere" and "frühere" refer to the proposals currently on screen.
     if isinstance(shown,dict) and type(shown.get("first")) is int and type(shown.get("last")) is int:
         from zoneinfo import ZoneInfo
@@ -638,8 +668,9 @@ def search(ctx,days=None,override=None):
             wants.append(blank_wish("Patientin"))
         for w in wants:
             if w.get("pregnant") or w["action"]=="absagen":continue
-            if w["kind"]=="manuell":w["kind"]="allgemein"
-            if override["kind"]:w["kind"]=override["kind"]
+            # The search of staff replaces every filter John read from the mail (J16, J46, binding rules with VisitPlan
+            # of 2026-11-30): only what she names is filtered. Without a named type every free raster counts.
+            w["kind"]=override["kind"] or ALL
             # The request of staff replaces every time wish read from the mail, also when it names none.
             w.update({"weekdays":override["weekdays"],"day":0,"month":0,"year":0,"from":override["from"],"to":override["to"],"all":override["all"],"weekdays_soft":False,"staff":True})
             w.update(doctors=override["doctors"],date_from=override["date_from"],date_to=override["date_to"],hint=staff_hint(override))
@@ -679,6 +710,9 @@ def search(ctx,days=None,override=None):
     capped=until-begin>92*86400
     if capped:until=begin+92*86400
     slots=[]
+    if until>begin and any(w["kind"]==ALL for w in wants):
+        try:widen(dav,begin,until)
+        except OSError as error:print("Kalenderabfrage:",type(error).__name__,flush=True)
     if until>begin and any(w["kind"]!="manuell" for w in wants):
         try:
             slots=dav.scan(begin,until)
@@ -694,7 +728,7 @@ def search(ctx,days=None,override=None):
     slots=[s for s in slots if (s.get("cal"),s["start"]) not in declined]
     for w in wants:
         w["options"]=[]
-        w["label"]="Termin absagen" if w["action"]=="absagen" else kinds(dav.cfg).get(w["kind"],{}).get("label","Manuell vergeben")
+        w["label"]="Termin absagen" if w["action"]=="absagen" else "Alle freien Plätze" if w["kind"]==ALL else kinds(dav.cfg).get(w["kind"],{}).get("label","Manuell vergeben")
         w["fallback"]=False
         if w["kind"]=="manuell":continue
         staff=bool(w.get("staff"))
@@ -705,7 +739,7 @@ def search(ctx,days=None,override=None):
         # The week view shows every free slot of the search. Only the size of one answer is limited.
         per_day=99
         total=400
-        titles={v.strip().casefold() for v in kinds(dav.cfg)[w["kind"]]["free_titles"]}
+        titles={v.strip().casefold() for v in (dav.cfg["free_titles"] if w["kind"]==ALL else kinds(dav.cfg)[w["kind"]]["free_titles"])}
         # First the wished period: exactly as wished, then other weekdays if the weekday was only a preference.
         # If nothing is free there, the next free slots from the wished day onwards, again closest to the wish first:
         # wished weekday and time of day, then the time of day, then the weekday, then anything.
@@ -735,7 +769,7 @@ def search(ctx,days=None,override=None):
                 by_day[start.date()]=by_day.get(start.date(),0)+1
                 taken.add(s["id"])
                 week=start.isocalendar()
-                w["options"].append({"id":s["id"],"label":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m.%Y %H:%M")+" · "+(s["doctor"] or s["label"]),"start":s["start"],"minutes":(s["end"]-s["start"])//60,
+                w["options"].append({"id":s["id"],"label":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m.%Y %H:%M")+" · "+(s["doctor"] or s["label"])+(" · "+raster_label(dav.cfg,s["title"]) if w["kind"]==ALL else ""),"start":s["start"],"minutes":(s["end"]-s["start"])//60,
                                      "doctor":s["doctor"] or s["label"],"date":start.date().isoformat(),"day":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m."),"time":start.strftime("%H:%M"),
                                      "weekday":start.isoweekday(),"pm":start.hour>=12,"kw":week[1],"week":f"{week[0]}-{week[1]:02d}","color":s.get("color","")})
         w["fallback"]=w["fallback"] and bool(w["options"])
@@ -1019,6 +1053,10 @@ def prepare(picks,ctx,msg,recipient):
     days=max(int(p["days"]) for p in picks)
     if len({json.dumps(p.get("override"),sort_keys=True) for p in picks})!=1:raise ValueError("Terminauswahl bitte aktualisieren.")
     fresh=search(ctx,days,picks[0].get("override"))
+    # A search over every raster (J46): the slots must count as free here too, or the reservation finds none.
+    if (clean_override(picks[0].get("override"),cfg) or {}).get("kind")==ALL:
+        starts=[o["start"] for w in fresh["wishes"] for o in w["options"]]
+        if starts:widen(dav,min(starts),max(starts)+86400)
     selected=[]
     used=set()
     for p in picks:
