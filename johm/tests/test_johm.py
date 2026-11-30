@@ -1044,6 +1044,13 @@ class Einstellungen(unittest.TestCase):
         werte.update(neu)
         return werte
 
+    def test_einstellungen_liegen_im_zustandsordner_des_arbeitsplatzes(self):
+        # Hätte systemd zwei Zustandsordner gesetzt, zählt der erste, der des Mailarbeitsplatzes (0.7.2).
+        os.environ["STATE_DIRECTORY"] = str(self.ordner) + ":/var/lib/johm-kalender"
+        self.assertEqual(self.admin.path(), self.ordner / "johm-einstellungen.json")
+        quelle = (ROOT / "installer" / "fuss.sh").read_text(encoding="utf-8")
+        self.assertNotIn("\nStateDirectory=", quelle)
+
     def test_ohne_einstellungen_gilt_die_datei(self):
         self.assertEqual(self.admin.effective(self.basis), self.basis)
         self.assertEqual(self.admin.sources(self.basis)["calendars"], "Datei")
@@ -1054,7 +1061,7 @@ class Einstellungen(unittest.TestCase):
         wirksam = self.admin.effective(self.basis)
         self.assertEqual((wirksam["mode"], wirksam["hold_hours"], wirksam["calendar_home"]), ("preview", 12, self.basis["calendar_home"]))
         self.assertEqual(self.admin.sources(self.basis)["hold_hours"], "Admin")
-        gespeichert = json.loads((self.ordner / "einstellungen.json").read_text())
+        gespeichert = json.loads((self.ordner / "johm-einstellungen.json").read_text())
         self.assertNotIn("password_file", gespeichert["settings"])
         self.assertEqual(gespeichert["history"][-1]["by"], "admin@example.org")
 
@@ -1088,7 +1095,7 @@ class Einstellungen(unittest.TestCase):
             with self.subTest(meldung):
                 with self.assertRaisesRegex(ValueError, meldung):
                     self.admin.save(self.basis, self.werte(**neu), 0, "a")
-        self.assertFalse((self.ordner / "einstellungen.json").exists())
+        self.assertFalse((self.ordner / "johm-einstellungen.json").exists())
 
     def test_wer_die_einstellungen_oeffnen_darf(self):
         import ast
