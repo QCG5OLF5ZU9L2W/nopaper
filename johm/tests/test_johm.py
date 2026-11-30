@@ -1482,5 +1482,29 @@ class KiHinweis(unittest.TestCase):
         self.assertIn("the practice's AI assistant", self.senden(englisch))
 
 
+class PdfAnzeigen(unittest.TestCase):
+    """J47: PDF-Anhänge der geöffneten Mail, mit erfundenen Dateien."""
+
+    def test_pdfs_auch_in_weitergeleiteten_mails_und_nur_echte(self):
+        import anhaenge
+        innen = EmailMessage()
+        innen["Subject"] = "Befund"
+        innen.set_content("siehe Anhang")
+        innen.add_attachment(b"%PDF-1.4 erfunden", maintype="application", subtype="pdf", filename="Überweisung Ärztin.pdf")
+        aussen = EmailMessage()
+        aussen.set_content("Fw")
+        aussen.add_attachment(b"%PDF-1.7 auftrag", maintype="application", subtype="octet-stream", filename="auftrag.PDF")
+        aussen.add_attachment(innen)
+        aussen.add_attachment(b"kein pdf", maintype="application", subtype="pdf", filename="kaputt.pdf")
+        self.assertEqual(anhaenge.names(aussen), ["auftrag.PDF", "Ueberweisung Aerztin.pdf", "kaputt.pdf"])
+        self.assertEqual(anhaenge.content(aussen, 1), ("Ueberweisung Aerztin.pdf", b"%PDF-1.4 erfunden"))
+        with self.assertRaisesRegex(ValueError, "kein lesbares PDF"):
+            anhaenge.content(aussen, 2)
+        with self.assertRaisesRegex(ValueError, "nicht gefunden"):
+            anhaenge.content(aussen, 3)
+        self.assertEqual(anhaenge.clean_name('"; x=<y>', 4), "x__y.pdf")
+        self.assertEqual(anhaenge.clean_name("", 2), "Anhang 2.pdf")
+
+
 if __name__ == "__main__":
     unittest.main()
