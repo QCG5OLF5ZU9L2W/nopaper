@@ -9,6 +9,7 @@ appointments.py
 caldav_slots.py
 probe.py
 admin.py
+anhaenge.py
 admin.html
 admin.js
 app.js

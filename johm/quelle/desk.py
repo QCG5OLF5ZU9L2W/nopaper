@@ -15,6 +15,7 @@ import transfer
 import review
 import outbound
 import admin
+import anhaenge
 import appointments
 import reading
 import wording
@@ -140,6 +141,8 @@ def context(c,folder,item,*,pdf_config=None):
                       subject=str(original.get("Subject","")),sender=str(original.get("From","")),to=str(draft.get("To","")))
     if pdf_config is not None:
         ctx["fax"]=faxocr.for_original(c,pdf_config,ctx["source"],original,size)
+    # Names of the PDF attachments for the "PDF anzeigen" links (J47); the files themselves are fetched on click.
+    ctx["pdfs"]=anhaenge.names(original) if size<=MAX_BYTES else []
     return draft,ctx
 
 def review_context(c,cfg,folder,item,*,include_pdf=False):
@@ -167,6 +170,7 @@ def review_context(c,cfg,folder,item,*,include_pdf=False):
                   subject=str(m.get("Subject","")),sender=str(m.get("From","")),to=str(addr or "Empfänger in Mailcow prüfen"))
     if include_pdf:
         ctx["fax"]=faxocr.for_original(c,cfg,source,m,size)
+    ctx["pdfs"]=anhaenge.names(m) if size<=MAX_BYTES else []
     return m,ctx
 
 def first_draft(c,cfg,folder,item,revision,text,action):
@@ -227,6 +231,19 @@ def finish_item(item, revision):
         outbound.move_original(c, valid, uid, outbound.done_folder(c,folder))
         return {"notice":"Eingangsmail nach Erledigt verschoben."}
 
+
+def pdf_file(item,revision,number):
+    """One PDF attachment of the mail that is open, straight from the mailbox to the browser (J47)."""
+    with mailbox() as (c,cfg,folder):
+        if item.startswith("r-"):
+            original,ctx=review_context(c,cfg,folder,item)
+        else:
+            _,ctx=context(c,folder,item)
+            valid,uid=map(int,ctx["source"].split("-"))
+            if c.select_folder("INBOX",readonly=True)[b"UIDVALIDITY"]!=valid:raise Conflict("Posteingang wurde neu aufgebaut.")
+            original,_=fetch_message(c,uid)
+        if ctx["revision"]!=revision:raise Conflict("Mail inzwischen geändert. Bitte neu öffnen.")
+        return anhaenge.content(original,number)
 
 def send_reply(item, revision, text, picks=None):
     with mailbox() as (c,cfg,folder), (review.state()/"worker.lock").open("a") as lock:
@@ -396,12 +413,20 @@ async def guard(req,handler):
     except Exception as e:
         print("Arbeitsplatz: "+type(e).__name__,flush=True)
         res=web.Response(status=502,text="Mailcow, Anmeldung oder Modell nicht erreichbar. Bitte erneut prüfen.")
-    res.headers.update({"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff",
-                        "Content-Security-Policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
+    res.headers.update({"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"})
+    # A PDF sets its own policy so the browser's viewer can run; everything else gets the strict one.
+    res.headers.setdefault("Content-Security-Policy","default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     return res
 
 async def route(req):
     action=req.match_info.get("action")
+    if action=="pdf" and req.method=="GET":
+        # Opened by the MFA in a new tab (J47). The browser shows the PDF with its own viewer; nothing is stored.
+        try:number=int(req.query.get("n",""))
+        except ValueError:raise ValueError("Ungültiger Anhang.") from None
+        name,data=await asyncio.to_thread(pdf_file,str(req.query.get("id","")),str(req.query.get("rev","")),number)
+        return web.Response(body=data,content_type="application/pdf",headers={"Content-Disposition":'inline; filename="'+name+'"',
+                            "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(list_mail)
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
     elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release") and req.method=="POST":

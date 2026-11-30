@@ -6,7 +6,7 @@ function reset(){
   clearCalendar();
   for(const id of ["pregflag","translation"])el(id).hidden=true;
   el("pregflag").textContent="";el("translated").textContent="";
-  el("faxpanel").hidden=true;el("faxtext").textContent="";el("send").hidden=false;
+  el("faxpanel").hidden=true;el("faxtext").textContent="";el("pdflinks").replaceChildren();el("send").hidden=false;
   el("comparison").hidden=true;el("latest").textContent="";current=null;
   item=null; thread=[]; dirty=false; saveKey=null;
   el("work").hidden=true;
@@ -61,7 +61,9 @@ function bindRow(b,row){
       if(!canLeave())return;
       notice("Mail und PDF-Anhänge werden gelesen …");
       const data=await api("open",{id:row.id});reset();item={id:row.id,draftSubject:row.subject,...data};
-      el("faxpanel").hidden=!data.fax;el("faxtext").textContent=(data.fax||"")+(data.fax?.length>22000?"\n\nFür den Chat werden die ersten 22.000 Zeichen verwendet.":"");el("send").hidden=data.faxBlocked;
+      // J47: each PDF opens in a new tab with the browser's own viewer, straight from the mailbox.
+      el("pdflinks").replaceChildren(...(data.pdfs||[]).map((name,n)=>{const a=document.createElement("a");a.href="api/pdf?"+new URLSearchParams({id:row.id,rev:data.revision,n:String(n)});a.target="_blank";a.rel="noopener noreferrer";a.textContent="PDF anzeigen: "+name;a.style.marginRight="1em";return a;}));
+      el("faxpanel").hidden=!(data.fax||(data.pdfs||[]).length);el("faxtext").textContent=(data.fax||"")+(data.fax?.length>22000?"\n\nFür den Chat werden die ersten 22.000 Zeichen verwendet.":"");el("send").hidden=data.faxBlocked;
       el("subject").textContent=data.subject;el("original").textContent=data.original;
       el("address").textContent="Von "+data.sender+" · Antwort an "+data.to;
       el("revise").textContent=row.kind==="review"?"Antwort vorschlagen":"Entwurf überarbeiten";

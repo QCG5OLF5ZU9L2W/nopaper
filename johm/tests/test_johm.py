@@ -362,6 +362,72 @@ class Kalender(unittest.TestCase):
         self.assertIn("self.unmark(ev)\n            ev.add(\"X-JOHM-ORIGINAL\",title)", quelle)
 
 
+    # --- J44: Einträge von VisitPlan (Format nach docs/kalendereintrag.md, 0.5.22)
+
+    VORLAGE = ("▶ In VisitPlan bearbeiten: https://cloud.example.org/index.php/apps/visitplan/#slot=a1/2027-02-04/vp-1\\n"
+               "Pflichtfelder: Name, Vorname, Telefon\\nName: \\nVorname: \\nE-Mail: \\nTelefon: \\nSMS-Erinnerung: nein\\nAnmerkung: \\nNotiz der Praxis")
+
+    def visitplan(self, *mehr):
+        self.eintrag("UID:vp-1", "DTSTART:20270204T101500", "DTEND:20270204T103000", "SUMMARY:KV", "X-VISITPLAN-KIND:slot",
+                     "X-VISITPLAN-STATE:free", "X-VISITPLAN-TYPE:KV", "DESCRIPTION:" + self.VORLAGE, *mehr)
+        start = C.instant(dt.datetime(2027, 2, 4, 10, 15), self.dav.zone)
+        return {"cal": "termine_a", "href": self.href, "uid": "vp-1", "rid": start, "start": start, "end": start + 900, "etag": '"1"', "title": "kv:"}
+
+    def ereignis(self):
+        return C.Calendar.from_ical(self.ablage[self.url]).walk("VEVENT")[0]
+
+    def test_visitplan_vorlage_lesen_und_schreiben(self):
+        felder = C.vp_fields("Pflichtfelder: Name, Vorname, Telefon\nNachname: Muster\nVorname: Erika\nTelefonnummer: 0151\nSMS-Erinnerung: ja")
+        self.assertEqual(felder, {"name": "Muster", "vorname": "Erika", "telefon": "0151", "sms": "ja"})
+        neu = C.vp_set("Kopf\nName: \nVorname: \nNotiz", {"name": "Muster", "anmerkung": "x"})
+        self.assertEqual(neu, "Kopf\nName: Muster\nVorname: \nAnmerkung: x\nNotiz")
+
+    def test_visitplan_frei_belegt_und_was_john_nie_als_platz_liest(self):
+        self.visitplan()
+        ev = self.ereignis()
+        self.assertEqual((C.vp_title(ev), C.vp_free(ev), C.vp_skip(ev)), ("KV:", True, False))
+        self.eintrag("SUMMARY:ENTFÄLLT · KV", "X-VISITPLAN-KIND:slot", "X-VISITPLAN-STATE:off", "TRANSP:TRANSPARENT")
+        self.assertTrue(C.vp_skip(self.ereignis()))
+        self.eintrag("SUMMARY:Urlaub", "X-VISITPLAN-KIND:vacation")
+        self.assertTrue(C.vp_skip(self.ereignis()))
+        # Ausgefüllte Vorlage gilt als belegt, auch wenn VisitPlan den Zustand noch nicht nachgezogen hat.
+        self.visitplan()
+        self.ablage[self.url] = self.ablage[self.url].replace(b"Name: \\n", b"Name: Muster\\n", 1)
+        self.assertFalse(C.vp_free(self.ereignis()))
+
+    def test_visitplan_reservieren_buchen_freigeben(self):
+        platz_vp = self.visitplan()
+        frist = C.instant(dt.datetime(2027, 2, 2, 9, 0), self.dav.zone)
+        self.dav.change(platz_vp, "C0DE000001", "hold", name="Erika Beispiel · Vorsorge", until="02.02. 09:00", until_ts=frist, email="erika@example.org")
+        ev = self.ereignis()
+        felder = C.vp_fields(ev["DESCRIPTION"])
+        self.assertEqual((ev["SUMMARY"], ev["X-VISITPLAN-STATE"], ev["X-JOHM-CODE"], ev["X-JOHM-ORIGINAL"]),
+                         ("KV: Erika Beispiel; Reserviert bis 02.02.2027 09:00", "booked", "C0DE000001", "KV:"))
+        self.assertEqual((felder["name"], felder["vorname"], felder["email"], felder["anmerkung"]), ("Beispiel", "Erika", "erika@example.org", "Reserviert bis 02.02.2027 09:00"))
+        self.assertTrue(ev["DESCRIPTION"].startswith("▶ In VisitPlan bearbeiten") and ev["DESCRIPTION"].endswith("Notiz der Praxis"))
+        stand = C.vp_fingerprint(ev)
+        # VisitPlan schreibt Titel und versteckte Felder nach jedem Speichern neu; das stört die Buchung nicht.
+        self.ablage[self.url] = self.ablage[self.url].replace(b"SUMMARY:KV: Erika Beispiel; Reserviert", b"SUMMARY:KV: Erika Beispiel ; Reserviert")
+        self.dav.change(platz_vp, "C0DE000001", "book", name="Erika Beispiel", phone="0151 000000", sms="ja", expected=stand)
+        ev = self.ereignis()
+        felder = C.vp_fields(ev["DESCRIPTION"])
+        self.assertEqual((ev["SUMMARY"], "X-JOHM-CODE" in ev, felder["telefon"], felder["sms"], felder["anmerkung"], felder["email"]),
+                         ("KV: Erika Beispiel", False, "0151 000000", "ja", "", "erika@example.org"))
+        # Absage per Mail: Vorlage geleert, wer abgesagt hat steht in X-VISITPLAN-FREED-BY, nie unter der Vorlage.
+        verweis = {"cal": "termine_a", "href": self.href, "start": platz_vp["start"], "title": "KV: Erika Beispiel"}
+        self.assertTrue(self.dav.free_entry(verweis, note="Abgesagt per Mail am 01.02.2027 08:00 von Erika Beispiel", freed=True, who="Erika Beispiel"))
+        ev = self.ereignis()
+        felder = C.vp_fields(ev["DESCRIPTION"])
+        self.assertEqual((ev["SUMMARY"], ev["X-VISITPLAN-STATE"], ev["X-VISITPLAN-FREED-BY"], felder["name"], felder["sms"]),
+                         ("KV", "free", "Erika Beispiel, Absage per Mail", "", "nein"))
+        self.assertNotIn("Abgesagt per Mail", ev["DESCRIPTION"])
+        self.assertNotIn("X-VISITPLAN-PERSON", ev)
+
+    def test_visitplan_eintraege_setzt_die_absage_im_titel_nie_zurueck(self):
+        self.eintrag("SUMMARY:ABSAGEN · KV: Erika Muster", "X-VISITPLAN-KIND:slot", "X-VISITPLAN-STATE:cancel")
+        self.assertEqual(self.dav.reset_cancelled("termine_a", self.href), [])
+
+
 class Texte(unittest.TestCase):
     def test_anrede_ohne_platzhalter(self):
         self.assertEqual(wording.addressed("Guten Tag [Vorname Nachname],\n\nvielen Dank.", "de", "e@example.org").split("\n")[0], "Guten Tag,")
@@ -398,6 +464,7 @@ class Antworten(unittest.TestCase):
 
     def setUp(self):
         self.kalender, self.bestaetigungen, self.post = [], [], {}
+        self.markiert, self.abgelegt = [], []
         self.freigebbar = True
         MODEL.update(reply=None, fail=False, calls=0)
         test = self
@@ -422,7 +489,7 @@ class Antworten(unittest.TestCase):
 
         class Postfach:
             def select_folder(self, *args, **kw):
-                return {}
+                return {b"UIDVALIDITY": 7}
 
             def folder_exists(self, folder):
                 return True
@@ -431,10 +498,27 @@ class Antworten(unittest.TestCase):
                 return list(test.post)
 
             def fetch(self, uids, teile):
+                if teile == ["FLAGS"]:
+                    return {uid: {b"FLAGS": ()} for uid in uids if uid in test.post}
                 return {uid: test.post[uid] for uid in uids if uid in test.post}
 
             def append(self, *args, **kw):
                 pass
+
+            # J39: Ablage nach „Erledigt“
+            def has_capability(self, name):
+                return True
+
+            def list_folders(self):
+                return [((), b"/", "Erledigt")]
+
+            def add_flags(self, uids, flags):
+                test.markiert.extend((uid, tuple(flags)) for uid in uids)
+
+            def move(self, uids, ziel):
+                for uid in uids:
+                    test.abgelegt.append((uid, ziel))
+                    test.post.pop(uid, None)
 
         @contextlib.contextmanager
         def postfach():
@@ -452,6 +536,9 @@ class Antworten(unittest.TestCase):
         A.ack = bestaetigung
         A._retry.clear()
         A._cancel.update(next=0, seen=set())
+        ausgang = sys.modules["outbound"]
+        ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
+        ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
             for tabelle in ("offer", "reply_done", "notice", "moved", "receipt"):
                 db.execute("DELETE FROM " + tabelle)
@@ -585,6 +672,54 @@ class Antworten(unittest.TestCase):
         self.assertEqual((self.stand(), self.hinweise()), ({self.M: "released"}, []))
         self.assertNotIn(("ALT", "Termin: Erika Beispiel"), self.kalender)
 
+    # --- J39: vollständig erledigte Antworten legt John selbst nach „Erledigt“
+
+    def test_zusage_per_link_mit_leeren_feldern_wird_gebucht_und_abgelegt(self):
+        self.angebot((self.M, 0))
+        self.antwort("Ich bestätige den Termin am Montag, 11.01.2027, 09:00 Uhr.\n\nVor- und Nachname: \nTelefon: \n"
+                     "SMS-Erinnerung (ja/nein): nein\n\nGesendet von Outlook für iOS<https://aka.example.org/x>", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.kalender[0][:3]), ({self.M: "booked"}, (self.M, "book", "Erika Beispiel")))
+        self.assertEqual((self.abgelegt, self.markiert), ([(1, "Erledigt")], [(1, (b"\\Seen", b"$Johm"))]))
+
+    def test_zusage_mit_weiterem_anliegen_bleibt_im_posteingang(self):
+        self.angebot((self.M, 0))
+        self.antwort("Ich bestätige den Termin.\nIch bräuchte noch ein Rezept für die Pille.\n\nVor- und Nachname: Erika Beispiel",
+                     betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "booked"}, []))
+
+    def test_freie_zusage_wird_abgelegt_mit_frage_nicht(self):
+        self.angebot((self.M, 0))
+        self.antwort("Passt, danke!\nErika Beispiel")
+        MODEL["reply"] = {"klar": True, "entscheidungen": [{"code": self.M, "aktion": "bestaetigen"}], "name": "Erika Beispiel", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        self.assertEqual(self.abgelegt, [(1, "Erledigt")])
+        self.tearDown(); self.setUp()
+        self.angebot((self.M, 0))
+        self.antwort("Passt. Muss ich nüchtern kommen")
+        MODEL["reply"] = {"klar": True, "entscheidungen": [{"code": self.M, "aktion": "bestaetigen"}], "name": "", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "booked"}, []))
+
+    def test_offenes_oder_unklares_wird_nicht_abgelegt(self):
+        self.angebot((self.M, 0))
+        self.antwort("Vielleicht, ich melde mich noch.")
+        MODEL["reply"] = {"klar": False, "entscheidungen": [], "name": "", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        self.assertEqual(self.abgelegt, [])
+        self.tearDown(); self.setUp()
+        self.angebot((self.M, 0), alt=True)                            # Verlegung, alter Termin nicht freigegeben
+        self.freigebbar = False
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "booked"}, []))
+        self.tearDown(); self.setUp()
+        self.angebot((self.M, 0))                                      # nur abgelehnt: der neue Wunsch gehört zur MFA
+        self.antwort("Leider passt mir keiner der angebotenen Termine. Besser passen würde mir: freitags", betreff=f"Terminabsage [NO {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "released"}, []))
+
     # --- Absage als Antwort auf die Buchungsbestätigung
 
     def gebucht_und_absage(self, text="Guten Tag! Ich muss diesen Termin stornieren.", absender="Erika Beispiel <patientin@example.org>",
@@ -610,9 +745,14 @@ class Antworten(unittest.TestCase):
         self.assertEqual(self.kalender[-1], ("ABSAGE", "Erika Beispiel"))
         self.assertEqual(self.bestaetigungen, [["Wir haben Ihren Termin am 11.01.2027 09:00 wie gewünscht abgesagt. Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet."]])
         self.assertIn("Absage per Mail: Termin am 11.01.2027 09:00", self.hinweise()[-1])
+        self.assertEqual(self.abgelegt, [(1, "Erledigt"), (2, "Erledigt")])           # J39: Zusage und Absage abgelegt
         A._cancel["next"] = 0
         A.maintain(self.postfach)                                      # wird nur einmal bearbeitet
         self.assertEqual((MODEL["calls"], len(self.bestaetigungen)), (1, 1))
+
+    def test_absage_mit_weiterer_bitte_bleibt_im_posteingang(self):
+        self.gebucht_und_absage(text="Ich muss diesen Termin stornieren. Das Rezept hole ich trotzdem ab.")
+        self.assertEqual((self.stand(), self.abgelegt), ({self.M: "cancelled"}, [(1, "Erledigt")]))
 
     def test_absage_andere_mitteilung_aendert_nichts(self):
         self.gebucht_und_absage(text="Vielen Dank, meine Nummer ist 030 000000.", modell={"anliegen": "anderes", "beleg": "Vielen Dank"})
@@ -1180,7 +1320,7 @@ class Absagen(unittest.TestCase):
         A.dt = types.SimpleNamespace(datetime=FesteZeit, timedelta=dt.timedelta, date=dt.date, time=dt.time)
         test = self
 
-        def freigeben(verweis, note="", freed=False):
+        def freigeben(verweis, note="", freed=False, who=""):
             test.freigaben.append((verweis["title"], note))
             test.markiert = freed
             return True
@@ -1480,6 +1620,30 @@ class KiHinweis(unittest.TestCase):
         self.assertIn("KI-Assistent der Praxis", self.senden(alt))
         englisch = {k: v for k, v in wording.EN.items() if k not in ("ai_note", "staff_more")}
         self.assertIn("the practice's AI assistant", self.senden(englisch))
+
+
+class PdfAnzeigen(unittest.TestCase):
+    """J47: PDF-Anhänge der geöffneten Mail, mit erfundenen Dateien."""
+
+    def test_pdfs_auch_in_weitergeleiteten_mails_und_nur_echte(self):
+        import anhaenge
+        innen = EmailMessage()
+        innen["Subject"] = "Befund"
+        innen.set_content("siehe Anhang")
+        innen.add_attachment(b"%PDF-1.4 erfunden", maintype="application", subtype="pdf", filename="Überweisung Ärztin.pdf")
+        aussen = EmailMessage()
+        aussen.set_content("Fw")
+        aussen.add_attachment(b"%PDF-1.7 auftrag", maintype="application", subtype="octet-stream", filename="auftrag.PDF")
+        aussen.add_attachment(innen)
+        aussen.add_attachment(b"kein pdf", maintype="application", subtype="pdf", filename="kaputt.pdf")
+        self.assertEqual(anhaenge.names(aussen), ["auftrag.PDF", "Ueberweisung Aerztin.pdf", "kaputt.pdf"])
+        self.assertEqual(anhaenge.content(aussen, 1), ("Ueberweisung Aerztin.pdf", b"%PDF-1.4 erfunden"))
+        with self.assertRaisesRegex(ValueError, "kein lesbares PDF"):
+            anhaenge.content(aussen, 2)
+        with self.assertRaisesRegex(ValueError, "nicht gefunden"):
+            anhaenge.content(aussen, 3)
+        self.assertEqual(anhaenge.clean_name('"; x=<y>', 4), "x__y.pdf")
+        self.assertEqual(anhaenge.clean_name("", 2), "Anhang 2.pdf")
 
 
 if __name__ == "__main__":
