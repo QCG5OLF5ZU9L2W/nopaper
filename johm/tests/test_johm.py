@@ -533,7 +533,7 @@ class Antworten(unittest.TestCase):
         self.gebucht_und_absage()
         self.assertEqual(self.stand(), {self.M: "cancelled"})
         self.assertEqual(self.kalender[-1], ("ABSAGE", "Erika Beispiel"))
-        self.assertEqual(self.bestaetigungen, [["Wir haben Ihren Termin am 11.01.2027 09:00 wie gewünscht abgesagt."]])
+        self.assertEqual(self.bestaetigungen, [["Wir haben Ihren Termin am 11.01.2027 09:00 wie gewünscht abgesagt. Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet."]])
         self.assertIn("Absage per Mail: Termin am 11.01.2027 09:00", self.hinweise()[-1])
         A._cancel["next"] = 0
         A.maintain(self.postfach)                                      # wird nur einmal bearbeitet
@@ -1287,7 +1287,7 @@ class Absagen(unittest.TestCase):
         self.modellantwort()
         self.hintergrund(postfach)
         self.assertEqual(len(self.freigaben), 1)
-        self.assertEqual(self.bestaetigungen, [("erika@example.org", ["Wir haben Ihren Termin am 27.11.2026 14:20 wie gewünscht abgesagt."], "Ihre Terminabsage")])
+        self.assertEqual(self.bestaetigungen, [("erika@example.org", ["Wir haben Ihren Termin am 27.11.2026 14:20 wie gewünscht abgesagt. Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet."], "Ihre Terminabsage")])
         self.assertEqual((self.ablage, self.marken), ([(7, 5, "Erledigt")], [(b"\\Seen", b"$Johm")]))
         A._incoming["next"] = 0
         self.hintergrund(postfach)                                       # jede Mail nur einmal
@@ -1352,6 +1352,49 @@ class Absagen(unittest.TestCase):
             self.assertEqual(lesen.area_rule(merkmale), "")
         finally:
             A.settings = alt
+
+
+class KiHinweis(unittest.TestCase):
+    """J43: Jede Mail, die John ohne Klick der MFA verschickt, nennt am Ende, dass eine KI sie geschrieben hat."""
+
+    def senden(self, words):
+        gesendet = []
+
+        class Smtp:
+            def __init__(self, *args, **kw):
+                pass
+
+            def starttls(self, **kw):
+                pass
+
+            def login(self, *args):
+                pass
+
+            def send_message(self, nachricht, **kw):
+                gesendet.append(nachricht.get_content())
+
+            def close(self):
+                pass
+        alt = A.smtplib
+        A.smtplib = types.SimpleNamespace(SMTP=Smtp)
+        try:
+            A.ack({"sender": "praxis@example.org", "host": "mail.example.org", "username": "praxis@example.org"}, "geheim",
+                  "erika@example.org", "<x@example.org>", ["Wir haben Ihren Termin am 03.12.2026 10:40 wie gewünscht abgesagt."], words)
+        finally:
+            A.smtplib = alt
+        return gesendet[0]
+
+    def test_hinweis_steht_vor_der_grussformel(self):
+        text = self.senden(dict(wording.DE, hello="Guten Tag Erika Beispiel,"))
+        self.assertEqual(text.strip(), "Guten Tag Erika Beispiel,\n\nWir haben Ihren Termin am 03.12.2026 10:40 wie gewünscht abgesagt.\n\n"
+                         "Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben. Bei Fragen erreichen Sie unser Team wie gewohnt.\n\n"
+                         "Freundliche Grüße\nIhr Praxisteam")
+
+    def test_angebote_von_vor_0_7_bekommen_den_hinweis_trotzdem(self):
+        alt = {k: v for k, v in wording.DE.items() if k not in ("ai_note", "staff_more")}
+        self.assertIn("KI-Assistent der Praxis", self.senden(alt))
+        englisch = {k: v for k, v in wording.EN.items() if k not in ("ai_note", "staff_more")}
+        self.assertIn("the practice's AI assistant", self.senden(englisch))
 
 
 if __name__ == "__main__":

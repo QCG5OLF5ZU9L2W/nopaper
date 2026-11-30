@@ -4,7 +4,6 @@ Neueste Fassung zuerst. Die Nummern J1–J44 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **KI-Hinweis** („Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben …“) vor der Grußformel jeder Mail, die John ohne Klick der MFA verschickt (J43, 2026-11-30).
 - **VisitPlan-Kalender neben den Raster-Kalendern:** je Eintrag nach `X-VISITPLAN-KIND:slot` die Regeln von VisitPlan (reservieren mit „Reserviert bis …“ in der Vorlage, buchen, freigeben), sonst wie bisher (J44, 2026-11-30).
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
@@ -18,6 +17,7 @@ Auf Anweisung des Verantwortlichen („einchecken und bauen bitte“). Nur offli
 - **Abgesagt ist abgesagt** (J41): Eine freie Mail, die einen Termin absagt, liest John schon beim Eingang. Einen sicher gefundenen Termin (Tag aus der Mail, Uhrzeit falls genannt, genau ein Eintrag mit Vor- und Nachnamen) setzt er sofort auf sein Raster zurück und vermerkt „Abgesagt per Mail am …“. Die MFA bekommt einen Hinweis, am selben Tag mit „HEUTE frei“. Ist die Absage das einzige Anliegen einer deutschsprachigen Mail ohne Anhang, bekommt die Patientin eine kurze Bestätigung, und die Mail geht nach „Erledigt“. Sonst bleibt sie im Posteingang. Ist der Treffer nicht sicher, zeigt die Anzeige den Termin mit einem Knopf „Freigeben“ statt einer Platzsuche. Ein abgesagter Termin erscheint nie mehr als Wunsch.
 - **Absage mit Bitte um einen neuen Termin** (J37): Die Absage wird nach J41 freigegeben. Der neue Wunsch bekommt den Anlass des bisherigen Termins, und der Grund der Absage macht keinen Akuttermin.
 - **Fachgebiet der Praxis** (J42): neue Einstellung `fachgebiet` auf `/johm/admin`, als ein Satz Kontext für die Lesehilfe.
+- **KI-Hinweis** (J43): Jede Mail, die John ohne Klick der MFA verschickt (Buchungs- und Absagebestätigungen), endet vor der Grußformel mit „Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben. Bei Fragen erreichen Sie unser Team wie gewohnt.“ Absagebestätigungen sagen zusätzlich: „Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet.“
 - Anleitung zur Installation aus git (J40): alles als root (`sudo -i`).
 
 ## 0.6.0 (2026-11-29)

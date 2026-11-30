@@ -834,7 +834,7 @@ def cancel_incoming(db,mailbox,now):
                 if name:words["hello"]=wording.draft_phrases("de")["greeting"].format(name=name)
                 from outbound import special
                 sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),address,msg.get("Message-ID"),[words["cancelled"].format(when=outs[0]["when"])],words)
+                receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),address,msg.get("Message-ID"),[words["cancelled"].format(when=outs[0]["when"])+" "+words["staff_more"]],words)
                 if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
             except Exception as error:
                 print("Absage per Mail:",type(error).__name__,flush=True)
@@ -1068,7 +1068,7 @@ def prepare(picks,ctx,msg,recipient):
             for nr,((p,w),start) in enumerate(zip(selected,times)):
                 s=next((s for s in dav.scan(start,start+cfg["slot_minutes"]*60) if s["id"]==p["id"]),None)
                 if not s:raise ValueError("Termin inzwischen belegt.")
-                s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled")},"greeting":wording.draft_phrases(lang)["greeting"]})
+                s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 code=secrets.token_hex(5).upper()
                 label=w["person"]+" – "+w["label"]
                 name=clean(p.get("name",""),100)
@@ -1282,7 +1282,7 @@ def cancel_by_mail(db,mailbox,now):
                     if words.get("greeting") and r["name"]:words=dict(words,hello=words["greeting"].format(name=r["name"]))
                     if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
                     sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                    receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),[words["cancelled"].format(when=when)],words)
+                    receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),[words["cancelled"].format(when=when)+" "+ai_text(words,"staff_more")],words)
                     if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
                 except Exception as error:
                     print("Absage per Mail:",type(error).__name__,flush=True)
@@ -1292,12 +1292,17 @@ def cancel_by_mail(db,mailbox,now):
 def norm_sms(s):
     return {"sms yes":"ja","sms no":"nein","sms ja":"ja","sms nein":"nein","":"offen"}.get(s.casefold())
 
+def ai_text(words,key):
+    """J43 texts. Confirmations of offers made before 0.7.0 lack them: German if the offer was German, else English."""
+    return words.get(key) or (wording.DE if words.get("bye")==wording.DE["bye"] else wording.EN)[key]
+
 def ack(cfg,password,recipient,mid,lines,words):
+    """A mail John sends without a click of staff. It always ends with the AI note before the closing (J43)."""
     msg=EmailMessage(policy=policy.SMTP)
     msg["From"]=cfg["sender"];msg["To"]=recipient;msg["Subject"]=words["subject"]
     msg["Date"]=formatdate(localtime=True);msg["Message-ID"]=make_msgid()
     if mid:msg["In-Reply-To"]=mid
-    msg.set_content(words["hello"]+"\n\n"+"\n".join(lines)+"\n\n"+words["bye"])
+    msg.set_content(words["hello"]+"\n\n"+"\n".join(lines)+"\n\n"+ai_text(words,"ai_note")+"\n\n"+words["bye"])
     with contextlib.closing(smtplib.SMTP(cfg.get("smtp_host") or cfg["host"],587,timeout=30)) as smtp:
         smtp.starttls(context=ssl.create_default_context())
         smtp.login(cfg["username"],password)
