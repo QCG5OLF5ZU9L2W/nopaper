@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -130,6 +130,9 @@ def validate(cfg):
             dt.date.fromisoformat(day if len(day) > 5 else "2028-" + day)
         except ValueError:
             fail(f"Freier Tag „{day}“: als JJJJ-MM-TT oder jährlich als MM-TT angeben.")
+    area = cfg.get("fachgebiet", "")
+    if not isinstance(area, str) or len(area) > 80 or any(ord(ch) < 32 for ch in area):
+        fail("Fachgebiet: höchstens 80 Zeichen Text.")
     for entry in cfg.get("forward_recipients", []):
         if not isinstance(entry, dict) or not isinstance(entry.get("address"), str) or not ADDRESS.fullmatch(entry["address"].strip()):
             fail("Weiterleiten: ungültige Adresse.")
@@ -141,6 +144,8 @@ def validate(cfg):
 def clean(values):
     """Only the editable keys, with surrounding spaces removed where people type."""
     out = {key: values[key] for key in EDITABLE if key in values}
+    if isinstance(out.get("fachgebiet"), str):
+        out["fachgebiet"] = " ".join(out["fachgebiet"].split())
     if isinstance(out.get("free_titles"), list):
         out["free_titles"] = [t.strip() for t in out["free_titles"] if isinstance(t, str)]
     for entry in out.get("calendars", []) if isinstance(out.get("calendars"), list) else []:

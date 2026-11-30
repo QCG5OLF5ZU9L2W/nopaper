@@ -3,6 +3,7 @@
   "calendar_home": "https://cloud.example.org/remote.php/dav/calendars/praxis/",
   "username": "praxis",
   "timezone": "Europe/Berlin",
+  "fachgebiet": "",
   "mailboxes": [
     "praxis@example.org"
   ],

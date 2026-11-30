@@ -406,7 +406,7 @@ async def route(req):
     action=req.match_info.get("action")
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(list_mail)
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
-    elif action in ("open","chat","save","send","forward","finish","appointments","reading") and req.method=="POST":
+    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release") and req.method=="POST":
         p=await req.json()
         item=p["id"]
         if action=="open":
@@ -422,6 +422,16 @@ async def route(req):
                 if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
                 return reading.analyse(ctx) if action=="reading" else appointments.search(ctx,p.get("days"),p.get("override"))
             value=await asyncio.to_thread(candidates)
+        elif action=="cancel-release":
+            # Staff free the appointment of a cancellation John did not find for sure (J41).
+            if not appointments.enabled():raise web.HTTPForbidden()
+            def freed():
+                with mailbox() as (c,cfg,folder):
+                    ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+                if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
+                return appointments.release_cancel(ctx,p.get("index"),p.get("old"))
+            async with write_lock():
+                value=await asyncio.to_thread(freed)
         elif action=="chat":value=await asyncio.to_thread(discuss,item,p)
         elif action=="forward":
             note=p.get("note","")

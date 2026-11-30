@@ -24,23 +24,28 @@ Entscheidungen und offene Punkte stehen in [`AGENTS.md`](AGENTS.md), Änderungen
 Installiert wird immer aus einem git-Arbeitsstand von `main` (J40), nie aus einem weitergegebenen
 Skript und nie aus einem Branch. Änderungen kommen erst über einen zusammengeführten PR nach `main`.
 
+Alles läuft als root, weil der Klon unter `/root/johm` liegt. Deshalb zuerst `sudo -i`.
+
 Einmalig auf dem Server des Mailarbeitsplatzes:
 
 ```
-sudo git clone https://github.com/QCG5OLF5ZU9L2W/nopaper /root/johm
+sudo -i
+git clone https://github.com/QCG5OLF5ZU9L2W/nopaper /root/johm
 ```
 
 Jede Installation und jedes Update:
 
 ```
+sudo -i
 cd /root/johm && git switch main && git pull --ff-only
-git log -1 --oneline                                 # dieser Stand wird installiert
+git log -1 --oneline                         # dieser Stand wird installiert
 bash johm/werkzeuge/installer-bauen.sh
-sudo bash johm/johm-kalender-install.sh --check     # prüft Konfiguration und Kalender, ändert nichts am Dienst
-sudo bash johm/johm-kalender-install.sh             # installiert und schaltet um
+bash johm/johm-kalender-install.sh --check   # prüft Konfiguration und Kalender, ändert nichts am Dienst
+bash johm/johm-kalender-install.sh           # installiert und schaltet um
+exit
 ```
 
-Abschalten: `sudo bash johm/johm-kalender-install.sh --rollback`. Eine ältere Fassung: nach
+Abschalten (als root): `bash johm/johm-kalender-install.sh --rollback`. Eine ältere Fassung: nach
 `git switch --detach <commit>` dieselben Schritte, danach `git switch main`.
 
 Im Klon wird auf dem Server nichts geändert; `git pull --ff-only` bricht sonst ab. Das gebaute
@@ -66,6 +71,7 @@ gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „
 | `mode` | `preview` zeigt Vorschläge, reserviert und sendet nichts mit Terminen. `live` reserviert beim Senden und wertet Antworten aus. |
 | `hosts` | Hostnamen, unter denen der Mailarbeitsplatz im Browser erreichbar ist. |
 | `fax_address` | Adresse eines Faxgateways, an die nie geantwortet wird. Leer, wenn es keines gibt. |
+| `fachgebiet` | Optional: Fachgebiet der Praxis, z. B. „Gynäkologie und Geburtshilfe“. Hilft der Lesehilfe, Dringlichkeit einzuordnen (J42). |
 | `calendar_home`, `username`, `password_file` | Zugang zum Nextcloud-Kalender. |
 | `calendars` | Kalender mit Pfad und Kürzel. `blocks_only` für einen Kalender, der nur Sperrhinweise enthält. |
 | `free_titles` | Titel der Rastereinträge, die als frei gelten. |
@@ -89,6 +95,8 @@ und können von der Praxis angepasst werden. Das Merkmal `pregnancy` muss bleibe
 - Plätze anklicken: Sie stehen im Entwurf. „Jetzt senden“ reserviert sie im Kalender.
 - Im Chat: „suche Termine bei Dr. … nächste Woche vormittags“ sucht nach Vorgabe der MFA.
 - Absage: im Nextcloud-Kalender „Absage“ in den Titel des Termins schreiben.
+- Absage per Mail: Einen sicher gefundenen Termin gibt John selbst frei, schon beim Eingang der Mail (J41). Sonst zeigt
+  John den Termin mit einem Knopf „Freigeben“.
 
 ## Tests
 

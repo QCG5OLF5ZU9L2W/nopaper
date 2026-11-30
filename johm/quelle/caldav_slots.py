@@ -171,14 +171,15 @@ class DAV:
         hrefs=[row.findtext(D+"href") for row in root.findall(D+"response")
                if any(" 200 " in (ps.findtext(D+"status") or "") for ps in row.findall(D+"propstat"))]
         return [h for h in hrefs if h],root.findtext(D+"sync-token") or token
-    def clear_entry(self,ev,raster):
+    def clear_entry(self,ev,raster,note=""):
         """Back to the free raster title. Phone and SMS lines go, other notes of the practice stay."""
         kept=[line for line in str(ev.get("DESCRIPTION","")).splitlines() if not re.match(r"\s*(?:Telefon|SMS-Erinnerung):",line)]
+        if note:kept.append(note)
         for k in ("SUMMARY","DESCRIPTION","X-JOHM-ORIGINAL","X-JOHM-CODE","DTSTAMP"):ev.pop(k,None)
         ev.add("SUMMARY",raster)
         if any(line.strip() for line in kept):ev.add("DESCRIPTION","\n".join(kept))
         ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
-    def free_entry(self,ref):
+    def free_entry(self,ref,note=""):
         """Free the existing appointment of a confirmed move. Only if it still looks exactly as when it was found."""
         url=self.url(ref["cal"],ref["href"])
         raw,headers=self.request("GET",url)
@@ -191,7 +192,7 @@ class DAV:
             if interval(ev,self.zone)[0]!=ref["start"] or title!=ref["title"]:continue
             found=re.findall(r"(?<!\w)([A-Za-zÄÖÜäöüß]{1,12}:)",title)
             if not found:return False
-            self.clear_entry(ev,found[0])
+            self.clear_entry(ev,found[0],note)
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False

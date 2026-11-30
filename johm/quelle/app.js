@@ -253,6 +253,31 @@ function previewOffer(){
   el("offerpreview").textContent=rows.length?heading+":\n"+rows.map(r=>r.person+" · "+r.label).join("\n")+"\n"+rows[0].deadlineLabel:"";
   el("offerpreview").hidden=!rows.length;
 }
+// A cancellation (J41): what John did with it, or the entries staff can free with one click.
+function cancelView(w,index,source){
+  const box=document.createElement("div");box.className="oldpick";
+  const c=w.cancel||{},line=document.createElement("p");
+  const texts={freigegeben:"Abgesagt und im Kalender freigegeben: "+c.when+".",vorbei:"Der Termin am "+c.when+" hat schon begonnen. Nichts freigegeben.",
+    vorschau:"Vorschau: Der Termin würde freigegeben. Freigaben sind ausgeschaltet.",nicht_gefunden:"Termin im Kalender nicht gefunden. Bitte von Hand freigeben.",
+    gescheitert:"Freigabe vom Kalender abgelehnt (Eintrag geändert oder Serie). Bitte prüfen.",fehler:"Kalender nicht erreichbar. Bitte später erneut öffnen.",
+    offen:"Termin nicht sicher gefunden. Bitte den richtigen freigeben:"};
+  line.textContent=texts[c.state]||texts.fehler;box.append(line);
+  if(c.state==="offen"||c.state==="gescheitert"){
+    for(const o of c.options||[]){
+      const row=document.createElement("p"),b=document.createElement("button");
+      b.type="button";b.textContent="Freigeben";
+      b.onclick=async()=>{
+        if(busy||item!==source)return;
+        if(!confirm("Diesen Termin freigeben?\n\n"+o.label+"\n\nDie Patientin wird nicht benachrichtigt."))return;
+        b.disabled=true;
+        try{const r=await api("cancel-release",{id:source.id,revision:source.revision,index,old:o.id});line.textContent="Abgesagt und im Kalender freigegeben: "+r.when+".";box.querySelectorAll("button").forEach(x=>x.remove());}
+        catch(e){b.disabled=false;notice(e.message);}
+      };
+      row.append(b," "+o.label);box.append(row);
+    }
+  }
+  return box;
+}
 async function loadCalendar(source,days,override){
   calOverride=override||null;
   if(draftBlock){try{el("draft").value=editableBase().replace(slotToken,"").trim();}catch(e){notice(e.message);return;}}
@@ -267,12 +292,14 @@ async function loadCalendar(source,days,override){
     calShown=starts.length?{first:Math.min(...starts),last:Math.max(...starts)}:null;
     if(!result.wishes.length){el("calstatus").textContent="Kein Terminanliegen erkannt. Bitte im Original gegenlesen.";return;}
     el("caldays").value=result.days;el("caldays").max=result.maxDays;el("more").hidden=false;
-    el("calstatus").textContent="Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
+    const onlyCancel=result.wishes.every(w=>w.action==="absagen");
+    el("calstatus").textContent=onlyCancel?"Absage erkannt. Es werden keine neuen Termine gesucht.":"Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
     result.wishes.forEach((w,index)=>{
       const section=document.createElement("div");
       const heading=document.createElement("h4");
-      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")?" · ":" · Wunsch: ")+w.hint:"");
+      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"?" · ":" · Wunsch: ")+w.hint:"");
       section.append(heading);
+      if(w.action==="absagen"){section.append(cancelView(w,index,source));el("wishes").append(section);return;}
       let oldChoice=w.old_pick||"";
       if(w.action==="verschieben"){
         const old=document.createElement("fieldset");old.className="oldpick";

@@ -4,13 +4,19 @@ Neueste Fassung zuerst. Die Nummern J1–J42 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **Fachgebiet der Praxis** als Einstellung; Dringlichkeit bezieht sich auf Beschwerden im Fachgebiet, der Grund einer Absage macht keinen Akuttermin (J42, 2026-11-30).
-- **Abgesagt ist abgesagt:** Einen sicher gefundenen Termin (Tag, ggf. Uhrzeit, Vor- und Nachname, genau ein Treffer) gibt John sofort frei, auch wenn die Mail noch etwas anderes enthält, und zwar schon beim Eingang der Mail, nicht erst beim Öffnen; sonst Knopf „Freigeben“ für die MFA statt einer Platzsuche (J41, 2026-11-30).
-- **Absage mit Bitte um einen neuen Termin:** Die Absage wird sofort freigegeben (J41), der neue Termin ist ein eigenes Anliegen mit dem Anlass des bisherigen Termins (J37, 2026-11-30, am selben Tag geändert; der Entwurf auf `claude/johm-verlegung-j37` folgt noch der ersten Fassung).
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 - **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
+
+## 0.7.0 (2026-11-30)
+
+Auf Anweisung des Verantwortlichen („einchecken und bauen bitte“). Nur offline mit erfundenen Mails geprüft, nicht am echten System.
+
+- **Abgesagt ist abgesagt** (J41): Eine freie Mail, die einen Termin absagt, liest John schon beim Eingang. Einen sicher gefundenen Termin (Tag aus der Mail, Uhrzeit falls genannt, genau ein Eintrag mit Vor- und Nachnamen) setzt er sofort auf sein Raster zurück und vermerkt „Abgesagt per Mail am …“. Die MFA bekommt einen Hinweis, am selben Tag mit „HEUTE frei“. Ist die Absage das einzige Anliegen einer deutschsprachigen Mail ohne Anhang, bekommt die Patientin eine kurze Bestätigung, und die Mail geht nach „Erledigt“. Sonst bleibt sie im Posteingang. Ist der Treffer nicht sicher, zeigt die Anzeige den Termin mit einem Knopf „Freigeben“ statt einer Platzsuche. Ein abgesagter Termin erscheint nie mehr als Wunsch.
+- **Absage mit Bitte um einen neuen Termin** (J37): Die Absage wird nach J41 freigegeben. Der neue Wunsch bekommt den Anlass des bisherigen Termins, und der Grund der Absage macht keinen Akuttermin.
+- **Fachgebiet der Praxis** (J42): neue Einstellung `fachgebiet` auf `/johm/admin`, als ein Satz Kontext für die Lesehilfe.
+- Anleitung zur Installation aus git (J40): alles als root (`sudo -i`).
 
 ## 0.6.0 (2026-11-29)
 

@@ -65,6 +65,8 @@ function renderOperation() {
       source("mode")]),
     el("label", {}, ["Postfächer mit Kalender (eine Adresse je Zeile) ", source("mailboxes"),
       el("textarea", {rows: 2, on: {input: e => { s.mailboxes = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.mailboxes || []).join("\n"))]),
+    el("label", {}, ["Fachgebiet der Praxis (hilft John, Dringlichkeit einzuordnen, z. B. „Gynäkologie und Geburtshilfe“) ",
+      el("input", {type: "text", maxlength: 80, value: s.fachgebiet || "", on: {input: e => { s.fachgebiet = e.target.value; changed(); }}}), source("fachgebiet")]),
     el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460),
       numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120)])]);
 }
