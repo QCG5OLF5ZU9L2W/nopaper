@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J40 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J41 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Absage eines genannten Termins ohne neuen Wunsch** gibt John selbst frei, wenn Tag, Uhrzeit und Vor- und Nachname genau einen Termin treffen; sonst bekommt die MFA den gefundenen Termin mit Knopf „Freigeben“ statt einer Platzsuche (J41, 2026-11-30). Bis zum Bau bleibt solche Post bei der MFA.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vollständig erledigte Antworten** (Bestätigung, Absage, nachgereichte Nummer) verschiebt John selbst nach „Erledigt“; alles, was die MFA prüfen muss, bleibt im Posteingang (J39, 2026-11-30).
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
