@@ -15,6 +15,7 @@ Neueste Fassung zuerst. Die Nummern J1–J51 verweisen auf die Entscheidungen in
 Auf Anweisung des Verantwortlichen („1. Freigabe … 3. bitte qualifizierten Fehler anzeigen“). Nur offline gegen eine nachgestellte Nextcloud geprüft.
 
 - **Auf die Nachrückliste aus johm** (J48): Knopf je Terminwunsch, hervorgehoben bei ausdrücklichem Wunsch (mit Beleg), wenn nichts frei ist oder der erste freie Platz mehr als 14 Tage nach dem Wunschbeginn liegt. Die MFA bestätigt Terminart, Behandler, Zeitraum, Dringlichkeit und Namen; beim Senden entsteht der Eintrag in der Liste von VisitPlan, die Antwort bekommt einen Absatz mit Einwilligungslink. Einwilligung und Austragen per Maillink, gebuchter Termin kürzt den Eintrag. Jeder Fehler mit Ursache und Abhilfe. Neue Einstellung `visitplan_types`.
+- Einwilligung: Es gilt, was in den Zeilen steht („nein“ bleibt „nein“), Austragen auch nach der Zustimmung, und nach einem kurzen Ausfall von Nextcloud wird die Antwort erneut verarbeitet.
 - **Datum und Uhrzeit der Mail** in der Kopfzeile (J49).
 - **Raster im Tooltip** eines Platzes (J50).
 - Meldungen aus dem Versand („Versandstatus unklar“) erscheinen jetzt im Wortlaut statt als „Ungültige Daten.“.

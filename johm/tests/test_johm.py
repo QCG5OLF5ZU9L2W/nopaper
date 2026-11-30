@@ -982,6 +982,48 @@ class Antworten(unittest.TestCase):
         self.assertEqual((geaendert[0][2], self.zustand()), ("CANCELLED", "cancelled"))
         self.assertIn("von unserer Nachrückliste genommen", self.bestaetigungen[0][0])
 
+    def test_nein_in_der_zustimmung_bleibt_nein(self):
+        geaendert = self.nachrueckeintrag()
+        self.antwort("Angebot per E-Mail: nein\nAngebot per SMS (ja/nein): nein\nMobilnummer:", betreff="Nachrückliste: Zustimmung [NR ABCDEF0123]")
+        A.maintain(self.postfach)
+        self.assertEqual((geaendert, self.zustand(), self.abgelegt, self.bestaetigungen), ([], "sent", [], []))
+        self.assertIn("ohne Zustimmung", self.hinweise()[-1])
+        # Nur SMS: E-Mail bleibt nein
+        self.post.clear()
+        self.antwort("Angebot per E-Mail: nein\nAngebot per SMS (ja/nein): ja\nMobilnummer: 0151 2345 6789", betreff="Nachrückliste: Zustimmung [NR ABCDEF0123]")
+        self.post[1][b"BODY[]"] = self.post[1][b"BODY[]"].replace(b"<antwort@example.org>", b"<antwort2@example.org>")
+        A._waitseen["next"] = 0
+        A.maintain(self.postfach)
+        self.assertEqual(geaendert[0][1], {"Angebot per Mail": "nein", "Telefon": "0151 2345 6789", "Angebot per SMS": "ja"})
+        self.assertIn("per SMS an", self.bestaetigungen[0][0])
+
+    def test_austragen_nach_zustimmung(self):
+        geaendert = self.nachrueckeintrag()
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("UPDATE waiter SET state='consented'")
+        self.antwort("\n", betreff="Nachrückliste: bitte austragen [NR-NEIN ABCDEF0123]")
+        A.maintain(self.postfach)
+        self.assertEqual((geaendert[0][2], self.zustand()), ("CANCELLED", "cancelled"))
+
+    def test_nextcloud_kurz_weg_wird_spaeter_nachgeholt(self):
+        aufrufe = []
+        def wechselhaft(dav, url, fields=None, status=None, due=None):
+            aufrufe.append(fields)
+            if len(aufrufe) == 1:
+                raise N.passing("Eintrag der Nachrückliste ändern: Nextcloud nicht erreichbar (TimeoutError).")
+            return {}
+        self.nachrueckeintrag()
+        N.change = wechselhaft
+        A._waitseen.pop("told", None)
+        self.antwort("Angebot per E-Mail: ja\nAngebot per SMS (ja/nein): nein\nMobilnummer:", betreff="Nachrückliste: Zustimmung [NR ABCDEF0123]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.zustand(), self.abgelegt), ("sent", []))
+        self.assertIn("versucht es erneut", self.hinweise()[-1])
+        A._waitseen["next"] = 0
+        A.maintain(self.postfach)
+        self.assertEqual((len(aufrufe), self.zustand(), self.abgelegt), (2, "consented", [(1, "Erledigt")]))
+        self.assertEqual(sum("versucht es erneut" in h for h in self.hinweise()), 1)
+
     def test_gebuchter_termin_kuerzt_den_eintrag(self):
         geaendert = self.nachrueckeintrag(erster="2027-01-01")          # angeboten: 11.01.2027
         self.angebot((self.M, 0))

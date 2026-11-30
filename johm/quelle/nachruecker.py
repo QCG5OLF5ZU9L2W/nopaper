@@ -21,7 +21,14 @@ _cache = {}
 
 
 class Fehler(ValueError):
-    """Eine Meldung f체r die MFA: was nicht geht, warum, und was zu tun ist."""
+    """Eine Meldung f체r die MFA: was nicht geht, warum, und was zu tun ist. temporary: ein sp채terer Versuch kann gelingen."""
+    temporary = False
+
+
+def passing(text):
+    error = Fehler(text)
+    error.temporary = True
+    return error
 
 
 def call(dav, method, url, body=None, headers=None, what="Zugriff auf die Nachr체ckliste", on=None):
@@ -44,11 +51,13 @@ def call(dav, method, url, body=None, headers=None, what="Zugriff auf die Nachr�
             raise Fehler(f"{what}: Der Eintrag wurde inzwischen ge채ndert (412). Bitte in VisitPlan pr체fen.") from None
         if 300 <= code < 400:
             raise Fehler(f"{what}: Nextcloud leitet um ({code}). Adresse der Nextcloud in der Kalenderkonfiguration pr체fen.") from None
+        if code >= 500 or code in (408, 429):
+            raise passing(f"{what}: Nextcloud meldet vor체bergehend Fehler {code}.") from None
         raise Fehler(f"{what}: Nextcloud meldet Fehler {code}.") from None
     except urllib.error.URLError as error:
-        raise Fehler(f"{what}: Nextcloud nicht erreichbar ({type(error.reason).__name__}).") from None
+        raise passing(f"{what}: Nextcloud nicht erreichbar ({type(error.reason).__name__}).") from None
     except (TimeoutError, OSError) as error:
-        raise Fehler(f"{what}: Nextcloud antwortet nicht ({type(error).__name__}).") from None
+        raise passing(f"{what}: Nextcloud antwortet nicht ({type(error).__name__}).") from None
 
 
 def planning(dav, fresh=False):

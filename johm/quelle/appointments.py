@@ -1291,7 +1291,7 @@ class Waiting:
         self.code=secrets.token_hex(5).upper()
         self.url=nachruecker.create(dav,plan,self.code,kind,pid,first.isoformat(),last.isoformat(),choice.get("urgent") is True,name,vorname,recipient)
         words=wording.template(lang)
-        keep={k:words[k] for k in ("wl_subject","wl_ok","wl_ok_sms","wl_off","wl_end","wl_f_mail","wl_f_sms","wl_f_mobile","hello","bye","ai_note") if k in words}
+        keep={k:words[k] for k in ("wl_subject","wl_ok","wl_ok_sms","wl_ok_only_sms","wl_off","wl_end","wl_f_mail","wl_f_sms","wl_f_mobile","hello","bye","ai_note") if k in words}
         keep["greeting"]=wording.draft_phrases(lang)["greeting"]
         try:
             with contextlib.closing(journal()) as db,db:
@@ -1362,7 +1362,8 @@ def waitlist_replies(db,mailbox,now):
     subject, only from the address the reply went to, no automatic answer."""
     import nachruecker
     from outbound import special
-    rows={r["code"]:r for r in db.execute("SELECT * FROM waiter WHERE state='sent' AND created>?",(now-60*86400,))}
+    # A consent can still be withdrawn with the link from the same mail, so consented entries are watched too.
+    rows={r["code"]:r for r in db.execute("SELECT * FROM waiter WHERE state IN ('sent','consented') AND created>?",(now-60*86400,))}
     if not rows or _waitseen["next"]>time.monotonic():return
     _waitseen["next"]=time.monotonic()+120
     dav=client()
@@ -1382,7 +1383,6 @@ def waitlist_replies(db,mailbox,now):
                 if (not found or len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
                         or senders[0].addresses[0].addr_spec.casefold()!=r["recipient"].casefold()
                         or str(msg.get("Auto-Submitted","no")).casefold()!="no"):continue
-                with db:db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
                 words=dict(wording.DE,**json.loads(r["words"] or "{}"))
                 text=plain_reply(msg)
                 labels={k:words[k] for k in ("wl_f_mail","wl_f_sms","wl_f_mobile")}
@@ -1391,23 +1391,45 @@ def waitlist_replies(db,mailbox,now):
                     for key_,label in [*labels.items(),*((k,wording.DE[k]) for k in labels),*((k,wording.EN[k]) for k in labels)]:
                         if line.strip().casefold().startswith(label.casefold()+":"):typed.setdefault(key_,line.strip()[len(label)+1:].strip())
                 yes=lambda v:re.split(r"[\s,.!]",str(v or "").casefold(),maxsplit=1)[0] in {"ja","yes","oui","si","sí","evet","da","да","так","tak","x"}
+                if not found.group(1) and r["state"]=="consented":
+                    # A second consent mail changes nothing that is not already there; staff read it.
+                    with db:db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                    continue
+                if not found.group(1):
+                    # Consent is what she left in the prepared lines, never the link alone: "nein" stays "nein".
+                    by_mail=yes(typed.get("wl_f_mail"))
+                    number,sms=mobile_number(typed.get("wl_f_mobile",""))
+                    sms=sms and yes(typed.get("wl_f_sms"))
+                    if not by_mail and not sms:
+                        with db:
+                            db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                            db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Antwort über den Zustimmungslink ohne Zustimmung (E-Mail und SMS nicht „ja“). Nichts eingetragen; bitte die Mail lesen."))
+                        continue
                 try:
                     if found.group(1):
                         nachruecker.change(dav,r["url"],status="CANCELLED")
                         state,lines,note_="cancelled",[words["wl_off"]],"Nachrückliste: Patientin hat sich per Mail ausgetragen."
                     else:
-                        number,sms=mobile_number(typed.get("wl_f_mobile",""))
-                        sms=sms and yes(typed.get("wl_f_sms"))
-                        changes={"Angebot per Mail":"ja"}
+                        changes={"Angebot per Mail":"ja" if by_mail else "nein"}
                         if number:changes["Telefon"]=number
                         if sms:changes["Angebot per SMS"]="ja"
                         nachruecker.change(dav,r["url"],fields=changes)
-                        state,lines="consented",[words["wl_ok_sms" if sms else "wl_ok"],words["wl_end"]]
-                        note_="Nachrückliste: Zustimmung per Mail eingegangen (Angebot per E-Mail ja, per SMS "+("ja" if sms else "nein")+")."
+                        state="consented"
+                        lines=[words["wl_ok_sms"] if by_mail and sms else words["wl_ok"] if by_mail else words.get("wl_ok_only_sms",wording.DE["wl_ok_only_sms"]),words["wl_end"]]
+                        note_="Nachrückliste: Zustimmung per Mail eingegangen (Angebot per E-Mail "+("ja" if by_mail else "nein")+", per SMS "+("ja" if sms else "nein")+")."
                 except ValueError as error:
-                    with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Die Antwort der Patientin ließ sich nicht eintragen. "+str(error)))
+                    # Nextcloud away for a moment: the mail is read again on the next round, staff are told once.
+                    if getattr(error,"temporary",False):
+                        if key not in _waitseen.setdefault("told",set()):
+                            _waitseen["told"].add(key)
+                            with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Antwort der Patientin noch nicht eingetragen, John versucht es erneut. "+str(error)))
+                        continue
+                    with db:
+                        db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                        db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Die Antwort der Patientin ließ sich nicht eintragen. "+str(error)))
                     continue
                 with db:
+                    db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
                     db.execute("UPDATE waiter SET state=? WHERE code=?",(state,code))
                     db.execute("INSERT INTO notice VALUES(?,?)",(now,note_))
                 try:

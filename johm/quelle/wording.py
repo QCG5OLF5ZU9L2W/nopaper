@@ -34,6 +34,7 @@ DE = {
  "wl_subject":"Ihre Nachrückliste",
  "wl_ok":"Vielen Dank. Wird ein früherer Termin frei, bieten wir ihn Ihnen per E-Mail an.",
  "wl_ok_sms":"Vielen Dank. Wird ein früherer Termin frei, bieten wir ihn Ihnen per E-Mail und per SMS an.",
+ "wl_ok_only_sms":"Vielen Dank. Wird ein früherer Termin frei, bieten wir ihn Ihnen per SMS an.",
  "wl_off":"Wir haben Sie wie gewünscht von unserer Nachrückliste genommen.",
  "wl_end":"Möchten Sie nicht mehr auf der Nachrückliste stehen, genügt eine kurze Nachricht an uns."
 }
@@ -65,6 +66,7 @@ EN = {
  "wl_subject":"Your waiting list entry",
  "wl_ok":"Thank you. If an earlier appointment becomes available, we will offer it to you by email.",
  "wl_ok_sms":"Thank you. If an earlier appointment becomes available, we will offer it to you by email and text message.",
+ "wl_ok_only_sms":"Thank you. If an earlier appointment becomes available, we will offer it to you by text message.",
  "wl_off":"As requested, we have removed you from our waiting list.",
  "wl_end":"If you no longer wish to be on the waiting list, a short message to us is enough."
 }
