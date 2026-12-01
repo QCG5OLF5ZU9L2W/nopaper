@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J58 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J59 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Verhinderung ist Absage plus neuer Wunsch** (J59, 2026-12-01): „ist mir dazwischen gekommen“, „kann nicht“ und Ähnliches gibt den Termin sofort frei (J41); der neue Termin ist ein eigenes Anliegen (J37); J9 bleibt für echte Verlegungen mit Vorbehalt.
 - **Freie Antworten auf Johns Mails über das Modell mit Beleg** (J58, 2026-12-01): wo kein Link greift, liest das Modell die Antwort auf eine Mail von John und liefert eine Handlung mit wörtlichem Beleg; ausgeführt wird wie beim Link, Unklares bleibt bei der MFA.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Hinweis auf einen angehängten Zusatztermin** (Teil 2 von J36, 2026-11-30).
