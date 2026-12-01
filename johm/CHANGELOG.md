@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J67 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J68 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.15 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („der angelegte Termin muss auch noch ein Update bekommen“). Nur offline geprüft.
+
+- **Übersehene Nummer nachtragen** (J68): Ein gebuchter, noch bevorstehender Termin mit „Telefon: bitte nachreichen“ bekommt die Nummer aus der Antwortmail, wenn sie dort in den vorbereiteten Zeilen stand (J67), bei einem Doppeltermin in beiden Hälften. Je Termin einmal, nur ohne vorhandene Nummer. Die Patientin bekommt die Bestätigung wie bei einer nachgereichten Nummer, die MFA einen Hinweis.
 
 ## 0.10.14 (2026-12-01)
 

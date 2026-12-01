@@ -68,6 +68,7 @@ def journal():
     db.execute("CREATE TABLE IF NOT EXISTS john_mail(mid TEXT PRIMARY KEY, kind TEXT, code TEXT, at INTEGER)")
     # J62: offers taken up once more because the patient confirmed by link while they stood on "manual".
     db.execute("CREATE TABLE IF NOT EXISTS reopened(code TEXT PRIMARY KEY, at INTEGER)")
+    db.execute("CREATE TABLE IF NOT EXISTS phone_fixed(code TEXT PRIMARY KEY, at INTEGER)")
     # J63: entries marked for a late arrival, so that their colour goes back after the day. Address and start only.
     db.execute("CREATE TABLE IF NOT EXISTS late_mark(cal TEXT, href TEXT, start INTEGER, at INTEGER, done INTEGER)")
     db.execute("CREATE TRIGGER IF NOT EXISTS offer_created AFTER INSERT ON offer BEGIN INSERT INTO history VALUES(strftime('%s','now'),NEW.code,'',NEW.state); END")
@@ -3260,6 +3261,70 @@ def reopen_link_confirmations(db,mailbox,now):
                 db.execute("DELETE FROM reply_log WHERE mid=?",(str(msg.get("Message-ID","")).strip(),))
             print("Zusage nachholen: aufgenommen",flush=True)
 
+def fill_missing_phone(db,mailbox,now):
+    """J68: a booked appointment that still says "Telefon: bitte nachreichen" although the patient's answer gave the
+    number in the prepared lines (J67; until 0.10.13 a number in the SMS line was missed): the number is written in,
+    in both halves of a double appointment, and the patient is told. Once per offer; only an entry without a number."""
+    rows=[r for r in db.execute("SELECT * FROM offer WHERE state='booked' AND code NOT IN (SELECT code FROM phone_fixed)")
+          if json.loads(r["slot"])["start"]>now and json.loads(r["slot"]).get("fields")]
+    if not rows:return
+    from outbound import special
+    dav=client()
+    with mailbox() as (c,cfg,drafts):
+        c.normalise_times=False
+        folders=list(dict.fromkeys([*dav.cfg["reply_folders"],"Erledigt"]))
+        for r in rows:
+            with db:db.execute("INSERT OR IGNORE INTO phone_fixed VALUES(?,?)",(r["code"],now))
+            s=json.loads(r["slot"])
+            found={}
+            for folder in folders:
+                if not c.folder_exists(folder):continue
+                c.select_folder(folder,readonly=True)
+                uids=set(c.search(["SUBJECT",r["code"]]))|set(c.search(["HEADER","In-Reply-To",r["mid"]]))
+                for uid in sorted(uids):
+                    meta=c.fetch([uid],["INTERNALDATE","RFC822.SIZE"]).get(uid)
+                    if not meta or meta[b"RFC822.SIZE"]>12*1024*1024 or meta[b"INTERNALDATE"].timestamp()<r["created"]-5:continue
+                    msg=BytesParser(policy=policy.default).parsebytes(c.fetch([uid],["BODY.PEEK[]"])[uid][b"BODY[]"])
+                    senders=msg.get_all("From",[])
+                    if (len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
+                            or senders[0].addresses[0].addr_spec.casefold()!=r["recipient"].casefold()
+                            or str(msg.get("Auto-Submitted","no")).casefold()!="no"):continue
+                    typed=reply_fields(plain_reply(msg),s["fields"])
+                    if typed["phone"]:found[re.sub(r"\D","",typed["phone"])]=(typed,msg)
+            if not found:continue
+            when=dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
+            if len(found)>1:
+                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+when+": in den Antworten stehen verschiedene Telefonnummern, nichts nachgetragen. Bitte prüfen."))
+                continue
+            typed,msg=next(iter(found.values()))
+            number,mobile=mobile_number(typed["phone"])
+            if not number:continue
+            sms="ja" if typed["sms"]=="ja" and mobile else "nein" if typed["sms"]=="nein" else "" if mobile else "festnetz"
+            try:
+                result=dav.set_contact(s,r["name"],number,sms,fill=True)
+                if result=="ok" and s.get("pair"):
+                    if dav.set_contact(s["pair"],r["name"],number,sms,fill=True) not in ("ok","had"):result="half"
+            except (OSError,ValueError,KeyError,TypeError) as error:
+                print("Telefon nachtragen:",type(error).__name__,flush=True);continue
+            if result=="had":continue
+            if result!="ok":
+                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+when+": Telefon aus der Antwort nicht nachgetragen"+(" (zweite Hälfte des Doppeltermins geändert)" if result=="half" else ", der Kalendereintrag wurde geändert")+". Bitte die Nummer aus der Mail von Hand eintragen."))
+                continue
+            said="Telefon aus der Antwortmail nachgetragen"+(", SMS-Erinnerung ja." if sms=="ja" else ".")
+            with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+when+": "+said))
+            print("Telefon nachtragen: eingetragen",flush=True)
+            words=dict(wording.DE,**s.get("receipt",{}))
+            if words.get("greeting") and r["name"]:words=dict(words,hello=words["greeting"].format(name=r["name"]))
+            lines=[words["phone_ok"].format(when=when)]+([words["phone_sms"]] if sms=="ja" else [])
+            try:
+                if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+                sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+                receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,words)
+                if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
+            except Exception as error:
+                print("Telefon nachtragen:",type(error).__name__,flush=True)
+                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Telefon nachgetragen: Die Bestätigung an die Patientin konnte nicht gesendet werden."))
+
 def maintain(mailbox):
     # The same mailbox worker lock covers sending, archiving in Johm and this scan.
     import fcntl
@@ -3282,6 +3347,7 @@ def maintain(mailbox):
                 db.execute("DELETE FROM cancel_mail WHERE at<?",(now-604800,))
                 db.execute("DELETE FROM inbox_seen WHERE at<?",(now-604800,))
                 db.execute("DELETE FROM reopened WHERE at<?",(now-604800,))
+                db.execute("DELETE FROM phone_fixed WHERE code NOT IN (SELECT code FROM offer)")
                 # J58: identifiers of John's mails only as long as an answer to them can still change something.
                 db.execute("DELETE FROM john_mail WHERE kind='nr_offer' AND (at<? OR code NOT IN (SELECT code FROM nr_offer))",(now-14*86400,))
                 db.execute("DELETE FROM john_mail WHERE kind='waiter' AND code NOT IN (SELECT code FROM waiter WHERE state IN ('preparing','sent','consented'))")
@@ -3316,6 +3382,8 @@ def maintain(mailbox):
             except Exception as error:print("Antwort eines Nachrückers:",type(error).__name__,flush=True)
             try:reopen_link_confirmations(db,mailbox,now)
             except Exception as error:print("Zusage nachholen:",type(error).__name__,flush=True)
+            try:fill_missing_phone(db,mailbox,now)
+            except Exception as error:print("Telefon nachtragen:",type(error).__name__,flush=True)
             rows=db.execute("SELECT * FROM offer WHERE state='sent' ORDER BY created").fetchall()
             if not rows:return
             again={r[0] for r in db.execute("SELECT code FROM reopened")}
