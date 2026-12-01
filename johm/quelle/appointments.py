@@ -54,6 +54,8 @@ def journal():
     # J48: entries John wrote into VisitPlan's waiting list. Address of the entry, dates and state; the person stays in VisitPlan.
     # J54: booked appointments whose confirmation already carries the cancel and move links (or got them by a follow-up).
     db.execute("CREATE TABLE IF NOT EXISTS linked(code TEXT PRIMARY KEY, at INTEGER)")
+    # J60: what John did with an answer, as one line for staff over the mail. Codes and counts, no name, no address.
+    db.execute("CREATE TABLE IF NOT EXISTS reply_log(mid TEXT PRIMARY KEY, at INTEGER, text TEXT)")
     # J59: confirmations of freed cancellations, sent in the background whichever way the cancellation was freed.
     db.execute("CREATE TABLE IF NOT EXISTS cancel_ack(source TEXT, idx INTEGER, address TEXT, name TEXT, mid TEXT, old_when TEXT, more INTEGER, german INTEGER, state TEXT, at INTEGER, PRIMARY KEY(source,idx))")
     # J38: booking confirmations that already said what a phone number is used for.
@@ -1139,11 +1141,21 @@ def send_cancel_acks(db,c,cfg,now,source=None):
         with db:db.execute("UPDATE cancel_ack SET state='sent' WHERE source=? AND idx=?",(r["source"],r["idx"]))
     return ok
 
-def mail_status(source):
-    """J59: one short line for staff at the top of the mail: what John did with it."""
-    if not source:return ""
+def log_reply(db,msg,now,line):
+    if msg.get("Message-ID"):
+        with db:db.execute("INSERT OR REPLACE INTO reply_log VALUES(?,?,?)",(str(msg["Message-ID"]).strip(),now,line))
+
+def mail_status(source,mid="",subject=""):
+    """J59, J60: one short line for staff at the top of the mail: what John did with it."""
     parts=[]
     with contextlib.closing(journal()) as db:
+        if mid:
+            row=db.execute("SELECT text FROM reply_log WHERE mid=?",(mid,)).fetchone()
+            if row:parts.append(row["text"])
+        codes=list(subject_commands(subject or ""))
+        if codes and not parts:
+            states=[r[0] for r in db.execute("SELECT state FROM offer WHERE code IN ("+",".join("?"*len(codes))+")",codes)]
+            if "sent" in states:parts.append("Antwort auf Angebot – John verarbeitet sie in den nächsten Minuten; Reservierung noch aktiv")
         for r in db.execute("SELECT cancel_mail.state,cancel_mail.old_when,cancel_ack.state AS ack,cancel_ack.more FROM cancel_mail LEFT JOIN cancel_ack ON cancel_ack.source=cancel_mail.source AND cancel_ack.idx=cancel_mail.idx WHERE cancel_mail.source=?",(source,)):
             if r["state"]=="freigegeben":
                 parts.append("Termin "+r["old_when"]+" abgesagt und im Kalender freigegeben · "+
@@ -1779,6 +1791,7 @@ def link_changes(db,mailbox,now):
                 with db:
                     done()
                     db.execute("INSERT INTO notice VALUES(?,?)",(now,"Verlegungswunsch per Link für den Termin am "+when+" ("+s.get("doctor",s["label"])+"). Der Termin bleibt bis zu einem neuen bestehen; die Mail liegt im Posteingang."))
+                db.execute("INSERT OR REPLACE INTO reply_log VALUES(?,?,?)",(str(msg.get("Message-ID","")).strip() or key,now,"Verlegungswunsch: Termin "+when+" bleibt bestehen · bitte neue Termine anbieten"))
                 continue
             if r["state"]=="cancelled":
                 with db:done()
@@ -1810,6 +1823,7 @@ def link_changes(db,mailbox,now):
             except Exception as error:
                 print("Absage per Link:",type(error).__name__,flush=True)
                 told=False
+            log_reply(db,msg,now,"Absage per Link: Termin "+when+" freigegeben"+(" · Bestätigung gesendet" if told else " · Bestätigung nicht gesendet – bitte antworten"))
             with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,("KURZFRISTIG FREI: " if soon else "")+"Absage per Link: Termin am "+when+" ("+s.get("doctor",s["label"])+") freigegeben."+(" Nachrücker anrufen." if soon else "")+("" if told else " Die Bestätigung an die Patientin konnte nicht gesendet werden.")))
             text=plain_reply(msg)
             sentences=[re.escape(w["cx_body"].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words)]
@@ -2371,6 +2385,7 @@ def phone_reply(db,dav,c,cfg,drafts,folder,uid,msg,rows,text,now):
     # The landline remark stays in the calendar entry only (J38: "Das bitte nur im Eintrag des Kalenders").
     said={"ja":"Telefon nachgetragen, SMS-Erinnerung ja.","nein":("Telefon nachgetragen, " if number else "")+"SMS-Erinnerung abbestellt.","festnetz":"Telefon nachgetragen."}[sms]
     with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+when+": "+said))
+    log_reply(db,msg,now,"Termin "+when+": "+said.rstrip("."))
     words=dict(wording.DE,**s.get("receipt",{}))
     if words.get("greeting") and r["name"]:words=dict(words,hello=words["greeting"].format(name=r["name"]))
     lines=[]
@@ -2710,6 +2725,23 @@ def maintain(mailbox):
                                 with db:db.executemany("INSERT INTO receipt VALUES(?,?,?)",[(str(receipt["Message-ID"]).strip(),code,now) for code in booked])
                         if interpreted:
                             with db:db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(reply_key,now))
+                        # J60: one line for staff over this mail in johm: what became of the offer.
+                        if handled-before and msg.get("Message-ID"):
+                            done=handled-before
+                            counted={s:0 for s in ("booked","released","manual")}
+                            for code,state in db.execute("SELECT code,state FROM offer WHERE mid=?",(mid,)):
+                                if code in done and state in counted:counted[state]+=1
+                            parts=[]
+                            if counted["booked"]:parts.append(f"{counted['booked']} Termin gebucht"+(" (Bestätigung gesendet)" if booked else ""))
+                            if counted["released"]:parts.append(f"{counted['released']} Reservierung{'en' if counted['released']>1 else ''} aufgehoben")
+                            if counted["manual"]:parts.append(f"{counted['manual']} unklar – bitte prüfen")
+                            head="Angebot abgelehnt" if counted["released"] and not counted["booked"] and not counted["manual"] else "Antwort auf Angebot"
+                            if parts:
+                                more=" · neuer Wunsch oder weitere Angaben in der Mail – bitte lesen" if not nothing_more(text,json.loads(r0["slot"]).get("fields"),[*patient_names,senders[0].addresses[0].display_name]) else ""
+                                line=head+": "+" · ".join(parts)+more
+                                with db:
+                                    db.execute("INSERT OR REPLACE INTO reply_log VALUES(?,?,?)",(str(msg["Message-ID"]).strip(),now,line))
+                                    if head=="Angebot abgelehnt":db.execute("INSERT INTO notice VALUES(?,?)",(now,line))
                         # J39 (1): every appointment of the offer is booked or released, the confirmation is in "Gesendet",
                         # nothing went to staff, and the mail holds nothing more: John files it.
                         states={row[0] for row in db.execute("SELECT state FROM offer WHERE mid=?",(mid,))}

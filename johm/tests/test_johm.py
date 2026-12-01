@@ -850,7 +850,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -979,8 +979,17 @@ class Antworten(unittest.TestCase):
         self.angebot((self.M, 0), alt=True)
         self.antwort("Passt leider nicht.", betreff=f"Terminabsage [NO {self.M}]")
         A.maintain(self.postfach)
-        self.assertEqual((self.stand(), self.hinweise()), ({self.M: "released"}, []))
+        # J60: nur der Hinweis, dass die Reservierung aufgehoben ist; der bisherige Termin bleibt.
+        self.assertEqual((self.stand(), self.hinweise()), ({self.M: "released"}, ["Angebot abgelehnt: 1 Reservierung aufgehoben · neuer Wunsch oder weitere Angaben in der Mail – bitte lesen"]))
         self.assertNotIn(("ALT", "Termin: Erika Beispiel"), self.kalender)
+        self.assertEqual(A.mail_status("", "<antwort@example.org>"), "John: Angebot abgelehnt: 1 Reservierung aufgehoben · neuer Wunsch oder weitere Angaben in der Mail – bitte lesen")
+
+    def test_status_zusage_und_noch_nicht_verarbeitet(self):
+        self.angebot((self.M, 0))
+        self.assertEqual(A.mail_status("", "<neu@example.org>", f"Terminbestätigung [OK {self.M}]"), "John: Antwort auf Angebot – John verarbeitet sie in den nächsten Minuten; Reservierung noch aktiv")
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(A.mail_status("", "<antwort@example.org>", f"Terminbestätigung [OK {self.M}]"), "John: Antwort auf Angebot: 1 Termin gebucht (Bestätigung gesendet)")
 
     # --- J39: vollständig erledigte Antworten legt John selbst nach „Erledigt“
 

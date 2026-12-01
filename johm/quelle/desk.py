@@ -138,7 +138,7 @@ def context(c,folder,item,*,pdf_config=None):
     if not all(texts) or any(len(t)>32000 for t in texts):
         raise ValueError("Kein geeigneter Mailtext. Bitte im Mailprogramm öffnen.")
     ctx=dict(revision=rev+orev,source=f"{iv}-{source}",original=texts[0],draft=texts[1],
-                      subject=str(original.get("Subject","")),sender=str(original.get("From","")),to=str(draft.get("To","")),received=received(original))
+                      subject=str(original.get("Subject","")),sender=str(original.get("From","")),to=str(draft.get("To","")),received=received(original),mid=str(original.get("Message-ID","")).strip())
     if pdf_config is not None:
         ctx["fax"]=faxocr.for_original(c,pdf_config,ctx["source"],original,size)
     # Names of the PDF attachments for the "PDF anzeigen" links (J47); the files themselves are fetched on click.
@@ -181,7 +181,7 @@ def review_context(c,cfg,folder,item,*,include_pdf=False):
     source=f"{valid}-{uid}"
     if review.linked(c,folder,source,m):raise Conflict("Ein Entwurf ist schon vorhanden. Liste aktualisieren.")
     ctx=dict(source=source,original=original,draft="",revision=revision,kind="review",
-                  subject=str(m.get("Subject","")),sender=str(m.get("From","")),to=str(addr or "Empfänger in Mailcow prüfen"),received=received(m))
+                  subject=str(m.get("Subject","")),sender=str(m.get("From","")),to=str(addr or "Empfänger in Mailcow prüfen"),received=received(m),mid=str(m.get("Message-ID","")).strip())
     if include_pdf:
         ctx["fax"]=faxocr.for_original(c,cfg,source,m,size)
     ctx["pdfs"]=anhaenge.names(m) if size<=MAX_BYTES else []
@@ -234,7 +234,7 @@ def read_item(item):
         from email.utils import parseaddr
         ctx["faxBlocked"]=bool(FAX_ADDRESS) and parseaddr(ctx["to"])[1].casefold()==FAX_ADDRESS
         # J59: what John already did with this mail, in one line at the top.
-        try:ctx["johnStatus"]=appointments.mail_status(ctx.get("source","")) if appointments.enabled() else ""
+        try:ctx["johnStatus"]=appointments.mail_status(ctx.get("source",""),ctx.get("mid",""),ctx.get("subject","")) if appointments.enabled() else ""
         except Exception as error:
             print("Status der Mail:",type(error).__name__,flush=True);ctx["johnStatus"]=""
         return ctx
