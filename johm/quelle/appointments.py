@@ -149,7 +149,7 @@ def first_wished(w,today):
 WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
     "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit"],
     "properties":{"person":{"type":"string"},"art":{"type":"string"},
-        "aktion":{"type":"string","enum":["neu","verschieben","absagen","verspaetet"]},"jahr":{"type":"integer"},
+        "aktion":{"type":"string","enum":["neu","verschieben","absagen","verspaetet","auskunft"]},"jahr":{"type":"integer"},
         "schwanger":{"type":"string","enum":["ja","nein","unklar"]},"arzt":{"type":"array","items":{"type":"string"}},
         "wochentage":{"type":"array","items":{"type":"integer"}},"wochentage_fest":{"type":"boolean"},
         "tag":{"type":"integer"},"monat":{"type":"integer"},"datum_von":{"type":"string"},"datum_bis":{"type":"string"},
@@ -182,7 +182,8 @@ Als Terminanliegen zählt nach Bedeutung, auch ohne das Wort Termin: die Bitte u
 oder Kontrolle, die Frage, wann man kommen kann, und die Nennung eigener Zeitfenster oder Verfügbarkeit, auch als
 kurze Antwort in einem laufenden Vorgang (Beispiel: „Ich habe am Dienstag zwischen 14 und 16 Uhr Zeit“).
 aktion: neu für einen neuen Termin, verschieben für die Verlegung oder das Vorziehen eines bestehenden Termins,
-absagen für die Absage, verspaetet, wenn die Person zu einem bestehenden Termin kommt, aber später (Stau, Verspätung).
+absagen für die Absage, verspaetet, wenn die Person zu einem bestehenden Termin kommt, aber später (Stau, Verspätung),
+auskunft, wenn die Person nur wissen will, wann, ob oder bei wem sie schon einen Termin hat.
 Ein bestehender Termin, der nur erwähnt wird, ist kein Eintrag.
 Lehnt die Person angebotene Termine ab, ohne den Terminwunsch aufzugeben (Beispiel: „Beide Termine passen leider nicht“),
 ist das ein Eintrag mit aktion neu. Die Art ergibt sich dann aus dem zitierten Angebot. Die abgelehnten oder nur im
@@ -210,7 +211,7 @@ zusatz: was die Person ausdrücklich zusätzlich zu diesem Termin wünscht (Beis
 Beratungsgespräch“), je Angabe was als kurze Bezeichnung und beleg als die Stelle der Mail, wörtlich und unverändert; höchstens drei.
 Die Art des Termins selbst und Zeitwünsche sind kein Zusatz. Ohne solchen Wunsch ist zusatz leer.
 zeit_sonstig ist nur true, wenn eine konkrete Vorgabe mit diesen Feldern nicht abbildbar ist. Allgemeine Flexibilität ist keine Vorgabe.
-Bei aktion verschieben, absagen oder verspaetet: alt_datum als JJJJ-MM-TT und alt_uhrzeit als HH:MM des bestehenden Termins, soweit genannt, sonst leer.
+Bei aktion verschieben, absagen, verspaetet oder auskunft: alt_datum als JJJJ-MM-TT und alt_uhrzeit als HH:MM des bestehenden Termins, soweit genannt, sonst leer.
 Jahr als Zahl nur wenn ausdrücklich dieser Anfrage zugeordnet, sonst 0. Mutter und Absenderin getrennt.
 Antworte als JSON {{"termine":[{{"person":"Absenderin","art":"vorsorge","aktion":"neu","jahr":0,"schwanger":"nein","arzt":[],"wochentage":[1],"wochentage_fest":true,"tag":0,"monat":0,"datum_von":"","datum_bis":"","von":"08:30","bis":"10:00","zeit_sonstig":false,"alt_datum":"","alt_uhrzeit":""}}]}}.
 Ohne Terminanliegen ist termine leer. Person ist eine kurze Rollenbezeichnung ohne Namen. schwanger: ja, nein (ohne Hinweis), unklar.
@@ -244,7 +245,7 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
         person=clean(row["person"],60)
         kind=row["art"]
         action=row.get("aktion")
-        if action not in ("neu","verschieben","absagen","verspaetet"):action,kind="neu","manuell"
+        if action not in ("neu","verschieben","absagen","verspaetet","auskunft"):action,kind="neu","manuell"
         pregnant=row.get("schwanger")!="nein" or bool(re.search(r"\b(?:ich bin|bin ich)\s+(?:derzeit\s+|aktuell\s+)?schwanger\b|\bmeine schwangerschaft\b",text,re.I) and person.casefold() not in ("mutter","mutter der absenderin"))
         # A move keeps its occasion: the practice decided on it when the first appointment was given.
         if action=="verschieben" and kind not in kinds(cfg):kind="allgemein"
@@ -417,7 +418,7 @@ LATE=re.compile(r"(?i)verspät|\bstau\b|später\s+(?:kommen|da\s+sein|eintreffen
                 r"stuck\s+in\s+traffic|\bin\s+traffic\b|en\s+retard|in\s+ritardo|llego\s+tarde|gecikece|опозда|spóźni")
 # An explicit cancellation word: then J41/J59 apply, not J63.
 CANCEL_STRICT=re.compile(r"(?i)absag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|storn|\bcancel|annul|iptal|отмен|odwoł")
-NOSEARCH=("absagen","verspaetet")
+NOSEARCH=("absagen","verspaetet","auskunft")
 # J64: staff ask for a double appointment in the chat.
 DOUBLE_WORDS=re.compile(r"(?i)doppel\s*-?\s*termin|doppelte[nr]?\s+termin|zwei\s+(?:plätze|termine|slots)\s+(?:hintereinander|am\s+stück|direkt)|doppelslot")
 NO_DOUBLE=re.compile(r"(?i)(?:kein(?:en)?|ohne)\s+doppel\s*-?\s*termin|einfache[nr]?\s+termin|einzeltermin")
@@ -714,6 +715,48 @@ def release_old(db,dav,out,choice,source,index,now):
     print("Absage per Mail: freigegeben",flush=True)
     return out
 
+def lookup_booked(db,dav,w,text,sender,now,period=None):
+    """J65: the booked appointments of the person who asks. Days and times from her own text (several allowed), else the
+    period staff named, else what John booked for this address, else six months by name. Only booked raster slots from
+    today on, never reservations. A sure hit (first and last name, J28) is preselected; nothing is written."""
+    from email.utils import parseaddr
+    today=dt.datetime.fromtimestamp(now,dav.zone).date()
+    words=name_parts(w,sender)
+    clocks=set()
+    if period:
+        first,last=dt.date.fromisoformat(period[0]),dt.date.fromisoformat(period[1])
+        days=[first+dt.timedelta(days=i) for i in range(min((last-first).days+1,31))]
+    else:
+        own=own_text(text)
+        days=sorted(d for d in days_in_text(own,today) if d>=today)
+        clocks=times_in_text(own)
+        if not days:
+            address=parseaddr(str(sender or ""))[1].casefold()
+            starts=sorted({json.loads(r["slot"])["start"] for r in db.execute("SELECT slot,recipient FROM offer WHERE state='booked'")
+                           if r["recipient"].casefold()==address and json.loads(r["slot"])["start"]>now}) if address else []
+            days=sorted({dt.datetime.fromtimestamp(t,dav.zone).date() for t in starts})
+    found={}
+    for day in days[:31] or [None]:
+        clock=next(iter(clocks)) if len(clocks)==1 and len(days)==1 else ""
+        rows,_=locate(dav,day.isoformat() if day else "",clock,words,now)
+        for r in rows:found.setdefault(r["id"],r)
+    midnight=instant(today,dav.zone)
+    rows=sorted((r for r in found.values() if r["start"]>=midnight),key=lambda r:r["start"])[:12]
+    whole=lambda r:sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",r["title"].casefold()))>=2
+    full=[r for r in rows if whole(r)]
+    short=lambda d:d.strftime("%d.%m.%Y")
+    shown=(" und ".join(short(d) for d in days[:4])+(" …" if len(days)>4 else "")) if days and not period else (short(days[0])+"–"+short(days[-1]) if period else "")
+    options=[]
+    for r in rows:
+        at=dt.datetime.fromtimestamp(r["start"],dav.zone)
+        who=doctor_of(dav.cfg,raster_of(r["title"]).casefold(),r["calendar"]) or r["calendar"]
+        options.append({"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":not whole(r),
+                        "text":WEEKDAYS_LONG[at.weekday()]+at.strftime(", %d.%m.%Y, %H:%M Uhr")+(" bei "+who if who else "")})
+    return {"state":"gefunden" if options else "nicht_gefunden","options":options,"pick":full[0]["id"] if len(full)==1 else "",
+            "period":("Tage laut Mail: "+shown) if shown and not period else ("Zeitraum der MFA: "+shown if period else "Suche nach dem Namen, sechs Monate")}
+
+WEEKDAYS_LONG=("Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag")
+
 LATE_GRACE=2*3600
 
 def settle_late(db,dav,w,index,text,sender,source,now,arrived=None):
@@ -816,7 +859,7 @@ def clean_override(raw,cfg):
          "weekdays":sorted({d for d in weekdays if type(d) is int and 1<=d<=7}) if isinstance(weekdays,list) else [],
          "from":clock(raw.get("from")),"to":clock(raw.get("to")),"date_from":day(raw.get("date_from")),"date_to":day(raw.get("date_to")),"all":raw.get("all") is True,
          "kind":raw.get("kind") if isinstance(raw.get("kind"),str) and (raw.get("kind") in kinds(cfg) or raw.get("kind")==ALL) else "",
-         "double":raw.get("double") if isinstance(raw.get("double"),bool) else None}
+         "double":raw.get("double") if isinstance(raw.get("double"),bool) else None,"lookup":raw.get("lookup") is True}
     if out["from"] and out["to"] and out["from"]>=out["to"]:out["from"]=out["to"]=""
     if out["date_from"] and out["date_to"] and out["date_from"]>out["date_to"]:out["date_from"]=out["date_to"]=""
     return out
@@ -833,7 +876,8 @@ def staff_hint(o):
     if o.get("double") is True:parts.append("Doppeltermin")
     return "Vorgabe der MFA"+(": "+" ".join(parts) if parts else "")
 
-STAFF_SCHEMA={"type":"object","required":["art","arzt","wochentage","datum_von","datum_bis","von","bis"],"properties":{
+STAFF_SCHEMA={"type":"object","required":["zweck","art","arzt","wochentage","datum_von","datum_bis","von","bis"],"properties":{
+    "zweck":{"type":"string","enum":["suche","auskunft"]},
     "art":{"type":"string"},"arzt":{"type":"array","items":{"type":"string"}},"wochentage":{"type":"array","items":{"type":"integer"}},
     "datum_von":{"type":"string"},"datum_bis":{"type":"string"},"von":{"type":"string"},"bis":{"type":"string"}}}
 
@@ -849,14 +893,16 @@ art: Schlüssel aus dieser Liste, wenn die MFA eine Terminart nennt, auch sinnge
 arzt: Namen genau aus dieser Liste, wenn eine Ärztin oder ein Arzt genannt ist, sonst leer: {json.dumps([d["name"] for d in doctors(cfg)],ensure_ascii=False)}.
 wochentage: Zahlen 1=Montag bis 7=Sonntag, sonst leer. datum_von und datum_bis als JJJJ-MM-TT für genannte Tage, Wochen
 („nächste Woche“ ist Montag bis Sonntag der folgenden Kalenderwoche) oder Zeiträume, sonst leer.
-von und bis als HH:MM für eine genannte Uhrzeitspanne („vormittags“ ist 08:00 bis 12:00, „nachmittags“ 12:00 bis 18:00), sonst leer."""
+von und bis als HH:MM für eine genannte Uhrzeitspanne („vormittags“ ist 08:00 bis 12:00, „nachmittags“ 12:00 bis 18:00), sonst leer.
+zweck: auskunft, wenn die MFA einen bestehenden, schon vergebenen Termin der Person finden will (wann ihr Termin ist, den vorhandenen
+Termin finden, keinen Termin vorschlagen); suche, wenn sie freie Plätze für einen Termin sucht."""
     payload={"model":MODEL,"stream":False,"think":False,"format":STAFF_SCHEMA,"options":{"temperature":0,"num_ctx":32768,"num_predict":300},
              "messages":[{"role":"system","content":rules},{"role":"user","content":instruction[:2500]}]}
     req=urllib.request.Request(API+"/api/chat",json.dumps(payload).encode(),{"Content-Type":"application/json"})
     with HTTP.open(req,timeout=60) as res:packet=json.load(res)
     if not packet.get("done") or packet.get("done_reason")=="length":raise ValueError("Suchvorgabe unvollständig.")
     found=json.loads(packet["message"]["content"])
-    return {"kind":found.get("art"),"doctors":found.get("arzt"),"weekdays":found.get("wochentage"),"date_from":found.get("datum_von"),
+    return {"lookup":found.get("zweck")=="auskunft","kind":found.get("art"),"doctors":found.get("arzt"),"weekdays":found.get("wochentage"),"date_from":found.get("datum_von"),
             "date_to":found.get("datum_bis"),"from":found.get("von"),"to":found.get("bis")}
 
 def staff_search(ctx,days,instruction,shown=None):
@@ -906,6 +952,14 @@ def settle_wishes(ctx,dav,wants,now):
     done={}
     with contextlib.closing(journal()) as db:
         for i,w in enumerate(wants):
+            if w["action"]=="auskunft":
+                # J65: the booked appointment(s) of the person, read only.
+                try:w["lookup"]=lookup_booked(db,dav,w,text,ctx.get("sender",""),now,w.get("period"))
+                except (OSError,ValueError,KeyError,TypeError) as error:
+                    print("Terminauskunft:",type(error).__name__,flush=True)
+                    w["lookup"]={"state":"fehler","options":[],"pick":"","period":""}
+                w["kind"]="manuell";w["hint"]=w["lookup"].get("period","")
+                continue
             if w["action"]=="verspaetet":
                 # J63: marked, never freed.
                 try:out=settle_late(db,dav,w,i,text,ctx.get("sender",""),ctx.get("source",""),now)
@@ -966,6 +1020,12 @@ def search(ctx,days=None,override=None,double=None):
             w.update({"kind":urgent,"weekdays":[],"weekdays_soft":False,"from":"","to":"","date_from":"","date_to":"","day":0,"month":0,"year":0,
                       "hint":"Akut"+(" · Wunsch laut Mail: "+w["hint"] if w["hint"] else "")})
     override=clean_override(override,dav.cfg)
+    if override is not None and override.get("lookup"):
+        # J65: staff look for the existing appointment, not for free slots. Read only, also with a pregnancy.
+        period=[override["date_from"],override["date_to"] or override["date_from"]] if override["date_from"] else None
+        wants=[dict(blank_wish("Patientin"),action="auskunft",kind="manuell",period=period,windows=[],exceptions={},extras=[],waitlist_quote="",more=True)]
+        settle_wishes(ctx,dav,wants,int(today.timestamp()))
+        override=None
     if override is not None and info["pregnancy"]=="none":
         # A cancellation stays what it is; the search of staff applies to a new request (J41).
         if not any(w["action"] not in NOSEARCH for w in wants):
@@ -1051,7 +1111,7 @@ def search(ctx,days=None,override=None,double=None):
     slots=[s for s in slots if (s.get("cal"),s["start"]) not in declined]
     for w in wants:
         w["options"]=[]
-        w["label"]="Termin absagen" if w["action"]=="absagen" else "Verspätung" if w["action"]=="verspaetet" else "Alle freien Plätze" if w["kind"]==ALL else kinds(dav.cfg).get(w["kind"],{}).get("label","Manuell vergeben")
+        w["label"]="Termin absagen" if w["action"]=="absagen" else "Verspätung" if w["action"]=="verspaetet" else "Terminauskunft" if w["action"]=="auskunft" else "Alle freien Plätze" if w["kind"]==ALL else kinds(dav.cfg).get(w["kind"],{}).get("label","Manuell vergeben")
         w["fallback"]=False
         if w["kind"]=="manuell":continue
         staff=bool(w.get("staff"))
@@ -1175,7 +1235,7 @@ def journal_note(ref):
 def waitlist_marker(cfg,w,today,info):
     """J48: whether the button "Auf die Nachrückliste" appears for this wish, and whether it is highlighted and why."""
     reason=("nur im Livebetrieb" if cfg.get("mode")!="live" else "Schwangerschaft, Termin vergibt die MFA" if w.get("pregnant") or info.get("pregnancy","none")!="none"
-            else "Absage" if w["action"]=="absagen" else "Verspätung" if w["action"]=="verspaetet" else "Doppeltermin (vorerst ohne Nachrückliste)" if w.get("double") else "manuelle Vergabe" if w["kind"]=="manuell" else "Suche über alle Raster, keine Terminart" if w["kind"]==ALL else "")
+            else "Absage" if w["action"]=="absagen" else "Verspätung" if w["action"]=="verspaetet" else "Terminauskunft" if w["action"]=="auskunft" else "Doppeltermin (vorerst ohne Nachrückliste)" if w.get("double") else "manuelle Vergabe" if w["kind"]=="manuell" else "Suche über alle Raster, keine Terminart" if w["kind"]==ALL else "")
     if reason:return {"offer":False,"why":reason}
     # J61: the waiting list is for a period that is planned and full, not for one John did not search or nobody planned yet.
     cover=w.get("coverage") or {}
@@ -1438,6 +1498,12 @@ def availability_answer(ctx,days=None,override=None):
     lines=[]
     for wish in result["wishes"]:
         prefix=wish["person"]+" · "+wish["label"]+((" · " if wish["hint"].startswith("Vorgabe") else " · Wunsch: ")+wish["hint"] if wish["hint"] else "")
+        if wish["action"]=="auskunft":
+            # J65: for staff only; the draft names just the appointment staff choose.
+            look=wish.get("lookup") or {}
+            lines.append(prefix+(" – gebuchte Termine laut Nextcloud:\n"+"\n".join(o["label"]+(" (anderer Name möglich – bitte prüfen)" if o["weak"] else "") for o in look["options"])
+                                 if look.get("options") else ": kein Termin für diese Person gefunden.")+" Freie Plätze werden nicht gesucht.")
+            continue
         if wish["kind"]=="manuell":
             lines.append(prefix+": manuelle Vergabe.")
         elif wish["options"]:
@@ -1463,7 +1529,7 @@ REPLY_RULE=("Terminregel: Sage niemals, ein Termin sei eingeplant, vorgemerkt, r
     "oder Uhrzeiten als Angebot oder Zusage und knüpfe keine Bedingungen an einen Termin. Ausnahme sind nur Angaben, die die MFA in ihrer "
     "Anweisung ausdrücklich vorgibt. Konkrete Terminvorschläge fügt die Anwendung als Liste ein, sobald die MFA Plätze auswählt.")
 
-def reply_rule(ctx,days=None,override=None):
+def reply_rule(ctx,days=None,override=None,lookup=None):
     """Checked calendar facts for a drafted reply. The model never states appointments on its own."""
     if not enabled():return REPLY_RULE
     try:
@@ -1473,7 +1539,15 @@ def reply_rule(ctx,days=None,override=None):
         return REPLY_RULE+" Der Kalender konnte nicht geprüft werden. Schreibe zum Termin nur [VON DER MFA ZU ERGÄNZEN]."
     if result["pregnancy"]!="none" or not result["wishes"]:return REPLY_RULE
     notes=[]
-    for w in result["wishes"]:
+    for i,w in enumerate(result["wishes"]):
+        if w["action"]=="auskunft":
+            # J65: the one appointment staff chose (preselected: the sure hit), nothing else from the calendar.
+            look=w.get("lookup") or {}
+            chosen=lookup.get(str(i)) if isinstance(lookup,dict) and isinstance(lookup.get(str(i)),str) else look.get("pick","")
+            hit=next((o for o in look.get("options",[]) if o["id"]==chosen),None)
+            notes.append(w["person"]+(": fragt nach ihrem bestehenden Termin. Nenne genau diesen Termin und keinen anderen: "+hit["text"]+"." if hit
+                                       else ": fragt nach ihrem bestehenden Termin. Schreibe dazu nur [VON DER MFA ZU ERGÄNZEN]."))
+            continue
         if w["action"]=="verspaetet":
             # J63: the practice decides whether she may come later; the draft never says so.
             notes.append(w["person"]+": meldet eine Verspätung zum bestehenden Termin. Der Termin bleibt bestehen und ist nicht abgesagt. Ob die Person später kommen kann, entscheidet die Praxis: schreibe dazu nur [VON DER MFA ZU ERGÄNZEN].")

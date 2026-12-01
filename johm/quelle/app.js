@@ -152,7 +152,7 @@ async function chat(mode){
   if(isDoneCommand())return finishItem();
   const question=el("question").value.trim() || (mode==="revise" ? "Formuliere einen passenden Antwortvorschlag für die Praxis." : "");if(!item||!question){notice("Bitte eine Frage oder Stichpunkte eingeben.");return;}
   notice("John bearbeitet die Anfrage …");
-  const r=await api("chat",{id:item.id,revision:item.revision,question,days:el("calendar").hidden?null:(Number(el("caldays").value)||null),draft:editableBase(),history:thread.slice(-10),mode,override:calOverride,shown:calShown});
+  const r=await api("chat",{id:item.id,revision:item.revision,question,days:el("calendar").hidden?null:(Number(el("caldays").value)||null),draft:editableBase(),history:thread.slice(-10),mode,override:calOverride,shown:calShown,lookup:calLookup});
   if(draftBlock && (mode==="revise" || r.patientReply)){
     if(r.text.split(slotToken).length!==2)throw new Error("John konnte die Terminauswahl nicht in die Überarbeitung übernehmen. Der bisherige Entwurf enthält die gewählten Termine.");
     r.text=r.text.replace(slotToken,draftBlock);
@@ -246,9 +246,9 @@ function applySlots(base,phrases){
   if(list && phrases.closing && !body.includes(phrases.closing.split("\n")[0]) && !/^(?:(?:mit |besten |vielen )?freundlichen grüßen|freundliche grüße|beste grüße|herzliche grüße|liebe grüße|viele grüße|kind regards|best regards|sincerely|yours sincerely|best wishes)[,! .]*$/im.test(body))body+="\n\n"+phrases.closing;
   el("draft").value=body;dirty=true;saveKey=null;
 }
-let calRequest=0, calOverride=null, calShown=null, calDouble=null;
+let calRequest=0, calOverride=null, calShown=null, calDouble=null, calLookup={};
 function clearCalendar(){
-  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;calDouble=null;
+  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;calDouble=null;calLookup={};
   el("caldays").value="";el("calendar").hidden=true;el("offerpreview").hidden=true;el("wishes").replaceChildren();
 }
 function previewOffer(){
@@ -378,6 +378,22 @@ function lateView(w,index,source){
   }
   return box;
 }
+// J65: the booked appointment(s) of the person who asks; staff choose the one the draft may name.
+function lookupView(w,index){
+  const box=document.createElement("div");box.className="oldpick";
+  const l=w.lookup||{},line=document.createElement("p");
+  line.textContent=l.state==="gefunden"?"Gebuchte Termine dieser Person – den gewählten nennt der Antwortentwurf:":l.state==="fehler"?"Kalender nicht erreichbar. Bitte später erneut öffnen.":"Kein Termin für diese Person gefunden. Freie Plätze werden nicht gesucht.";
+  box.append(line);
+  if(!(index in calLookup))calLookup[index]=l.pick||"";
+  const choices=[{id:"",label:"keinen nennen"},...(l.options||[])];
+  for(const o of choices){
+    const row=document.createElement("label"),r=document.createElement("input");
+    r.type="radio";r.name="lookup"+index;r.checked=calLookup[index]===o.id;
+    r.onchange=()=>{calLookup[index]=o.id;};
+    row.append(r," "+o.label+(o.weak?" – anderer Name möglich, bitte prüfen":""));box.append(row,document.createElement("br"));
+  }
+  return box;
+}
 async function loadCalendar(source,days,override,double){
   calOverride=override||null;
   if(double!==undefined)calDouble=double;
@@ -393,15 +409,17 @@ async function loadCalendar(source,days,override,double){
     calShown=starts.length?{first:Math.min(...starts),last:Math.max(...starts)}:null;
     if(!result.wishes.length){el("calstatus").textContent="Kein Terminanliegen erkannt. Bitte im Original gegenlesen.";return;}
     el("caldays").value=result.days;el("caldays").max=result.maxDays;el("more").hidden=false;
-    const onlyCancel=result.wishes.every(w=>w.action==="absagen"||w.action==="verspaetet");
+    const onlyCancel=result.wishes.every(w=>w.action==="absagen"||w.action==="verspaetet"||w.action==="auskunft");
+    const onlyLookup=result.wishes.every(w=>w.action==="auskunft");
     const onlyLate=result.wishes.every(w=>w.action==="verspaetet");
-    el("calstatus").textContent=onlyLate?"Verspätung erkannt. Der Termin bleibt bestehen; es werden keine neuen Termine gesucht.":onlyCancel?"Absage erkannt. Es werden keine neuen Termine gesucht.":"Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
+    el("calstatus").textContent=onlyLookup?"Frage nach einem bestehenden Termin. Es werden keine freien Plätze gesucht.":onlyLate?"Verspätung erkannt. Der Termin bleibt bestehen; es werden keine neuen Termine gesucht.":onlyCancel?"Absage erkannt. Es werden keine neuen Termine gesucht.":"Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
     result.wishes.forEach((w,index)=>{
       const section=document.createElement("div");
       const heading=document.createElement("h4");
-      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"||w.action==="verspaetet"?" · ":" · Wunsch: ")+w.hint:"")+((w.extras||[]).length?" · Zusatz: "+w.extras.map(x=>x.what).join("; "):"");
+      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"||w.action==="verspaetet"||w.action==="auskunft"?" · ":" · Wunsch: ")+w.hint:"")+((w.extras||[]).length?" · Zusatz: "+w.extras.map(x=>x.what).join("; "):"");
       section.append(heading);
       // J64: a double appointment (two slots in a row, same doctor), from an extra in the mail or chosen here.
+      if(w.action==="auskunft"){section.append(lookupView(w,index));el("wishes").append(section);return;}
       if(w.action!=="absagen"&&w.action!=="verspaetet"&&w.kind!=="manuell"){
         const dl=document.createElement("label"),db=document.createElement("input");
         db.type="checkbox";db.checked=!!w.double;dl.className="hint";

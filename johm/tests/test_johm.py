@@ -2711,6 +2711,46 @@ class Absagen(unittest.TestCase):
         with contextlib.closing(A.journal()) as db:
             self.assertEqual(tuple(db.execute("SELECT address, state FROM cancel_ack").fetchone()), ("e@example.org", "pending"))
 
+    # --- J65: Terminauskunft
+
+    def auskunft(self):
+        return dict(A.blank_wish("Absenderin"), kind="manuell", action="auskunft", more=True, windows=[], exceptions={}, extras=[], waitlist_quote="")
+
+    FRAGE = "Hallo, wann ist mein nächster Kontrolltermin? Ich hatte mir den 10.12. um 9:45 Uhr aufgeschrieben oder war es der 17.12.?"
+
+    def test_terminauskunft_zeigt_gebuchte_termine_und_sucht_keine_plaetze(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 12, 10, 9, 45)
+        self.eintrag("Termin: Frau Beispiel", 2026, 12, 17, 9, 45)
+        self.eintrag("Termin: Max Muster", 2026, 12, 10, 10, 0)
+        self.eintrag("Termin:", 2026, 12, 10, 11, 0)
+        self.plaetze = [platz("termin:", 2026, 12, 10, 11, 0)]
+        self.wuensche = [self.auskunft()]
+        ergebnis, ctx = self.suche(self.FRAGE)
+        w = ergebnis["wishes"][0]
+        self.assertEqual((w["label"], w["options"], w["waitlist"]["offer"], w["double"]), ("Terminauskunft", [], False, False))
+        look = w["lookup"]
+        self.assertEqual([(o["label"].split(" · ")[0], o["weak"]) for o in look["options"]], [("Do 10.12.2026 09:45", False), ("Do 17.12.2026 09:45", True)])
+        self.assertEqual(look["pick"], look["options"][0]["id"])
+        self.assertNotIn("Max Muster", json.dumps(look))
+        regel = A.reply_rule(ctx, 60)
+        self.assertIn("Nenne genau diesen Termin und keinen anderen: Donnerstag, 10.12.2026, 09:45 Uhr", regel)
+        self.assertNotIn("17.12.", regel)
+        # Die MFA wählt den anderen oder keinen.
+        self.assertIn("Donnerstag, 17.12.2026", A.reply_rule(ctx, 60, None, {"0": look["options"][1]["id"]}))
+        self.assertIn("[VON DER MFA ZU ERGÄNZEN]", A.reply_rule(ctx, 60, None, {"0": ""}))
+        self.assertEqual(self.freigaben, [])
+        self.assertIn("gebuchte Termine laut Nextcloud", A.availability_answer(ctx, 60))
+
+    def test_terminauskunft_im_chat_statt_freier_plaetze(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 12, 10, 9, 45)
+        self.plaetze = [platz("termin:", 2026, 12, 10, 8, 45)]
+        self.wuensche = [dict(A.blank_wish("Absenderin"), kind="vorsorge")]                  # die Mail las John als neuen Wunsch
+        ctx = {"subject": "Termin", "original": "Wann ist mein Termin?", "sender": "Erika Beispiel <e@example.org>", "to": "Erika Beispiel <e@example.org>", "source": "7-3"}
+        w = A.search(ctx, 60, {"lookup": True, "date_from": "2026-12-10", "date_to": "2026-12-10"})["wishes"]
+        self.assertEqual([x["action"] for x in w], ["auskunft"])
+        self.assertEqual((w[0]["options"], w[0]["lookup"]["options"][0]["label"].split(" · ")[0]), ([], "Do 10.12.2026 09:45"))
+        self.assertEqual(A.clean_override({"lookup": True}, CFG)["lookup"], True)
+
     def test_absage_eines_doppeltermins_gibt_beide_plaetze_frei(self):
         # J64: freie Absage, John findet den ersten Teil sicher; der zweite (aus dem Journal) geht mit, nur wenn er unverändert ist.
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)

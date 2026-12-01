@@ -372,7 +372,7 @@ def discuss(item,p):
         prompt+=" Der Entwurf enthält die bestätigte Terminauswahl als [[JOHM_TERMINE]]. Übernimm diese Zeichenfolge exakt einmal als eigene Zeile. Die Anwendung ersetzt sie durch alle ausgewählten Zeiten. Nenne selbst keine Termine, Daten, Uhrzeiten oder Ersatzplatzhalter."
         history=[]
     if patient_reply and not selected:
-        prompt+=" "+appointments.reply_rule(ctx,p.get("days"),p.get("override"))
+        prompt+=" "+appointments.reply_rule(ctx,p.get("days"),p.get("override"),p.get("lookup"))
     if patient_reply:
         lang=reading.analyse(ctx)["lang"]
         contact=wording.draft_phrases(lang)["contact"]
