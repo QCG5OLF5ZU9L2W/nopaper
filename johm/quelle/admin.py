@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "visitplan_types", "followup_links")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -134,6 +134,12 @@ def validate(cfg):
             fail(f"Freier Tag „{day}“: als JJJJ-MM-TT oder jährlich als MM-TT angeben.")
     if cfg.get("freed_color", "") and not re.fullmatch(r"#[0-9A-Fa-f]{6}|[a-z]{3,20}", str(cfg["freed_color"])):
         fail("Farbe für frei gewordene Termine: #RRGGBB oder ein Farbname wie lightskyblue.")
+    if not isinstance(cfg.get("followup_links", False), bool):
+        fail("Nachtrag mit Absage- und Verlegungslink: ja oder nein.")
+    mapping = cfg.get("visitplan_types", {})
+    if not isinstance(mapping, dict) or len(mapping) > 50 or not all(
+            isinstance(k, str) and isinstance(v, str) and re.fullmatch(r"[\w-]{1,40}", k) and re.fullmatch(r"[^\s:]{1,15}", v) for k, v in mapping.items()):
+        fail("Terminarten für VisitPlan: je Zeile „terminart=Kürzel“, z. B. vorsorge=KV.")
     area = cfg.get("fachgebiet", "")
     if not isinstance(area, str) or len(area) > 80 or any(ord(ch) < 32 for ch in area):
         fail("Fachgebiet: höchstens 80 Zeichen Text.")

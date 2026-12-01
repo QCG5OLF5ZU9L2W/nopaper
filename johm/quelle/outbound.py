@@ -53,7 +53,7 @@ def move_original(c, valid, uid, target):
         raise ValueError("Die Eingangsmail liegt weiterhin im Posteingang. Bitte die Ablage prüfen.")
 
 
-def submit(c, cfg, folder, item, revision, text, password, context, review_context, Conflict, picks=None):
+def submit(c, cfg, folder, item, revision, text, password, context, review_context, Conflict, picks=None, waitlist=None):
     from mail import reply_address, FAX_ADDRESS
     is_new = item.startswith("r-")
     old, ctx = review_context(c, cfg, folder, item) if is_new else context(c, folder, item)
@@ -110,7 +110,7 @@ def submit(c, cfg, folder, item, revision, text, password, context, review_conte
                 smtp.login(cfg["username"],password)
             except smtplib.SMTPAuthenticationError:
                 raise ValueError("Mailcow hat die SMTP-Anmeldung abgelehnt. App-Passwort auf SMTP-Freigabe prüfen.") from None
-            with appointments.prepare(picks,ctx,msg,address.addr_spec) as accepted:
+            with appointments.prepare(picks,ctx,msg,address.addr_spec,waitlist) as accepted:
                 raw=msg.as_bytes()
                 with db: db.execute("INSERT INTO submission VALUES(?,?,'Versand ungeklärt')",key)
                 try:

@@ -51,6 +51,12 @@ def journal():
     db.execute("CREATE TABLE IF NOT EXISTS cancel_mail(source TEXT, idx INTEGER, state TEXT, old_when TEXT, raster TEXT, at INTEGER, PRIMARY KEY(source,idx))")
     # New mail in the inbox already looked at for a cancellation.
     db.execute("CREATE TABLE IF NOT EXISTS inbox_seen(key TEXT PRIMARY KEY, at INTEGER)")
+    # J48: entries John wrote into VisitPlan's waiting list. Address of the entry, dates and state; the person stays in VisitPlan.
+    # J54: booked appointments whose confirmation already carries the cancel and move links (or got them by a follow-up).
+    db.execute("CREATE TABLE IF NOT EXISTS linked(code TEXT PRIMARY KEY, at INTEGER)")
+    db.execute("CREATE TABLE IF NOT EXISTS waiter(code TEXT PRIMARY KEY, source TEXT, url TEXT, recipient TEXT, first TEXT, last TEXT, created INTEGER, state TEXT, words TEXT, holds TEXT)")
+    # J53: offers to waiters John sent; slot and the appointment the waiter already has, no name.
+    db.execute("CREATE TABLE IF NOT EXISTS nr_offer(code TEXT PRIMARY KEY, entry TEXT, offer_uid TEXT, cal TEXT, href TEXT, start INTEGER, recipient TEXT, until INTEGER, holds_uid TEXT, holds_at INTEGER, state TEXT, words TEXT, created INTEGER)")
     db.execute("CREATE TRIGGER IF NOT EXISTS offer_created AFTER INSERT ON offer BEGIN INSERT INTO history VALUES(strftime('%s','now'),NEW.code,'',NEW.state); END")
     db.execute("CREATE TRIGGER IF NOT EXISTS offer_changed AFTER UPDATE OF state ON offer WHEN OLD.state IS NOT NEW.state BEGIN INSERT INTO history VALUES(strftime('%s','now'),NEW.code,OLD.state,NEW.state); END")
     return db
@@ -127,7 +133,7 @@ def first_wished(w,today):
         if w["month"] and (d.month!=w["month"] or (w["day"] and d.day!=w["day"])):continue
         return d
     return today
-WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen"],"properties":{"weitere_anliegen":{"type":"boolean"},"termine":{"type":"array","items":{"type":"object",
+WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
     "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","zeit_sonstig","alt_datum","alt_uhrzeit"],
     "properties":{"person":{"type":"string"},"art":{"type":"string"},
         "aktion":{"type":"string","enum":["neu","verschieben","absagen"]},"jahr":{"type":"integer"},
@@ -184,6 +190,8 @@ Bei aktion verschieben oder absagen: alt_datum als JJJJ-MM-TT und alt_uhrzeit al
 Jahr als Zahl nur wenn ausdrücklich dieser Anfrage zugeordnet, sonst 0. Mutter und Absenderin getrennt.
 Antworte als JSON {{"termine":[{{"person":"Absenderin","art":"vorsorge","aktion":"neu","jahr":0,"schwanger":"nein","arzt":[],"wochentage":[1],"wochentage_fest":true,"tag":0,"monat":0,"datum_von":"","datum_bis":"","von":"08:30","bis":"10:00","zeit_sonstig":false,"alt_datum":"","alt_uhrzeit":""}}]}}.
 Ohne Terminanliegen ist termine leer. Person ist eine kurze Rollenbezeichnung ohne Namen. schwanger: ja, nein (ohne Hinweis), unklar.
+nachruecken: die Stelle der Mail, wörtlich und unverändert, an der die Person um einen früheren Termin bittet, auf eine Warte- oder
+Nachrückliste möchte oder anbietet, kurzfristig zu kommen, wenn etwas frei wird; sonst leer.
 weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas anderes bittet oder etwas fragt (z. B. Rezept, Befund, Rückruf); Dank, Gruß und Entschuldigung zählen nicht."""
     payload={"model":MODEL,"messages":[{"role":"system","content":rules},{"role":"user","content":text[:18000]}],
              "format":WISH_SCHEMA,"stream":False,"think":False,"options":{"temperature":0,"num_ctx":32768,"num_predict":1100}}
@@ -199,6 +207,7 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
         found=answer["termine"]
         # Without a clear answer the mail counts as having more to do: nothing is filed away automatically (J41).
         more=answer.get("weitere_anliegen") is not False
+        waitlist_quote=quote_of(answer.get("nachruecken"),text)
     except (KeyError,TypeError,ValueError,AttributeError):
         raise ValueError("Terminwünsche bitte manuell prüfen.") from None
     if not isinstance(found,list) or len(found)>10 or not all(isinstance(row,dict) and {"person","art","jahr"}<=set(row) for row in found):raise ValueError("Terminwünsche bitte manuell prüfen.")
@@ -261,7 +270,7 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
         if other:parts.append("Zeitangabe im Original prüfen")
         result.append({"person":person,"kind":kind,"year":y,"action":action,"weekdays":days,"weekdays_soft":soft,"day":day,"month":month,
                        "from":start,"to":end,"date_from":first,"date_to":last,"doctors":sorted(set(calendars)),
-                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,
+                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""}})
     return result
@@ -343,6 +352,20 @@ def week_window(text,today):
     if re.search(r"\boder\s+(?:danach|später|auch\s+später|die\s+woche\s+danach)|\b(?:gern|gerne)\s+auch\s+später|\bab\s+(?:der\s+|dem\s+)?(?:über)?(?:nächste|kommende)[nrsm]?\s+woche",flat):
         return first.isoformat(),""
     return first.isoformat(),last.isoformat()
+
+# J48: the wish to move up. The model's quote counts only if it stands in the writer's own text; these phrases are the
+# second net, so a missed quote does not hide the button's highlight.
+WAIT_PHRASES=re.compile(r"(?i)[^.!?\n]*(?:warteliste|nachrück|wenn\s+(?:jemand|wer)\s+absagt|falls\s+(?:jemand|wer)\s+absagt|"
+                        r"(?:falls|wenn|sobald)\s+[^.!?\n]{0,40}\bfrei\s+wird|kurzfristig\s+(?:kommen|einspringen|zeit)|"
+                        r"\bspontan\b|(?:geht|ginge|gibt)\s+es\s+(?:auch\s+)?(?:etwas\s+)?früher|gern(?:e)?\s+(?:auch\s+)?früher|früheren\s+termin)[^.!?\n]*")
+
+def quote_of(value,text):
+    """A literal place in the writer's own text, else one found by WAIT_PHRASES, else empty."""
+    flat=lambda s:" ".join(str(s or "").split()).casefold()
+    own=own_text(text)
+    if isinstance(value,str) and len(flat(value))>=6 and flat(value) in flat(own):return " ".join(value.split())[:200]
+    hit=WAIT_PHRASES.search(own)
+    return " ".join(hit.group(0).split())[:200] if hit else ""
 
 def own_text(text):
     """The writer's own text, without quoted history and signature."""
@@ -795,9 +818,16 @@ def search(ctx,days=None,override=None):
                 taken.add(s["id"])
                 week=start.isocalendar()
                 w["options"].append({"id":s["id"],"label":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m.%Y %H:%M")+" · "+(s["doctor"] or s["label"])+(" · "+raster_label(dav.cfg,s["title"]) if w["kind"]==ALL else ""),"start":s["start"],"minutes":(s["end"]-s["start"])//60,
-                                     "doctor":s["doctor"] or s["label"],"date":start.date().isoformat(),"day":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m."),"time":start.strftime("%H:%M"),
+                                     "doctor":s["doctor"] or s["label"],"raster":raster_label(dav.cfg,s["title"]),"date":start.date().isoformat(),"day":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m."),"time":start.strftime("%H:%M"),
                                      "weekday":start.isoweekday(),"pm":start.hour>=12,"kw":week[1],"week":f"{week[0]}-{week[1]:02d}","color":s.get("color","")})
         w["fallback"]=w["fallback"] and bool(w["options"])
+    for w in wants:
+        w["waitlist"]=waitlist_marker(dav.cfg,w,today,info)
+    # J52: whether the address is already on a list, shown in the status line. Cached; a failure only hides it.
+    if any(w["waitlist"].get("offer") for w in wants):
+        hits=waitlist_known(dav,ctx.get("to",""))
+        for w in wants:
+            if w["waitlist"].get("offer") and hits:w["waitlist"]["on_list"]=hits
     # The shortest confirmation time among the offered types applies to the whole offer.
     deadline=(int(time.time())+min([lead_hours(dav.cfg,w["kind"]) for w in wants if w["options"]] or [dav.cfg["hold_hours"]])*3600)//60*60
     phrases=dict(wording.draft_phrases(info["lang"])) if any(w["options"] for w in wants) else {}
@@ -806,6 +836,81 @@ def search(ctx,days=None,override=None):
         phrases["intro"]=wording.addressed(phrases["intro"],info["lang"],ctx.get("to",""))
         phrases["deadline"]=phrases["deadline"].format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
     return {"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
+
+def waitlist_marker(cfg,w,today,info):
+    """J48: whether the button "Auf die Nachrückliste" appears for this wish, and whether it is highlighted and why."""
+    reason=("nur im Livebetrieb" if cfg.get("mode")!="live" else "Schwangerschaft, Termin vergibt die MFA" if w.get("pregnant") or info.get("pregnancy","none")!="none"
+            else "Absage" if w["action"]=="absagen" else "manuelle Vergabe" if w["kind"]=="manuell" else "Suche über alle Raster, keine Terminart" if w["kind"]==ALL else "")
+    if reason:return {"offer":False,"why":reason}
+    quote=w.get("waitlist_quote","")
+    if quote:return {"offer":True,"highlight":True,"why":"möchte nachrücken: „"+quote+"“"}
+    begin=dt.date.fromisoformat(w["date_from"]) if w.get("date_from") else today.date()
+    if not w["options"] or w.get("fallback"):return {"offer":True,"highlight":True,"why":"im Wunschzeitraum nichts frei"}
+    first=dt.date.fromisoformat(w["options"][0]["date"]) if w["options"][0].get("date") else begin
+    first=min(dt.date.fromisoformat(o["date"]) for o in w["options"] if o.get("date")) if any(o.get("date") for o in w["options"]) else first
+    if (first-begin).days>WAIT_GAP_DAYS:return {"offer":True,"highlight":True,"why":"erster freier Platz erst am "+first.strftime("%d.%m.%Y")}
+    return {"offer":True,"highlight":False,"why":""}
+
+WAIT_GAP_DAYS=14
+_known={}
+
+def waitlist_known(dav,to):
+    """Open waiting-list entries for this address, ten minutes cached. Empty when VisitPlan is not reachable or not set up."""
+    import nachruecker
+    from email.utils import parseaddr
+    email=parseaddr(str(to or ""))[1].casefold()
+    if not email:return []
+    hit=_known.get(email)
+    if hit and hit[0]>time.monotonic():return hit[1]
+    try:hits=nachruecker.existing(dav,nachruecker.planning(dav),email)[0]
+    except Exception as error:  # only a display: any failure hides the line, the search goes on
+        print("Nachrückliste:",type(error).__name__,flush=True);hits=[]
+    if len(_known)>200:_known.clear()
+    _known[email]=(time.monotonic()+600,hits)
+    return hits
+
+WAIT_WORDS=re.compile(r"(?i)nachr(?:ü|ue)ck|warteliste")
+WAIT_COMMAND=re.compile(r"(?i)(?:auf\s+die\s+(?:nachr(?:ü|ue)ck|warte)liste|nachr(?:ü|ue)ck(?:er|liste)\s*(?:eintragen|vormerken|setzen|[.!]?\s*$)|"
+                        r"(?:warte|nachr(?:ü|ue)ck)liste\s+(?:eintragen|vormerken|setzen|bitte)|^\s*nachr(?:ü|ue)cker\b)")
+
+def waitlist_facts(ctx,days=None,override=None):
+    """J52: what John may say about the waiting list in the chat. Facts from the search, never guessed."""
+    if not enabled():return "Kalendersuche für dieses Postfach nicht aktiviert; keine Aussage zur Nachrückliste."
+    try:fresh=search(ctx,days,override)
+    except (ValueError,OSError,KeyError) as error:
+        return "Nachrückliste: Angaben nicht verfügbar ("+type(error).__name__+"). Keine Aussage dazu."
+    lines=[]
+    for i,w in enumerate(fresh["wishes"]):
+        m=w.get("waitlist",{})
+        head="Wunsch "+str(i+1)+" ("+w["person"]+" · "+w["label"]+"): "
+        if m.get("on_list"):lines.append(head+"steht schon auf der Nachrückliste ("+"; ".join(h["summary"]+" · "+h["practitioner"] for h in m["on_list"])+").")
+        elif m.get("offer"):lines.append(head+("Nachrückliste empfohlen – "+m["why"] if m.get("highlight") else "Nachrückliste möglich")+".")
+        else:lines.append(head+"Nachrückliste nicht möglich – "+m.get("why","")+".")
+    return ("Fakten zur Nachrückliste (nur diese verwenden, nichts ergänzen): "+" ".join(lines)+
+            " So geht es: Unter „Passende Termine“ steht je Wunsch der Knopf „Auf die Nachrückliste“, oder die MFA schreibt im Chat „auf die Nachrückliste“. "
+            "John merkt die Person vor; eingetragen wird beim Senden der Antwort, und die Antwort bekommt einen Absatz mit Einwilligungslink. "
+            "„Warteliste“ meint hier die Nachrückliste.")
+
+def waitlist_chat(ctx,days,instruction,override=None):
+    """J52: "auf die Nachrückliste" in the chat. Fills the form of the first wish that allows it; what staff name wins."""
+    if not enabled():return {"text":"Für dieses Postfach ist die Kalendersuche nicht aktiviert."}
+    cfg=settings()
+    try:fresh=search(ctx,days,override)
+    except (ValueError,OSError,KeyError) as error:
+        return {"text":"Nachrückliste nicht möglich: "+(str(error) if type(error) is ValueError else "Kalender nicht erreichbar.")}
+    index=next((i for i,w in enumerate(fresh["wishes"]) if w.get("waitlist",{}).get("offer")),None)
+    if index is None:
+        why="; ".join(w.get("waitlist",{}).get("why","") for w in fresh["wishes"] if w.get("waitlist",{}).get("why")) or "kein Terminwunsch erkannt"
+        return {"text":"Auf die Nachrückliste kann ich diese Person hier nicht setzen: "+why+"."}
+    try:wish=staff_filter(instruction,cfg)
+    except Exception as error:  # without the model the form opens with what John read from the mail
+        print("Nachrückliste im Chat:",type(error).__name__,flush=True);wish={}
+    wish=clean_override(wish,cfg) or {}
+    prefs={"kind":wish.get("kind") if wish.get("kind") not in (None,"",ALL) else "","doctors":wish.get("doctors") or [],
+           "first":wish.get("date_from") or "","last":wish.get("date_to") or "","urgent":bool(re.search(r"(?i)\bdringend|\bakut",instruction))}
+    return {"text":"Ich öffne die Nachrückliste für Wunsch "+str(index+1)+" unter „Passende Termine“ und merke sie vor, wenn alle Angaben eindeutig sind. "
+                   "Eingetragen wird erst beim Senden der Antwort; die Antwort bekommt dann den Absatz mit dem Einwilligungslink.",
+            "waitlist":{"index":index,"prefs":prefs}}
 
 def release_cancel(ctx,index,choice):
     """Staff press "Freigeben" on a cancellation John did not settle himself (J41). The entry is taken from what the
@@ -1021,7 +1126,12 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
         tag=f"[{groups.index(slot.get('wish_index',r['code']))+1}] " if tagged else ""
         line=words["line"].format(code=r["code"],purpose=slot.get("purpose",r["label"]),when=when,clinic=slot.get("doctor",slot["label"])).lstrip("• ")
         link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
-        out.append("<li>"+e(tag+line)+'<br><a href="'+e(link,quote=True)+'">'+e(words["ok_link"])+"</a></li>")
+        extra=""
+        if slot.get("nr"):
+            # J51: one click gives both consents, the booking and offers of an earlier slot by mail.
+            nr=mail_link(address,words["ok_subject"]+" [OK+NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
+            extra='<br><a href="'+e(nr,quote=True)+'">'+e(dict(wording.DE,**words)["ok_nr_link"])+"</a>"
+        out.append("<li>"+e(tag+line)+'<br><a href="'+e(link,quote=True)+'">'+e(words["ok_link"])+"</a>"+extra+"</li>")
     out.append("</ul>")
     decline=mail_link(address,words["no_subject"]+" [NO "+" ".join(r["code"] for r in rows)+"]",words["no_body"]+" \n")
     out.append('<p><a href="'+e(decline,quote=True)+'">'+e(words["no_link"])+"</a></p>")
@@ -1034,9 +1144,13 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
 def subject_commands(subject):
     """Decisions carried by the subject of a prepared confirmation mail: [OK code] or [NO code code]."""
     found={}
-    for verb,codes in re.findall(r"\[(OK|NO)((?:\s+[0-9A-F]{10})+)\s*\]",subject):
+    for verb,codes in re.findall(r"\[(OK|NO)(?:\+NR)?((?:\s+[0-9A-F]{10})+)\s*\]",subject):
         for code in codes.split():found[code]="?" if found.get(code,verb)!=verb else verb
     return found
+
+def nr_codes(subject):
+    """J51: codes confirmed with the second link, "and gladly earlier if something becomes free"."""
+    return {code for codes in re.findall(r"\[OK\+NR((?:\s+[0-9A-F]{10})+)\s*\]",subject) for code in codes.split()}
 
 def reply_fields(text,labels):
     """What the patient typed after the prepared labels."""
@@ -1061,9 +1175,12 @@ def release(db,r,dav):
         raise ValueError("Kalenderablage unklar. MFA bitte Reservierung prüfen.") from None
 
 @contextlib.contextmanager
-def prepare(picks,ctx,msg,recipient):
-    if not picks:
+def prepare(picks,ctx,msg,recipient,waitlist=None):
+    if not picks and not waitlist:
         yield lambda:None
+        return
+    if not picks:
+        with waitlist_only(ctx,msg,recipient,waitlist) as accepted:yield accepted
         return
     if not enabled() or not isinstance(picks,list) or not 1<=len(picks)<=10:raise ValueError("Terminauswahl ungültig.")
     dav=client(); cfg=dav.cfg
@@ -1109,11 +1226,12 @@ def prepare(picks,ctx,msg,recipient):
     times=[next(o["start"] for o in w["options"] if o["id"]==p["id"]) for p,w in selected]
     if any(start<=deadline for start in times):raise ValueError("Ein gewählter Termin beginnt vor dem Ende der Bestätigungsfrist. Bitte Termine neu suchen.")
 
-    rows=[]; submitted=False
+    rows=[]; submitted=False; waiting=None
     def accepted():
         nonlocal submitted
         submitted=True
         with db: db.executemany("UPDATE offer SET state='sent' WHERE code=?",[(r["code"],) for r in rows])
+        if waiting:waiting.commit()
         # The mail is out: the existing appointment is given up now, so the patient does not block two slots.
         for ref,old_when in zip(give_up.values(),old_times):
             try:freed=dav.free_entry(ref)
@@ -1133,7 +1251,8 @@ def prepare(picks,ctx,msg,recipient):
             for nr,((p,w),start) in enumerate(zip(selected,times)):
                 s=next((s for s in dav.scan(start,start+cfg["slot_minutes"]*60) if s["id"]==p["id"]),None)
                 if not s:raise ValueError("Termin inzwischen belegt.")
-                s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],
+                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 code=secrets.token_hex(5).upper()
                 label=w["person"]+" – "+w["label"]
                 name=clean(p.get("name",""),100)
@@ -1150,30 +1269,674 @@ def prepare(picks,ctx,msg,recipient):
                 rows.append(db.execute("SELECT * FROM offer WHERE code=?",(code,)).fetchone())
             # Recheck global blockers after acquiring all slot preconditions, before SMTP.
             verify_holds(dav,rows)
+            waiting=Waiting(dav,fresh,ctx,waitlist,recipient,lang,True) if waitlist else None
             original=msg.get_content().rstrip()
             contact_given=wording.draft_phrases(lang)["contact"] in original
             token="[[JOHM_TERMINE]]"
             before,after=original.split(token,1) if token in original else (original+"\n\n","")
             if not re.search(wording.CLOSING,original) and words["bye"].split("\n")[0] not in original:after=after.rstrip()+"\n\n"+words["bye"]
             gone="".join("\n\n"+words["released"].format(when=item) for item in old_times) if words.get("released") else ""
-            msg.set_content(before+offer_text(rows,dav.zone,words,contact_given)+gone+after)
+            msg.set_content(before+offer_text(rows,dav.zone,words,contact_given)+gone+(waiting.plain if waiting else "")+after)
             # HTML part with one prepared confirmation mail per appointment. The plain part stays complete without links.
             import html
             from email.utils import parseaddr
             block=lambda part:html.escape(part).replace("\n","<br>\n")
-            msg.add_alternative("<html><body>"+block(before)+offer_html(rows,dav.zone,words,contact_given,parseaddr(str(msg["From"]))[1],wording.full_name(parseaddr(str(msg["To"]))[0]))+("<p>"+block(gone.strip())+"</p>" if gone else "")+block(after)+"</body></html>",subtype="html")
+            msg.add_alternative("<html><body>"+block(before)+offer_html(rows,dav.zone,words,contact_given,parseaddr(str(msg["From"]))[1],wording.full_name(parseaddr(str(msg["To"]))[0]))+("<p>"+block(gone.strip())+"</p>" if gone else "")+(waiting.html if waiting else "")+block(after)+"</body></html>",subtype="html")
             with db:db.executemany("UPDATE offer SET state='submitting' WHERE code=?",[(r["code"],) for r in rows])
             try:yield accepted
             except Uncertain:
                 submitted=True
                 raise
         finally:
+            if not submitted and waiting:waiting.abort()
             if not submitted:
                 failures=False
                 for r in rows:
                     try:release(db,r,dav)
                     except ValueError:failures=True
                 if failures:raise ValueError("Angebot abgebrochen. Offene Reservierung im Kalender prüfen.")
+
+# ---------------------------------------------------------------- J48: Nachrückliste
+
+def split_name(full):
+    words=str(full or "").split()
+    return (words[-1],(" ".join(words[:-1]))) if words else ("","")
+
+def plan_code(cfg,plan,kind):
+    """VisitPlan's code for a johm type: the setting visitplan_types, else the one code among the type's free rasters."""
+    codes={str(t.get("code","")) for t in plan["types"] if isinstance(t,dict)}
+    mapped=(cfg.get("visitplan_types") or {}).get(kind,"")
+    if mapped in codes:return mapped
+    titles={str(x).strip().rstrip(":").casefold() for x in kinds(cfg).get(kind,{}).get("free_titles",[])}
+    hits=[c for c in codes if c.casefold() in titles]
+    return hits[0] if len(hits)==1 else ""
+
+def plan_practitioner(plan,names):
+    """VisitPlan's practitioner for the doctors named in the wish, matched by surname; one with lists if only one has any."""
+    listed=[p for p in plan["practitioners"] if isinstance(p,dict) and p.get("waitlists")]
+    for name in names or []:
+        last=[w for w in re.findall(r"[^\W\d_]{3,}",name) if w.casefold() not in ("dr","med","prof")]
+        hits=[p for p in listed if last and last[-1].casefold() in str(p.get("name","")).casefold()]
+        if len(hits)==1:return hits[0]["id"]
+    return listed[0]["id"] if len(listed)==1 else ""
+
+def waitlist_options(ctx,index,days=None,override=None,prefs=None):
+    """What staff confirm before the entry is written: VisitPlan's types and practitioners, prefilled from the wish."""
+    import nachruecker
+    from email.utils import parseaddr
+    if not enabled():raise ValueError("Für dieses Postfach ist die Kalendersuche nicht aktiviert.")
+    dav=client()
+    if dav.cfg["mode"]!="live":raise ValueError("Vorschau aktiv. Die Nachrückliste ist erst im Livebetrieb möglich.")
+    fresh=search(ctx,days,override)
+    if type(index) is not int or not 0<=index<len(fresh["wishes"]):raise ValueError("Terminwunsch nicht mehr eindeutig. Bitte die Mail neu öffnen.")
+    w=fresh["wishes"][index]
+    if not w["waitlist"].get("offer"):raise ValueError("Für diesen Wunsch ist keine Nachrückliste vorgesehen (Absage, Schwangerschaft, manuelle Vergabe oder Suche über alle Raster).")
+    plan=nachruecker.planning(dav,fresh=True)
+    practitioners=[{"id":p["id"],"name":p.get("name","")} for p in plan["practitioners"] if isinstance(p,dict) and p.get("waitlists")]
+    if not practitioners:raise nachruecker.Fehler("VisitPlan liefert für keinen Behandler eine Nachrückliste. VisitPlan ab 0.5.21 nötig, und die Listen müssen dort angelegt sein.")
+    today=dt.datetime.now(dav.zone).date()
+    name,first=split_name(wording.full_name(parseaddr(ctx.get("sender",""))[0]))
+    email=parseaddr(ctx.get("to",""))[1]
+    hits,problems=nachruecker.existing(dav,plan,email) if email else ([],[])
+    out={"types":[{"code":t["code"],"name":t.get("name","")} for t in plan["types"] if isinstance(t,dict) and t.get("code")],
+            "practitioners":practitioners,"existing":hits,"problems":problems[:3],
+            "preset":{"type":plan_code(dav.cfg,plan,w["kind"]),"practitioner":plan_practitioner(plan,w.get("doctors")),
+                      "first":max(w.get("date_from") or today.isoformat(),today.isoformat()),
+                      "last":w.get("date_to") or (today+dt.timedelta(days=fresh["days"])).isoformat(),
+                      "urgent":bool(fresh.get("urgent")),"name":name,"vorname":first,"email":email}}
+    # J52: what staff named in the chat replaces what John read from the mail, after the same checks.
+    if isinstance(prefs,dict):
+        pre=out["preset"]
+        if isinstance(prefs.get("kind"),str) and prefs["kind"] in kinds(dav.cfg):pre["type"]=plan_code(dav.cfg,plan,prefs["kind"]) or pre["type"]
+        if isinstance(prefs.get("doctors"),list) and prefs["doctors"]:pre["practitioner"]=plan_practitioner(plan,[str(d) for d in prefs["doctors"]][:3]) or pre["practitioner"]
+        for key in ("first","last"):
+            if isinstance(prefs.get(key),str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}",prefs[key]):pre[key]=max(prefs[key],today.isoformat())
+        if prefs.get("urgent") is True:pre["urgent"]=True
+    return out
+
+class Waiting:
+    """One waiting-list entry for the reply staff sends: written before SMTP, removed if the mail does not go out."""
+    def __init__(self,dav,fresh,ctx,choice,recipient,lang,offers):
+        import nachruecker
+        self.nr=nachruecker;self.dav=dav
+        if not isinstance(choice,dict):raise ValueError("Angaben zur Nachrückliste ungültig.")
+        i=choice.get("index")
+        if type(i) is not int or not 0<=i<len(fresh["wishes"]) or not fresh["wishes"][i]["waitlist"].get("offer"):
+            raise ValueError("Nachrückliste: Der Terminwunsch wurde anders zugeordnet. Bitte erneut vormerken.")
+        plan=nachruecker.planning(dav)
+        today=dt.datetime.now(dav.zone).date()
+        day=lambda v:dt.date.fromisoformat(v) if isinstance(v,str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}",v) else None
+        first,last=day(choice.get("first")),day(choice.get("last"))
+        if not first or not last or first>last or last<today or last>today+dt.timedelta(days=730):
+            raise ValueError("Nachrückliste: frühestes und spätestes Datum prüfen (spätestens in zwei Jahren, nicht vor heute).")
+        first=max(first,today)
+        kind=choice.get("type")
+        if kind not in {t.get("code") for t in plan["types"] if isinstance(t,dict)}:raise ValueError("Nachrückliste: Terminart nicht in VisitPlan. Bitte neu auswählen.")
+        pid=choice.get("practitioner")
+        if not nachruecker.practitioner(plan,pid):raise ValueError("Nachrückliste: Behandler nicht in VisitPlan. Bitte neu auswählen.")
+        name,vorname=clean(choice.get("name",""),60),clean(choice.get("vorname",""),60)
+        if not name:raise ValueError("Nachrückliste: Bitte den Namen eintragen.")
+        self.code=secrets.token_hex(5).upper()
+        self.url=nachruecker.create(dav,plan,self.code,kind,pid,first.isoformat(),last.isoformat(),choice.get("urgent") is True,name,vorname,recipient)
+        words=wording.template(lang)
+        keep={k:words[k] for k in ("wl_subject","wl_ok","wl_ok_sms","wl_ok_only_sms","wl_off","wl_end","wl_f_mail","wl_f_sms","wl_f_mobile","hello","bye","ai_note") if k in words}
+        keep["greeting"]=wording.draft_phrases(lang)["greeting"]
+        try:
+            with contextlib.closing(journal()) as db,db:
+                db.execute("INSERT INTO waiter VALUES(?,?,?,?,?,?,?,?,?,?)",(self.code,ctx["source"],self.url,recipient,first.isoformat(),last.isoformat(),int(time.time()),"preparing",json.dumps(keep),""))
+        except sqlite3.Error:
+            self.abort();raise ValueError("Nachrückliste: Journal nicht beschreibbar.") from None
+        import html
+        text=words["wl_added"]+(" "+words["wl_keep"] if offers else "")+" "+words["wl_consent"]
+        body=words["wl_f_mail"]+": ja\n"+words["wl_f_sms"]+": nein\n"+words["wl_f_mobile"]+": \n"
+        self.plain="\n\n"+text+"\n"+words["wl_end"]
+        self.html=("<p>"+html.escape(text)+"</p><p>"
+                   +'<a href="'+html.escape(mail_link(self.sender(ctx),words["wl_yes_subject"]+" [NR "+self.code+"]",body),quote=True)+'">'+html.escape(words["wl_yes_link"])+"</a><br>"
+                   +'<a href="'+html.escape(mail_link(self.sender(ctx),words["wl_no_subject"]+" [NR-NEIN "+self.code+"]","\n"),quote=True)+'">'+html.escape(words["wl_no_link"])+"</a></p>"
+                   +"<p>"+html.escape(words["wl_end"])+"</p>")
+    @staticmethod
+    def sender(ctx):
+        from email.utils import parseaddr
+        return parseaddr(mailbox_sender())[1]
+    def commit(self):
+        try:
+            with contextlib.closing(journal()) as db,db:db.execute("UPDATE waiter SET state='sent' WHERE code=?",(self.code,))
+        except sqlite3.Error as error:print("Nachrückliste:",type(error).__name__,flush=True)
+    def abort(self):
+        try:self.nr.remove(self.dav,self.url)
+        except ValueError:
+            try:
+                with contextlib.closing(journal()) as db,db:
+                    db.execute("INSERT INTO notice VALUES(?,?)",(int(time.time()),"Nachrückliste: Die Antwort ging nicht hinaus, der Eintrag ließ sich aber nicht wieder entfernen. Bitte in VisitPlan löschen."))
+            except sqlite3.Error:pass
+        try:
+            with contextlib.closing(journal()) as db,db:db.execute("DELETE FROM waiter WHERE code=?",(self.code,))
+        except sqlite3.Error:pass
+
+def booked_waiter(db,dav,r,cmd,now):
+    """J51: booked with "and gladly earlier": an entry on VisitPlan's list until the day before, consent by mail given,
+    the booked appointment in X-VISITPLAN-HOLDS. Returns whether the entry was written; a failure is a notice."""
+    import nachruecker
+    s=json.loads(r["slot"])
+    today=dt.datetime.now(dav.zone).date()
+    last=dt.datetime.fromtimestamp(s["start"],dav.zone).date()-dt.timedelta(days=1)
+    if last<today:return False
+    try:
+        plan=nachruecker.planning(dav)
+        codes={str(x.get("code","")) for x in plan["types"] if isinstance(x,dict)}
+        raster=str(s.get("title","")).split(":")[0].strip()
+        kind=next((c for c in codes if c.casefold()==raster.casefold()),"") or plan_code(dav.cfg,plan,s.get("kind","allgemein"))
+        pid=plan_practitioner(plan,[s.get("doctor","")])
+        if not kind or not pid:raise nachruecker.Fehler("Terminart oder Behandler in VisitPlan nicht eindeutig.")
+        name,first=split_name(cmd[1])
+        number,sms=mobile_number(cmd[2]) if cmd[2] else ("",False)
+        sms=sms and cmd[3]=="ja"
+        holds_at=dt.datetime.fromtimestamp(s["start"],dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        code=secrets.token_hex(5).upper()
+        url=nachruecker.create(dav,plan,code,kind,pid,today.isoformat(),last.isoformat(),False,name,first,r["recipient"],number,
+                               ("ja","ja" if sms else "nein"),{"X-VISITPLAN-HOLDS":str(s.get("uid","")),"X-VISITPLAN-HOLDS-AT":holds_at})
+    except ValueError as error:
+        with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Termin gebucht, der Eintrag für einen früheren Termin ließ sich nicht anlegen. "+str(error)))
+        return False
+    words=dict(wording.DE,**s.get("receipt",{}))
+    with db:
+        db.execute("INSERT INTO waiter VALUES(?,?,?,?,?,?,?,?,?,?)",(code,r["source"],url,r["recipient"],today.isoformat(),last.isoformat(),now,"consented",
+                   json.dumps({k:words[k] for k in words if k.startswith(("wl_","no_")) or k in ("hello","bye","ai_note","greeting","months","weekdays","at_time")}),r["code"]))
+        db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Termin gebucht und für einen früheren Termin eingetragen (bis "+last.strftime("%d.%m.%Y")+")."))
+    return True
+
+def end_waiting(db,dav,code,now):
+    """J51/J54: the booked appointment was cancelled, so an entry waiting for an earlier one ends."""
+    import nachruecker
+    for r in db.execute("SELECT * FROM waiter WHERE holds=? AND state IN ('sent','consented')",(code,)).fetchall():
+        try:nachruecker.change(dav,r["url"],status="CANCELLED")
+        except ValueError as error:
+            with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Termin abgesagt, der Eintrag für einen früheren Termin ließ sich nicht beenden. "+str(error)))
+            continue
+        with db:db.execute("UPDATE waiter SET state='cancelled' WHERE code=?",(r["code"],))
+
+def shorten_waiting(db,dav,source,start):
+    """J48: she booked one of the offered appointments; only an earlier one helps her now."""
+    import nachruecker
+    rows=db.execute("SELECT * FROM waiter WHERE source=? AND state IN ('sent','consented')",(source,)).fetchall()
+    if not rows:return
+    day=(dt.datetime.fromtimestamp(start,dav.zone).date()-dt.timedelta(days=1)).isoformat()
+    for r in rows:
+        if day>=r["last"]:continue
+        try:
+            if day<r["first"]:
+                nachruecker.change(dav,r["url"],status="CANCELLED")
+                with db:db.execute("UPDATE waiter SET state='cancelled',last=? WHERE code=?",(day,r["code"]))
+                text="Nachrückliste: Termin gebucht, ein früherer ist nicht mehr möglich; Eintrag beendet."
+            else:
+                nachruecker.change(dav,r["url"],due=day)
+                with db:db.execute("UPDATE waiter SET last=? WHERE code=?",(day,r["code"]))
+                text="Nachrückliste: Termin gebucht; der Eintrag wartet jetzt nur noch auf einen Termin bis "+dt.date.fromisoformat(day).strftime("%d.%m.%Y")+"."
+        except ValueError as error:
+            text="Nachrückliste: Termin gebucht, das späteste Datum ließ sich nicht anpassen. "+str(error)
+        with db:db.execute("INSERT INTO notice VALUES(?,?)",(int(time.time()),text))
+
+def mobile_number(raw):
+    """A phone number as written, and whether a text message can reach it (J38: never a German landline)."""
+    raw=" ".join(str(raw or "").split())
+    if not re.fullmatch(r"\+?[\d /().-]{6,32}",raw) or len(re.sub(r"\D","",raw))<8:return "",False
+    digits=re.sub(r"\D","",raw)
+    if raw.startswith("+49") or digits.startswith("0049"):digits="0"+digits[2:] if raw.startswith("+") else "0"+digits[4:]
+    elif raw.startswith("+") or digits.startswith("00"):return raw,True
+    return raw,not digits.startswith("0") or digits.startswith(("015","016","017"))
+
+_waitseen={"next":0}
+
+def waitlist_replies(db,mailbox,now):
+    """J48: the prepared consent mail ([NR code]) or the way out ([NR-NEIN code]). Without the model: the code in the
+    subject, only from the address the reply went to, no automatic answer."""
+    import nachruecker
+    from outbound import special
+    # A consent can still be withdrawn with the link from the same mail, so consented entries are watched too.
+    rows={r["code"]:r for r in db.execute("SELECT * FROM waiter WHERE state IN ('sent','consented') AND created>?",(now-60*86400,))}
+    if not rows or _waitseen["next"]>time.monotonic():return
+    _waitseen["next"]=time.monotonic()+120
+    dav=client()
+    with mailbox() as (c,cfg,drafts):
+        c.normalise_times=False
+        for code,r in rows.items():
+            c.select_folder("INBOX",readonly=True)
+            for uid in sorted(set(c.search(["SUBJECT",code]))):
+                c.select_folder("INBOX",readonly=True)
+                meta=c.fetch([uid],["RFC822.SIZE"]).get(uid)
+                if not meta or meta[b"RFC822.SIZE"]>2*1024*1024:continue
+                msg=BytesParser(policy=policy.default).parsebytes(c.fetch([uid],["BODY.PEEK[]"])[uid][b"BODY[]"])
+                key="nr:"+hashlib.sha256((code+"|"+str(msg.get("Message-ID",""))+"|"+str(uid)).encode()).hexdigest()
+                if db.execute("SELECT 1 FROM reply_done WHERE key=?",(key,)).fetchone():continue
+                found=re.search(r"\[NR(-NEIN)?\s+"+code+r"\s*\]",str(msg.get("Subject","")))
+                senders=msg.get_all("From",[])
+                if (not found or len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
+                        or senders[0].addresses[0].addr_spec.casefold()!=r["recipient"].casefold()
+                        or str(msg.get("Auto-Submitted","no")).casefold()!="no"):continue
+                words=dict(wording.DE,**json.loads(r["words"] or "{}"))
+                text=plain_reply(msg)
+                labels={k:words[k] for k in ("wl_f_mail","wl_f_sms","wl_f_mobile")}
+                typed={}
+                for line in text.splitlines():
+                    for key_,label in [*labels.items(),*((k,wording.DE[k]) for k in labels),*((k,wording.EN[k]) for k in labels)]:
+                        if line.strip().casefold().startswith(label.casefold()+":"):typed.setdefault(key_,line.strip()[len(label)+1:].strip())
+                yes=lambda v:re.split(r"[\s,.!]",str(v or "").casefold(),maxsplit=1)[0] in {"ja","yes","oui","si","sí","evet","da","да","так","tak","x"}
+                if not found.group(1) and r["state"]=="consented":
+                    # A second consent mail changes nothing that is not already there; staff read it.
+                    with db:db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                    continue
+                if not found.group(1):
+                    # Consent is what she left in the prepared lines, never the link alone: "nein" stays "nein".
+                    by_mail=yes(typed.get("wl_f_mail"))
+                    number,sms=mobile_number(typed.get("wl_f_mobile",""))
+                    sms=sms and yes(typed.get("wl_f_sms"))
+                    if not by_mail and not sms:
+                        with db:
+                            db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                            db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Antwort über den Zustimmungslink ohne Zustimmung (E-Mail und SMS nicht „ja“). Nichts eingetragen; bitte die Mail lesen."))
+                        continue
+                try:
+                    if found.group(1):
+                        nachruecker.change(dav,r["url"],status="CANCELLED")
+                        state,lines,note_="cancelled",[words["wl_off"]],"Nachrückliste: Patientin hat sich per Mail ausgetragen."
+                    else:
+                        changes={"Angebot per Mail":"ja" if by_mail else "nein"}
+                        if number:changes["Telefon"]=number
+                        if sms:changes["Angebot per SMS"]="ja"
+                        nachruecker.change(dav,r["url"],fields=changes)
+                        state="consented"
+                        lines=[words["wl_ok_sms"] if by_mail and sms else words["wl_ok"] if by_mail else words.get("wl_ok_only_sms",wording.DE["wl_ok_only_sms"]),words["wl_end"]]
+                        note_="Nachrückliste: Zustimmung per Mail eingegangen (Angebot per E-Mail "+("ja" if by_mail else "nein")+", per SMS "+("ja" if sms else "nein")+")."
+                except ValueError as error:
+                    # Nextcloud away for a moment: the mail is read again on the next round, staff are told once.
+                    if getattr(error,"temporary",False):
+                        if key not in _waitseen.setdefault("told",set()):
+                            _waitseen["told"].add(key)
+                            with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Antwort der Patientin noch nicht eingetragen, John versucht es erneut. "+str(error)))
+                        continue
+                    with db:
+                        db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                        db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Die Antwort der Patientin ließ sich nicht eintragen. "+str(error)))
+                    continue
+                with db:
+                    db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                    db.execute("UPDATE waiter SET state=? WHERE code=?",(state,code))
+                    db.execute("INSERT INTO notice VALUES(?,?)",(now,note_))
+                try:
+                    if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+                    sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+                    receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])))
+                    if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
+                except Exception as error:
+                    print("Nachrückliste:",type(error).__name__,flush=True)
+                    with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Die Bestätigung an die Patientin konnte nicht gesendet werden."))
+                    continue
+                # J39: answered and nothing more in the mail: filed.
+                if not has_attachment(msg) and nothing_more(text,{**labels,**{k+"_de":wording.DE[k] for k in labels},**{k+"_en":wording.EN[k] for k in labels}},[senders[0].addresses[0].display_name]):
+                    file_done(c,drafts,uid,"Nachrückliste")
+
+# ---------------------------------------------------------------- J54: absagen oder verlegen per Klick
+
+def when_text_long(start,zone):
+    at=dt.datetime.fromtimestamp(start,zone)
+    return ("Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag")[at.weekday()]+at.strftime(", %d.%m.%Y, %H:%M Uhr")
+
+def change_pairs(cfg,code,s,zone,words):
+    """The two prepared mails of a booked appointment: cancel and move."""
+    from email.utils import parseaddr
+    w=dict(wording.DE,**words)
+    when=when_text_long(s["start"],zone)
+    own=parseaddr(cfg["sender"])[1]
+    return [(w["cx_link"],mail_link(own,w["cx_subject"]+" [ABSAGE "+code+"]",w["cx_body"].format(when=when)+"\n")),
+            (w["mv_link"],mail_link(own,w["mv_subject"]+" [VERLEGEN "+code+"]",w["mv_body"].format(when=when)+"\n"))]
+
+_links={"next":0}
+
+def link_changes(db,mailbox,now):
+    """[ABSAGE code]: the appointment is freed at once, without the model, on the conditions of J31.
+    [VERLEGEN code]: the appointment stays; staff get the mail prepared (J9, J28)."""
+    from outbound import special
+    if _links["next"]>time.monotonic():return
+    _links["next"]=time.monotonic()+120
+    rows={r["code"]:r for r in db.execute("SELECT * FROM offer WHERE state IN ('booked','cancelled')")}
+    if not rows:return
+    dav=None
+    with mailbox() as (c,cfg,drafts):
+        c.normalise_times=False
+        c.select_folder("INBOX",readonly=True)
+        since=dt.datetime.fromtimestamp(now-3*86400).date()
+        uids=set(c.search(["SINCE",since,"SUBJECT","[ABSAGE "]))|set(c.search(["SINCE",since,"SUBJECT","[VERLEGEN "]))
+        for uid in sorted(uids):
+            c.select_folder("INBOX",readonly=True)
+            meta=c.fetch([uid],["RFC822.SIZE","INTERNALDATE"]).get(uid)
+            if not meta or meta[b"RFC822.SIZE"]>2*1024*1024:continue
+            msg=BytesParser(policy=policy.default).parsebytes(c.fetch([uid],["BODY.PEEK[]"])[uid][b"BODY[]"])
+            found=re.search(r"\[(ABSAGE|VERLEGEN)\s+([0-9A-F]{10})\s*\]",str(msg.get("Subject","")))
+            if not found or found.group(2) not in rows:continue
+            verb,code=found.groups();r=rows[code]
+            key="link:"+hashlib.sha256((code+"|"+str(msg.get("Message-ID",""))+"|"+str(uid)).encode()).hexdigest()
+            if db.execute("SELECT 1 FROM reply_done WHERE key=?",(key,)).fetchone():continue
+            senders=msg.get_all("From",[])
+            if (len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
+                    or senders[0].addresses[0].addr_spec.casefold()!=r["recipient"].casefold()
+                    or str(msg.get("Auto-Submitted","no")).casefold()!="no"):continue
+            dav=dav or client()
+            s=json.loads(r["slot"])
+            when=when_text_long(s["start"],dav.zone)
+            arrived=meta[b"INTERNALDATE"]
+            arrived=(arrived if arrived.tzinfo else arrived.replace(tzinfo=dav.zone)).astimezone(dav.zone).strftime("%d.%m.%Y %H:%M")
+            done=lambda:db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+            if verb=="VERLEGEN":
+                with db:
+                    done()
+                    db.execute("INSERT INTO notice VALUES(?,?)",(now,"Verlegungswunsch per Link für den Termin am "+when+" ("+s.get("doctor",s["label"])+"). Der Termin bleibt bis zu einem neuen bestehen; die Mail liegt im Posteingang."))
+                continue
+            if r["state"]=="cancelled":
+                with db:done()
+                continue
+            if s["start"]<=now:
+                with db:
+                    done()
+                    db.execute("INSERT INTO notice VALUES(?,?)",(now,"Absage per Link nach Terminbeginn: Termin am "+when+", Mail eingegangen am "+arrived+". Nichts geändert."))
+                continue
+            try:freed=dav.cancel_entry(s,r["name"],freed=True,note="Abgesagt per Mail am "+dt.datetime.fromtimestamp(now,dav.zone).strftime("%d.%m.%Y %H:%M")+(" von "+r["name"] if r["name"] else ""))
+            except (OSError,ValueError,KeyError,TypeError) as error:
+                print("Absage per Link:",type(error).__name__,flush=True)
+                continue  # Nextcloud away for a moment: the next round tries again.
+            with db:done()
+            if not freed:
+                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Absage per Link: Der Termin am "+when+" konnte nicht freigegeben werden (Eintrag geändert?). Bitte im Kalender prüfen; die Mail liegt im Posteingang."))
+                continue
+            mark(db,code,"cancelled")
+            end_waiting(db,dav,code,now)
+            soon=s["start"]-now<48*3600
+            words=dict(wording.DE,**s.get("receipt",{}))
+            if words.get("greeting") and r["name"]:words=dict(words,hello=words["greeting"].format(name=r["name"]))
+            told=True
+            try:
+                if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+                sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+                receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),[words["cancelled"].format(when=dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M"))+" "+ai_text(words,"staff_more")],words)
+                if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
+            except Exception as error:
+                print("Absage per Link:",type(error).__name__,flush=True)
+                told=False
+            with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,("KURZFRISTIG FREI: " if soon else "")+"Absage per Link: Termin am "+when+" ("+s.get("doctor",s["label"])+") freigegeben."+(" Nachrücker anrufen." if soon else "")+("" if told else " Die Bestätigung an die Patientin konnte nicht gesendet werden.")))
+            text=plain_reply(msg)
+            sentences=[re.escape(w["cx_body"].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words)]
+            rest=" ".join(line for line in text.splitlines() if line.strip() and not SIGNATURE.match(line.strip()) and not any(re.fullmatch(x,line.strip(),re.I) for x in sentences))
+            if told and not has_attachment(msg) and not MORE.search(rest) and len(rest)<=160:
+                file_done(c,drafts,uid,"Absage per Link")
+
+_follow={"next":0}
+FOLLOW_BATCH=20
+
+def followups(db,mailbox,now):
+    """J54: bookings whose confirmation went out without the links get them once, in a short follow-up. Only when
+    switched on (followup_links), at most FOLLOW_BATCH a round, never within 24 hours of the appointment."""
+    from outbound import special
+    if settings().get("followup_links") is not True or _follow["next"]>time.monotonic():return
+    _follow["next"]=time.monotonic()+600
+    rows=[r for r in db.execute("SELECT offer.*,(SELECT mid FROM receipt WHERE receipt.code=offer.code ORDER BY at DESC LIMIT 1) AS receipt_mid FROM offer WHERE state='booked' AND code NOT IN (SELECT code FROM linked)")
+          if json.loads(r["slot"])["start"]>now+86400][:FOLLOW_BATCH]
+    if not rows:return
+    dav=client()
+    with mailbox() as (c,cfg,_):
+        sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+        for r in rows:
+            s=json.loads(r["slot"])
+            try:
+                if not dav.cancel_entry(s,r["name"],dry=True):
+                    with db:db.execute("INSERT OR IGNORE INTO linked VALUES(?,?)",(r["code"],now))
+                    continue
+            except (OSError,ValueError,KeyError,TypeError) as error:
+                print("Nachtrag:",type(error).__name__,flush=True)
+                return
+            words=dict(wording.DE,**s.get("receipt",{}))
+            if words.get("greeting") and r["name"]:words=dict(words,hello=words["greeting"].format(name=r["name"]))
+            when=when_text_long(s["start"],dav.zone)
+            line=words["fu_intro"].format(when=when,clinic=s.get("doctor",s["label"]))
+            try:
+                if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+                receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],r["receipt_mid"],[line,words["change_hint"]],
+                            dict(words,subject=words["fu_subject"].format(when=dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M"))),
+                            [(line,change_pairs(cfg,r["code"],s,dav.zone,words))])
+                if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
+            except Exception as error:
+                print("Nachtrag:",type(error).__name__,flush=True)
+                return
+            with db:db.execute("INSERT OR IGNORE INTO linked VALUES(?,?)",(r["code"],now))
+
+# ---------------------------------------------------------------- J53: Angebot an Nachrücker
+
+def spoken(ts,zone,words):
+    """"Dienstag, 8. Dezember, um 10:30 Uhr" in the language of the stored texts."""
+    w=dict(wording.DE,**words)
+    at=dt.datetime.fromtimestamp(ts,zone)
+    months,days=w["months"].split(),w["weekdays"].split()
+    if len(months)!=12 or len(days)!=7:months,days,w=wording.DE["months"].split(),wording.DE["weekdays"].split(),dict(w,at_time=wording.DE["at_time"])
+    return w["at_time"].format(day=days[at.weekday()],date=at.day,month=months[at.month-1],time=at.strftime("%H:%M"))
+
+def utc_ts(value):
+    try:return int(dt.datetime.strptime(str(value),"%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc).timestamp())
+    except ValueError:return 0
+
+ADDRESS_RE=re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
+_nr={"next":0,"answers":0,"told":set()}
+
+def short_when(ts,zone):
+    return dt.datetime.fromtimestamp(ts,zone).strftime("%d.%m. %H:%M")
+
+def nr_offers(db,mailbox,now):
+    """VisitPlan holds a freed slot for a waiter ("Anbieten" at the desk: IN-PROCESS with X-VISITPLAN-OFFER). John sends the
+    offer by mail when the waiter agreed to offers by mail; one mail per slot and entry (J53)."""
+    import nachruecker
+    from email.utils import parseaddr
+    if settings().get("mode")!="live" or _nr["next"]>time.monotonic():return
+    _nr["next"]=time.monotonic()+120
+    dav=client()
+    try:plan=nachruecker.planning(dav)
+    except ValueError:return
+    year=dt.datetime.now(dav.zone).year
+    found=[]
+    for p in plan["practitioners"]:
+        if not isinstance(p,dict):continue
+        for y,key in sorted((p.get("waitlists") or {}).items()):
+            if not str(y).isdigit() or int(y)<year:continue
+            try:
+                url=nachruecker.list_url(dav,key,p.get("name",""))
+                found+=[(dav.base+href if href.startswith("/") else href,props) for href,props in nachruecker.entries(dav,url)]
+            except ValueError as error:
+                print("Angebot an Nachrücker:",type(error).__name__,flush=True)
+    if not found:return
+    from outbound import special
+    with mailbox() as (c,cfg,_):
+        sent=None
+        for entry,props in found:
+            g=lambda n:nachruecker.get(props,n)
+            offer,until=g("X-VISITPLAN-OFFER"),utc_ts(g("X-VISITPLAN-OFFER-UNTIL"))
+            fields=nachruecker.template_get(g("DESCRIPTION"))
+            email=fields.get("E-Mail","")
+            if g("STATUS")!="IN-PROCESS" or not offer or until<=now or fields.get("Angebot per Mail","").casefold()!="ja" or not ADDRESS_RE.fullmatch(email):continue
+            if db.execute("SELECT 1 FROM nr_offer WHERE entry=? AND offer_uid=?",(entry,offer)).fetchone():continue
+            try:slot=dav.find_uid(offer)
+            except (OSError,ValueError) as error:
+                print("Angebot an Nachrücker:",type(error).__name__,flush=True);continue
+            if not slot or slot[2]<=now:
+                if (entry,offer) not in _nr["told"]:
+                    _nr["told"].add((entry,offer))
+                    with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Angebot an Nachrücker: Den festgehaltenen Platz findet John in seinen Kalendern nicht. Bitte vom Empfang anbieten."))
+                continue
+            known=db.execute("SELECT words FROM waiter WHERE url=?",(entry,)).fetchone()
+            words=dict(wording.DE,**json.loads(known["words"] if known and known["words"] else "{}"))
+            holds_uid,holds_at=g("X-VISITPLAN-HOLDS"),utc_ts(g("X-VISITPLAN-HOLDS-AT"))
+            name=" ".join(x for x in (fields.get("Vorname",""),fields.get("Name","")) if x)
+            if name and words.get("greeting"):words["hello"]=words["greeting"].format(name=name)
+            until=min(until,slot[2])
+            when,till=spoken(slot[2],dav.zone,words),spoken(until,dav.zone,words)
+            code=secrets.token_hex(5).upper()
+            if holds_uid and holds_at>now:
+                lines=[words["no_offer_intro"].format(when=when),words["no_offer_old"].format(old=spoken(holds_at,dav.zone,words)),
+                       words["no_offer_until"].format(until=till)+" "+words["no_offer_keep"]]
+                labels=(words["no_ok_link"],words["no_no_link"])
+            else:
+                holds_uid,holds_at="",0
+                lines=[words["no_offer_none"].format(when=when,until=till)]
+                labels=(words["no_ok_link_new"],words["no_no_link_new"])
+            lines.append(words["wl_end"])
+            own=parseaddr(cfg["sender"])[1]
+            subject=words["no_offer_subject"].format(when=short_when(slot[2],dav.zone))
+            pairs=[(labels[0],mail_link(own,subject+" [NR-OK "+code+"]",words["no_ok_body"].format(when=when)+"\n")),
+                   (labels[1],mail_link(own,subject+" [NR-NO "+code+"]",words["no_no_body"]+"\n"))]
+            try:
+                if email.casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+                sent=sent or special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),email,None,lines,dict(words,subject=subject),[(lines[0],pairs)])
+                if sent:c.append(sent,mail.as_bytes(),flags=[b"\\Seen"])
+            except Exception as error:
+                print("Angebot an Nachrücker:",type(error).__name__,flush=True)
+                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Angebot an Nachrücker: Die Mail ging nicht hinaus. Bitte vom Empfang anbieten."))
+                continue
+            with db:
+                db.execute("INSERT INTO nr_offer VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(code,entry,offer,slot[0],slot[1],slot[2],email,until,holds_uid,holds_at,"sent",json.dumps(dict(words,name=name)),now))
+                db.execute("INSERT INTO notice VALUES(?,?)",(now,"Angebot an Nachrücker per Mail verschickt: Platz am "+dt.datetime.fromtimestamp(slot[2],dav.zone).strftime("%d.%m.%Y %H:%M")+", Antwort bis "+short_when(until,dav.zone)+"."))
+
+def nr_back(dav,r):
+    """No, or the time ran out: the slot is free again, the entry waits again and this slot counts as declined."""
+    import nachruecker
+    try:dav.held_slot(r["cal"],r["href"],"release",r["start"])
+    except (OSError,ValueError) as error:print("Antwort eines Nachrückers:",type(error).__name__,flush=True)
+    raw,_=nachruecker.call(dav,"GET",r["entry"],None,None,"Eintrag der Nachrückliste lesen")
+    declined=nachruecker.get(nachruecker.todo_part(raw)[1],"X-VISITPLAN-DECLINED")
+    nachruecker.change(dav,r["entry"],status="NEEDS-ACTION",drop=("X-VISITPLAN-OFFER","X-VISITPLAN-OFFER-UNTIL"),
+                       extra={"X-VISITPLAN-DECLINED":" ".join(x for x in (declined,r["offer_uid"]) if x)})
+
+NR_STATES={"accepted":"früheren Termin angenommen","declined":"bisherigen Termin behalten","expired":"zu spät, Angebot abgelaufen"}
+
+def nr_answers(db,mailbox,now):
+    """[NR-OK code] / [NR-NO code] from the address the offer went to, without the model. The first decision counts;
+    every answer ends with the appointment that applies now (J53)."""
+    import nachruecker
+    from outbound import special
+    if _nr["answers"]>time.monotonic():return
+    _nr["answers"]=time.monotonic()+120
+    if not db.execute("SELECT 1 FROM nr_offer WHERE created>?",(now-14*86400,)).fetchone():return
+    dav=client()
+    # The time ran out: back to the list, silently; the offer said what happens.
+    for r in db.execute("SELECT * FROM nr_offer WHERE state='sent' AND until<=?",(now,)).fetchall():
+        try:nr_back(dav,r)
+        except ValueError as error:
+            if getattr(error,"temporary",False):continue
+            with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Angebot an Nachrücker abgelaufen, Rückgabe gescheitert. "+str(error)))
+        with db:
+            db.execute("UPDATE nr_offer SET state='lapsed' WHERE code=?",(r["code"],))
+            db.execute("INSERT INTO notice VALUES(?,?)",(now,"Angebot an Nachrücker abgelaufen: Platz am "+dt.datetime.fromtimestamp(r["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+" wieder frei."))
+    rows={r["code"]:r for r in db.execute("SELECT * FROM nr_offer WHERE created>?",(now-14*86400,))}
+    with mailbox() as (c,cfg,drafts):
+        c.normalise_times=False
+        c.select_folder("INBOX",readonly=True)
+        since=dt.datetime.fromtimestamp(now-14*86400).date()
+        for uid in sorted(set(c.search(["SINCE",since,"SUBJECT","[NR-OK "]))|set(c.search(["SINCE",since,"SUBJECT","[NR-NO "]))):
+            c.select_folder("INBOX",readonly=True)
+            meta=c.fetch([uid],["RFC822.SIZE"]).get(uid)
+            if not meta or meta[b"RFC822.SIZE"]>2*1024*1024:continue
+            msg=BytesParser(policy=policy.default).parsebytes(c.fetch([uid],["BODY.PEEK[]"])[uid][b"BODY[]"])
+            hit=re.search(r"\[NR-(OK|NO)\s+([0-9A-F]{10})\s*\]",str(msg.get("Subject","")))
+            if not hit or hit.group(2) not in rows:continue
+            verb,code=hit.groups();r=rows[code]
+            key="nro:"+hashlib.sha256((code+"|"+str(msg.get("Message-ID",""))+"|"+str(uid)).encode()).hexdigest()
+            if db.execute("SELECT 1 FROM reply_done WHERE key=?",(key,)).fetchone():continue
+            senders=msg.get_all("From",[])
+            if (len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
+                    or senders[0].addresses[0].addr_spec.casefold()!=r["recipient"].casefold()
+                    or str(msg.get("Auto-Submitted","no")).casefold()!="no"):continue
+            words=dict(wording.DE,**json.loads(r["words"] or "{}"))
+            new=spoken(r["start"],dav.zone,words)
+            old=spoken(r["holds_at"],dav.zone,words) if r["holds_uid"] else ""
+            state=r["state"];lines=[];note_=""
+            try:
+                if state=="lapsed":
+                    lines=[words["no_expired"]]   # she answers after the time ran out: she learns that, and what applies
+                elif state!="sent":
+                    lines=[words["no_already"]]
+                elif verb=="OK" and now<r["until"] and dav.held_slot(r["cal"],r["href"],"confirm",r["start"]):
+                    nachruecker.change(dav,r["entry"],status="COMPLETED",drop=("X-VISITPLAN-OFFER","X-VISITPLAN-OFFER-UNTIL"),extra={"X-VISITPLAN-BOOKED":r["offer_uid"]})
+                    state="accepted";lines=[words["no_ok_done"].format(when=new)]
+                    if r["holds_uid"]:
+                        # Order agreed with VisitPlan: first the earlier one is booked, then the later one is freed.
+                        try:freed=dav.release_uid(r["holds_uid"],r["holds_at"],words.get("name",""),(words.get("name","")+", früherer Termin angenommen").strip(", "))
+                        except (OSError,ValueError):freed=None
+                        when_old=dt.datetime.fromtimestamp(r["holds_at"],dav.zone).strftime("%d.%m.%Y %H:%M")
+                        if freed:lines.append(words["no_ok_old_freed"].format(old=old))
+                        elif freed is None:
+                            lines.append(words["no_ok_old_open"].format(old=old))
+                            note_="Nachrücker hat einen früheren Termin angenommen; der bisherige am "+when_old+" ließ sich nicht freigeben. Bitte freigeben."
+                        else:
+                            lines.append(words["no_ok_old_changed"].format(old=old))
+                            note_="Nachrücker hat einen früheren Termin angenommen; der bisherige Termin am "+when_old+" sieht anders aus als beim Angebot. Bitte klären."
+                elif verb=="OK":
+                    nr_back(dav,r);state="expired";lines=[words["no_expired"]]
+                else:
+                    nr_back(dav,r);state="declined";lines=[words["no_kept"]]
+            except ValueError as error:
+                if getattr(error,"temporary",False):continue  # Nextcloud away for a moment: the next round tries again
+                with db:
+                    db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                    db.execute("INSERT INTO notice VALUES(?,?)",(now,"Antwort eines Nachrückers ließ sich nicht verarbeiten. "+str(error)))
+                continue
+            # The one line that always ends the answer: which appointment applies now.
+            lines.append(words["no_now"].format(when=new) if state=="accepted" else words["no_now"].format(when=old) if old and r["holds_at"]>now else words["no_none"])
+            with db:
+                db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                db.execute("UPDATE nr_offer SET state=? WHERE code=?",(state,code))
+                db.execute("INSERT INTO notice VALUES(?,?)",(now,note_ or "Antwort eines Nachrückers: "+NR_STATES.get(state if state!=r["state"] else "","schon beantwortet")+" (Platz am "+dt.datetime.fromtimestamp(r["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+")."))
+            try:
+                if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+                sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])))
+                if sent:c.append(sent,mail.as_bytes(),flags=[b"\\Seen"])
+            except Exception as error:
+                print("Antwort eines Nachrückers:",type(error).__name__,flush=True)
+                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Antwort an den Nachrücker konnte nicht gesendet werden."))
+                continue
+            text=plain_reply(msg)
+            prepared=[re.escape(w[k].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words) for k in ("no_ok_body","no_no_body")]
+            rest=" ".join(l.strip() for l in text.splitlines() if l.strip() and not SIGNATURE.match(l.strip()) and not any(re.fullmatch(x,l.strip(),re.I) for x in prepared))
+            if not note_ and not has_attachment(msg) and not MORE.search(rest) and len(rest)<=160:file_done(c,drafts,uid,"Antwort eines Nachrückers")
+
+def mailbox_sender():
+    box=boxes.current.get()
+    return box["config"]["sender"] if box else ""
+
+@contextlib.contextmanager
+def waitlist_only(ctx,msg,recipient,choice):
+    """A reply without appointments that only puts the person on the waiting list."""
+    if not enabled():raise ValueError("Für dieses Postfach ist die Kalendersuche nicht aktiviert.")
+    dav=client()
+    if dav.cfg["mode"]!="live":raise ValueError("Vorschau aktiv. Die Nachrückliste ist erst im Livebetrieb möglich.")
+    if not isinstance(choice,dict):raise ValueError("Angaben zur Nachrückliste ungültig.")
+    days=choice.get("days")
+    fresh=search(ctx,days if type(days) is int else None,choice.get("override"))
+    waiting=Waiting(dav,fresh,ctx,choice,recipient,fresh["lang"],False)
+    done=False
+    def accepted():
+        nonlocal done
+        done=True
+        waiting.commit()
+    try:
+        original=msg.get_content().rstrip()
+        found=re.search(wording.CLOSING,original)
+        before,after=(original[:found.start()].rstrip(),original[found.start():]) if found else (original,wording.template(fresh["lang"])["bye"])
+        msg.set_content(before+waiting.plain+"\n\n"+after.lstrip("\n"))
+        import html
+        block=lambda part:html.escape(part).replace("\n","<br>\n")
+        msg.add_alternative("<html><body>"+block(before+"\n\n")+waiting.html+block(after.lstrip("\n"))+"</body></html>",subtype="html")
+        try:yield accepted
+        except Uncertain:
+            done=True
+            raise
+    finally:
+        if not done:waiting.abort()
 
 class Uncertain(ValueError):pass
 
@@ -1389,6 +2152,7 @@ def cancel_by_mail(db,mailbox,now):
                     with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Absage per Mail: Der Termin am "+when+" konnte nicht freigegeben werden (Eintrag geändert?). Bitte im Kalender prüfen."))
                     continue
                 mark(db,r["code"],"cancelled")
+                end_waiting(db,dav,r["code"],now)
                 told=True
                 try:
                     words=dict(wording.DE,**s.get("receipt",{}))
@@ -1413,13 +2177,25 @@ def ai_text(words,key):
     """J43 texts. Confirmations of offers made before 0.7.0 lack them: German if the offer was German, else English."""
     return words.get(key) or (wording.DE if words.get("bye")==wording.DE["bye"] else wording.EN)[key]
 
-def ack(cfg,password,recipient,mid,lines,words):
-    """A mail John sends without a click of staff. It always ends with the AI note before the closing (J43)."""
+def ack(cfg,password,recipient,mid,lines,words,links=None):
+    """A mail John sends without a click of staff. It always ends with the AI note before the closing (J43).
+    links: (line, [(label, mailto)]) pairs; the plain part keeps the lines, the HTML part adds the links under them (J54)."""
     msg=EmailMessage(policy=policy.SMTP)
     msg["From"]=cfg["sender"];msg["To"]=recipient;msg["Subject"]=words["subject"]
     msg["Date"]=formatdate(localtime=True);msg["Message-ID"]=make_msgid()
     if mid:msg["In-Reply-To"]=mid
     msg.set_content(words["hello"]+"\n\n"+"\n".join(lines)+"\n\n"+ai_text(words,"ai_note")+"\n\n"+words["bye"])
+    if links:
+        import html
+        e=html.escape
+        block=lambda s:e(s).replace("\n","<br>\n")
+        body=[]
+        for line in lines:
+            body.append("<p>"+block(line)+"</p>")
+            for anchor,pairs in links:
+                if anchor==line and pairs:
+                    body.append("<p>"+" &nbsp; ".join('<a href="'+e(url,quote=True)+'">'+e(label)+"</a>" for label,url in pairs)+"</p>")
+        msg.add_alternative("<html><body><p>"+block(words["hello"])+"</p>"+"".join(body)+"<p>"+block(ai_text(words,"ai_note"))+"</p><p>"+block(words["bye"])+"</p></body></html>",subtype="html")
     with contextlib.closing(smtplib.SMTP(cfg.get("smtp_host") or cfg["host"],587,timeout=30)) as smtp:
         smtp.starttls(context=ssl.create_default_context())
         smtp.login(cfg["username"],password)
@@ -1511,6 +2287,16 @@ def maintain(mailbox):
             except Exception as error:print("Absage per Mail:",type(error).__name__,flush=True)
             try:cancel_incoming(db,mailbox,now)
             except Exception as error:print("Absage im Posteingang:",type(error).__name__,flush=True)
+            try:waitlist_replies(db,mailbox,now)
+            except Exception as error:print("Nachrückliste:",type(error).__name__,flush=True)
+            try:link_changes(db,mailbox,now)
+            except Exception as error:print("Absage per Link:",type(error).__name__,flush=True)
+            try:followups(db,mailbox,now)
+            except Exception as error:print("Nachtrag:",type(error).__name__,flush=True)
+            try:nr_offers(db,mailbox,now)
+            except Exception as error:print("Angebot an Nachrücker:",type(error).__name__,flush=True)
+            try:nr_answers(db,mailbox,now)
+            except Exception as error:print("Antwort eines Nachrückers:",type(error).__name__,flush=True)
             rows=db.execute("SELECT * FROM offer WHERE state='sent' ORDER BY created").fetchall()
             if not rows:return
             dav=client()
@@ -1543,7 +2329,7 @@ def maintain(mailbox):
                         if len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1:continue
                         if senders[0].addresses[0].addr_spec.casefold()!=r0["recipient"].casefold():continue
                         if str(msg.get("Auto-Submitted","no")).casefold()!="no":continue
-                        text=plain_reply(msg); lines=[]; booked=[]; patient_names=[]; before=set(handled); trouble=False
+                        text=plain_reply(msg); lines=[]; booked=[]; patient_names=[]; before=set(handled); trouble=False; change_links=[]; wants_nr=[]
                         by_wish={}
                         for candidate in group:
                             if candidate["code"] in handled:continue
@@ -1639,11 +2425,13 @@ def maintain(mailbox):
                                 try:release(db,alt,dav)
                                 except ValueError:pass  # release() has flagged the calendar conflict for staff.
                             booked.append(code)
+                            if code in nr_codes(str(msg.get("Subject",""))) or (s.get("nr") and not direct_hit and quote_of("",text)):wants_nr.append((code,cmd))
                             with db:db.execute("UPDATE offer SET name=? WHERE code=?",(cmd[1],code))
                             if cmd[1] not in patient_names:patient_names.append(cmd[1])
                             when=dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M %Z")
                             words=s.get("receipt",wording.DE)
                             lines.append(words["booked"].format(name=cmd[1],when=when,clinic=s.get("doctor",s["label"])))
+                            change_links.append((lines[-1],change_pairs(cfg,code,s,dav.zone,words)))
                             if not cmd[2]:lines.append(words["missing"])
                             if s.get("old"):
                                 # A confirmed move: the existing appointment is given up now, not earlier.
@@ -1661,9 +2449,16 @@ def maintain(mailbox):
                             sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
                             if not sent:raise ValueError("Gesendet-Ordner unklar.")
                             if words.get("greeting"):words=dict(words,hello=words["greeting"].format(name=", ".join(patient_names)))
-                            receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r0["recipient"],msg.get("Message-ID"),lines,words)
+                            for code,cmd in wants_nr:
+                                row=next(r for r in group if r["code"]==code)
+                                if booked_waiter(db,dav,row,cmd,now):lines.append(dict(wording.DE,**words)["wl_booked"])
+                            if change_links:lines.append(dict(wording.DE,**words)["change_hint"])
+                            receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r0["recipient"],msg.get("Message-ID"),lines,words,change_links)
                             c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
                             for code in booked:mark(db,code,"booked")
+                            with db:db.executemany("INSERT OR IGNORE INTO linked VALUES(?,?)",[(code,now) for code in booked])
+                            try:shorten_waiting(db,dav,r0["source"],min(json.loads(r["slot"])["start"] for r in group if r["code"] in booked))
+                            except Exception as error:print("Nachrückliste:",type(error).__name__,flush=True)
                             if receipt.get("Message-ID"):
                                 with db:db.executemany("INSERT INTO receipt VALUES(?,?,?)",[(str(receipt["Message-ID"]).strip(),code,now) for code in booked])
                         if interpreted:

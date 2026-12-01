@@ -105,7 +105,8 @@ def vp_fill(ev,name,first,extra,note):
     values=dict(extra,name=name,vorname=first,anmerkung=note)
     ev_desc=vp_set(ev.get("DESCRIPTION",""),values)
     code=vp_code(ev)
-    for k in ("DESCRIPTION","SUMMARY","X-VISITPLAN-STATE","X-VISITPLAN-FREED","X-VISITPLAN-FREED-BY")+VP_PERSON:ev.pop(k,None)
+    # FREED and FREED-BY stay: VisitPlan clears them when it saves the booking and keeps the refill time (Abstimmung 30.11.2026).
+    for k in ("DESCRIPTION","SUMMARY","X-VISITPLAN-STATE")+VP_PERSON:ev.pop(k,None)
     ev.add("DESCRIPTION",ev_desc)
     ev.add("X-VISITPLAN-STATE","booked")
     ev.add("SUMMARY",(code+": "+" ".join(v for v in (first,name) if v)).strip()+("; "+note if note else ""))
@@ -350,8 +351,9 @@ class DAV:
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
-    def cancel_entry(self,slot,name):
-        """The patient cancels an appointment John booked: back to its raster, only if the entry still looks as it was booked."""
+    def cancel_entry(self,slot,name,freed=False,dry=False,note=""):
+        """The patient cancels an appointment John booked: back to its raster, only if the entry still looks as it was booked.
+        freed: visible as freed (J45, J54); dry: only check that it still looks so."""
         url=self.url(slot["cal"],slot["href"])
         raw,headers=self.request("GET",url)
         tag=headers.get("ETag","")
@@ -361,11 +363,18 @@ class DAV:
         for ev in cal.walk("VEVENT"):
             if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE"):continue
             if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY",""))!=expected:continue
+            if dry:return True
             if is_vp(ev):vp_clear(ev,(name+", " if name else "")+"Absage per Mail")
             else:
                 raster=re.match(r"\s*([^\s:]{1,12}:)",str(ev.get("SUMMARY","")))
                 if not raster:return False
-                self.clear_entry(ev,raster.group(1))
+                before=str(ev.get("COLOR",""))
+                self.clear_entry(ev,raster.group(1),note)
+                if freed:
+                    for k in ("COLOR","X-JOHM-RELEASED","X-JOHM-COLOR-BEFORE"):ev.pop(k,None)
+                    if self.cfg.get("freed_color"):ev.add("COLOR",self.cfg["freed_color"])
+                    ev.add("X-JOHM-RELEASED",datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+                    if before:ev.add("X-JOHM-COLOR-BEFORE",before)
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
@@ -392,6 +401,68 @@ class DAV:
             if not tag.startswith('"'):raise ValueError("Kalender liefert keinen starken ETag.")
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
         return done
+    # --- J53: the slot VisitPlan holds for a waiter, and the appointment the waiter already has.
+    def find_uid(self,uid):
+        """(calendar, href, start, end) of the single entry with this UID in the configured calendars, or None."""
+        if not isinstance(uid,str) or not re.fullmatch(r"[\w@.:+-]{1,200}",uid):return None
+        xml=(f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR">'
+             f'<c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">{uid}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>')
+        hits=[]
+        for name,entry in self.calendars.items():
+            if entry.get("blocks_only"):continue
+            raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
+            for row in ET.fromstring(raw).findall(D+"response"):
+                data=row.findtext(".//"+C+"calendar-data")
+                if not data:continue
+                for ev in Calendar.from_ical(data).walk("VEVENT"):
+                    if str(ev.get("UID",""))==uid and not any(k in ev for k in ("RRULE","RDATE")):
+                        a,b=interval(ev,self.zone)
+                        hits.append((name,row.findtext(D+"href"),a,b))
+        return hits[0] if len(hits)==1 else None
+    def held_slot(self,cal,href,action,start,by=""):
+        """VisitPlan holds the slot for a waiter (name in the template, Anmerkung "Reserviert bis …").
+        confirm: the note goes, the booking stays. release: the template is emptied, the slot is free again."""
+        url=self.url(cal,href)
+        raw,headers=self.request("GET",url)
+        tag=headers.get("ETag","")
+        if not tag.startswith('"'):raise ValueError("Kalender liefert keinen starken ETag.")
+        cal_=Calendar.from_ical(raw)
+        ev=next((e for e in cal_.walk("VEVENT") if is_vp(e) and interval(e,self.zone)[0]==start),None)
+        if ev is None or vp_free(ev):return False
+        if action=="confirm":
+            desc=vp_set(ev.get("DESCRIPTION",""),{"anmerkung":""})
+            for k in ("DESCRIPTION","X-VISITPLAN-NOTE"):ev.pop(k,None)
+            ev.add("DESCRIPTION",desc)
+            ev.pop("SUMMARY",None);f=vp_fields(desc)
+            ev.add("SUMMARY",vp_code(ev)+": "+" ".join(v for v in (f.get("vorname",""),f.get("name","")) if v))
+        else:vp_clear(ev,by)
+        ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
+        self.request("PUT",url,cal_.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
+        return True
+    def release_uid(self,uid,start,name,by):
+        """Free the appointment a waiter gives up for an earlier one: only if it still starts then and carries the name."""
+        hit=self.find_uid(uid)
+        if not hit or hit[2]!=start:return False
+        cal,href,a,b=hit
+        url=self.url(cal,href)
+        raw,headers=self.request("GET",url)
+        tag=headers.get("ETag","")
+        if not tag.startswith('"'):return False
+        cal_=Calendar.from_ical(raw)
+        ev=next((e for e in cal_.walk("VEVENT") if interval(e,self.zone)[0]==start),None)
+        if ev is None:return False
+        words=[w.casefold() for w in str(name).split() if len(w)>1]
+        if is_vp(ev):
+            f=vp_fields(ev.get("DESCRIPTION",""))
+            if vp_free(ev) or not all(w in (f.get("vorname","")+" "+f.get("name","")).casefold() for w in words):return False
+            vp_clear(ev,by)
+        else:
+            title=str(ev.get("SUMMARY",""))
+            raster=re.match(r"\s*([^\s:]{1,12}:)",title)
+            if not raster or not all(re.search(r"(?<!\w)"+re.escape(w)+r"(?!\w)",title.casefold()) for w in words):return False
+            self.clear_entry(ev,raster.group(1),"Abgesagt am "+datetime.now(self.zone).strftime("%d.%m.%Y %H:%M")+" – "+by)
+        self.request("PUT",url,cal_.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
+        return True
     def agenda(self,start,end):
         """Every entry in the window, for staff questions in the local chat. Read only."""
         stamp=lambda t: datetime.fromtimestamp(t,UTC).strftime("%Y%m%dT%H%M%SZ")
