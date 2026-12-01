@@ -111,7 +111,14 @@ def model_result(msg, body, rules):
             if category != "entwurf":return category,text.strip()
             if text.strip():
                 from wording import draft_phrases,with_contact,addressed
-                return category,addressed(with_contact(text.strip(),draft_phrases(obj["lang"])["contact"]),obj["lang"],str(msg.get("Reply-To") or msg.get("From") or ""))
+                to=str(msg.get("Reply-To") or msg.get("From") or "")
+                # J66: no question for a phone number the practice already has.
+                try:
+                    import appointments
+                    known=appointments.phone_known({"to":to})
+                except Exception:
+                    known=False
+                return category,addressed(text.strip() if known else with_contact(text.strip(),draft_phrases(obj["lang"])["contact"]),obj["lang"],to)
     except (KeyError, ValueError, TypeError):
         pass
     return "pruefen", ""

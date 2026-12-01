@@ -598,6 +598,35 @@ class DAV:
             # Free means: an untouched raster entry such as "Termin:" that no block note covers.
             r["free"]=bool(r["raster"] and re.fullmatch(r"[^\s:]{1,12}:",r["title"]) and not self.closed(r["start"]) and not any(r["start"]<b and a<r["end"] for a,b in blocked))
         return sorted(rows,key=lambda r:(r["start"],r["calendar"]))
+    def contacts(self,start,end):
+        """J66: booked entries with a phone number in the window: start, title, calendar, VisitPlan e-mail, phone, SMS line.
+        Read only; series and free slots are left out."""
+        stamp=lambda t: datetime.fromtimestamp(t,UTC).strftime("%Y%m%dT%H%M%SZ")
+        limits=f'start="{stamp(start)}" end="{stamp(end)}"'
+        xml=f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range {limits}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>'
+        out=[]
+        for name,entry in self.calendars.items():
+            if entry.get("blocks_only"):continue
+            raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
+            root=ET.fromstring(raw)
+            if root.tag!=D+"multistatus":raise ValueError("Ungültige CalDAV-Antwort.")
+            for row in root.findall(D+"response"):
+                data=next((ps.findtext(D+"prop/"+C+"calendar-data") for ps in row.findall(D+"propstat") if " 200 " in (ps.findtext(D+"status") or "") and ps.findtext(D+"prop/"+C+"calendar-data")),None)
+                if not data:continue
+                for ev in Calendar.from_ical(data).walk("VEVENT"):
+                    if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE") or norm(ev.get("STATUS",""))=="cancelled":continue
+                    if is_vp(ev):
+                        if vp_free(ev) or vp_skip(ev):continue
+                        f=vp_fields(ev.get("DESCRIPTION",""))
+                        phone,sms,email=f.get("telefon",""),f.get("sms",""),f.get("email","")
+                    else:
+                        lines=str(ev.get("DESCRIPTION","")).splitlines()
+                        pick=lambda label:next((l.split(":",1)[1].strip() for l in lines if re.match(r"\s*"+label+r":",l)),"")
+                        phone,sms,email=pick("Telefon"),pick("SMS-Erinnerung"),""
+                    if not re.search(r"\d{6}",re.sub(r"\D","",phone)):continue
+                    out.append(dict(start=interval(ev,self.zone)[0],title=vp_title(ev) if is_vp(ev) else " ".join(str(ev.get("SUMMARY","")).split()),
+                                    cal=name,email=email.strip().casefold(),phone=phone.strip(),sms=sms.strip().casefold()))
+        return out
     def held_available(self,slot,code,expected):
         possible=self.scan(slot["start"],slot["end"],held=code)
         if not any(s["id"]==slot["id"] for s in possible):return False

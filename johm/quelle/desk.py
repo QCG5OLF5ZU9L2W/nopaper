@@ -391,7 +391,8 @@ def discuss(item,p):
     if not result.get("done") or result.get("done_reason")=="length":
         raise ValueError("Antwort unvollständig. Bitte die Anweisung kürzen.")
     text=result["message"]["content"]
-    if patient_reply:text=wording.addressed(wording.with_contact(text,contact),lang,ctx.get("to",""))
+    # J66: no question for a phone number the practice already has.
+    if patient_reply:text=wording.addressed(text if appointments.phone_known(ctx) else wording.with_contact(text,contact),lang,ctx.get("to",""))
     return {"text":bounded(text,8000),"patientReply":bool(patient_reply)}
 
 @web.middleware
