@@ -1,0 +1,102 @@
+# Johm Kalender
+
+[Deutsch](README.md) | **English**
+
+This is a translation. The German `README.md` is the authoritative version.
+
+Extension of the mail workstation `nopaper-mail` for medical practices: it recognises appointment
+requests in incoming mail, proposes free slots from a Nextcloud calendar, holds them when the offer is
+sent and books them after the patient confirms. Everything runs locally with a language model through
+Ollama.
+
+**Status:** being trialled at a reference installation. Almost everything is checked with offline
+tests only. What John does in a practice, described for people: [`USE-CASES.en.md`](USE-CASES.en.md).
+Decisions and open points are in [`AGENTS.md`](AGENTS.md), changes in [`CHANGELOG.md`](CHANGELOG.md)
+(both in German).
+
+**Not a medical device.** The medical assistant checks every draft and every offer before it goes out.
+
+## Requirements
+
+- The mail workstation `nopaper-mail` in the version whose checksums are listed in
+  `quelle/original.sha256`. It is **not** part of this repository.
+- A Nextcloud calendar with schedule entries whose title means "free" (e.g. `Termin:`), and a
+  Nextcloud user with write access to it.
+- Ollama with the model from the configuration.
+
+## Install and update
+
+Installation always comes from a git working copy of `main` (J40), never from a script passed around
+and never from a branch. Changes only arrive through a merged pull request into `main`.
+
+Everything runs as root because the clone lives under `/root/johm`. So start with `sudo -i`.
+
+Once, on the server of the mail workstation:
+
+```
+sudo -i
+git clone https://github.com/QCG5OLF5ZU9L2W/nopaper /root/johm
+```
+
+Every installation and update:
+
+```
+sudo -i
+cd /root/johm && git switch main && git pull --ff-only
+git log -1 --oneline                         # this is what gets installed
+bash johm/werkzeuge/installer-bauen.sh
+bash johm/johm-kalender-install.sh --check   # checks configuration and calendar, does not touch the service
+bash johm/johm-kalender-install.sh           # installs and switches over
+exit
+```
+
+Switch off (as root): `bash johm/johm-kalender-install.sh --rollback`. An older version: after
+`git switch --detach <commit>` the same steps, then `git switch main`.
+
+Nothing is changed in the clone on the server; otherwise `git pull --ff-only` stops. The generated
+`johm-kalender-install.sh` is not versioned.
+
+On the first run the script creates `/etc/nopaper-mail/kalender.json` from the example configuration.
+It must be filled in before the second run.
+
+## Settings in the browser
+
+Under `/johm/admin`, everyone allowed to work on a mailbox with a calendar (and Open WebUI
+administrators) can set calendars, schedule entries, appointment types, practitioners, deadlines, days
+off and forwarding recipients. "Read calendars from Nextcloud" lists all calendars of the account with
+the schedule entries found; "Check" tests against Nextcloud, "Save" checks and applies immediately.
+Settings are stored in the state directory of the mail workstation as `johm-einstellungen.json`
+(usually `/var/lib/nopaper-mail/`); these values take precedence over the file below. What exists
+only in the file is shown under "Only on the server".
+
+## Configuration
+
+`/etc/nopaper-mail/kalender.json`, template: [`quelle/calendar.example.json`](quelle/calendar.example.json).
+The keys and their meaning are listed in the German [`README.md`](README.md#konfiguration); the most
+important ones:
+
+| Key | Meaning |
+|---|---|
+| `mode` | `preview` shows proposals but holds and sends nothing with appointments. `live` holds slots when sending and evaluates answers. |
+| `calendar_home`, `username`, `password_file`, `calendars` | Access to the Nextcloud calendars. |
+| `free_titles`, `doctors`, `appointment_types` | Which schedule entries count as free, whose they are, and which appointment types exist. |
+| `hold_hours` | How long a held slot waits for confirmation. |
+| `default_days`, `max_days_mfa` | Search period and its upper limit. A requested period beyond the limit is not searched, and John says so (J61). |
+| `privacy_url` | Optional: the practice's privacy notice (https), linked in every mail John writes itself (J56). |
+| `fachgebiet` | Optional: the practice's speciality; helps the reading aid judge urgency (J42). |
+
+The reading flags (pregnancy, urgency etc.) are in `/etc/nopaper-mail/lesehilfe.json` and can be
+adapted by the practice. The flag `pregnancy` must remain.
+
+## Tests
+
+```
+python3 johm/tests/test_johm.py
+```
+
+The tests run without network access and use invented data only. A page with 37 test mails for trials
+on the real system is built by `python3 johm/werkzeuge/testmails-bauen.py`.
+
+## Licence
+
+GNU AGPL, version 3 or later, like the rest of the repository.
