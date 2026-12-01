@@ -2325,7 +2325,10 @@ class KiHinweis(unittest.TestCase):
                 pass
 
             def send_message(self, nachricht, **kw):
-                gesendet.append(nachricht.get_content())
+                gesendet.append(nachricht.get_body(("plain",)).get_content())
+                html = nachricht.get_body(("html",))
+                if html is not None and html is not nachricht.get_body(("plain",)):
+                    gesendet.append(html.get_content())
 
             def close(self):
                 pass
@@ -2341,8 +2344,19 @@ class KiHinweis(unittest.TestCase):
     def test_hinweis_steht_vor_der_grussformel(self):
         text = self.senden(dict(wording.DE, hello="Guten Tag Erika Beispiel,"))
         self.assertEqual(text.strip(), "Guten Tag Erika Beispiel,\n\nWir haben Ihren Termin am 03.12.2026 10:40 wie gewünscht abgesagt.\n\n"
-                         "Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben. Bei Fragen erreichen Sie unser Team wie gewohnt.\n\n"
+                         "Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben. John verarbeitet Ihre Daten ausschließlich lokal auf den Rechnern "
+                         "der Praxis, ohne Cloud-Dienst. Bei Fragen erreichen Sie unser Team wie gewohnt.\n\n"
                          "Freundliche Grüße\nIhr Praxisteam")
+
+    def test_link_zu_den_datenschutzhinweisen(self):
+        # J56: mit Einstellung privacy_url steht der Link unter dem Hinweis, im HTML-Teil anklickbar.
+        alt = A.settings
+        A.settings = lambda: dict(alt(), privacy_url="https://praxis.example.org/datenschutz")
+        try:
+            text = self.senden(dict(wording.DE))
+        finally:
+            A.settings = alt
+        self.assertIn("Bei Fragen erreichen Sie unser Team wie gewohnt.\nUnsere Datenschutzhinweise: https://praxis.example.org/datenschutz\n\nFreundliche Grüße", text)
 
     def test_angebote_von_vor_0_7_bekommen_den_hinweis_trotzdem(self):
         alt = {k: v for k, v in wording.DE.items() if k not in ("ai_note", "staff_more")}

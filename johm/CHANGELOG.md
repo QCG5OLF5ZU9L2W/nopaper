@@ -1,11 +1,15 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J55 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J56 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Hinweis auf einen angehängten Zusatztermin** (Teil 2 von J36, 2026-11-30).
+
+## 0.10.3 (2026-12-01)
+
+- **Lokale Verarbeitung und Datenschutzhinweise in Johns Mails** (J56): Der KI-Hinweis sagt jetzt, dass John die Daten nur lokal auf den Rechnern der Praxis verarbeitet, und verlinkt die Datenschutzhinweise der Praxis (neue Einstellung `privacy_url`).
 
 ## 0.10.2 (2026-12-01)
 
