@@ -5,9 +5,15 @@ Neueste Fassung zuerst. Die Nummern J1–J55 verweisen auf die Entscheidungen in
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
-- **Nachgereichte Nummer ablegen** (Teil 3 von J39): kommt mit J38.
-- **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
 - **Hinweis auf einen angehängten Zusatztermin** (Teil 2 von J36, 2026-11-30).
+
+## 0.10.2 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („bau J38“). Nur offline geprüft.
+
+- **Nachgereichte Telefonnummer** (J38): Eine Antwort auf die Buchungsbestätigung, die nur eine Nummer oder „keine SMS“ enthält, trägt John ohne Sprachmodell in den Termin ein: Telefon, SMS-Erinnerung ja (Festnetz: nur Telefon, Vermerk im Termin), „keine SMS“ bestellt ab. Eine andere Nummer im Termin wird nie überschrieben. Die Buchungsbestätigung fragt jetzt ausdrücklich nach der Mobilnummer und nennt die Verwendung. Danach Ablage nach „Erledigt“ (J39).
+- **Fehler behoben (J51):** Der Link „bestätigen – und gern früher“ trug `[OK+NR …]` im Betreff; Mailprogramme machten daraus `[OK NR …]`, und John erkannte die Zusage nicht. Jetzt steht ein Leerzeichen im Betreff, und John liest beide Schreibweisen. Bereits so beantwortete Angebote werden nach der Installation gebucht, wenn die Frist noch läuft.
+- Nachrückliste: Die Meldung, wenn in VisitPlan noch keine Liste besteht, sagt jetzt, dass VisitPlan eine Liste erst mit dem ersten Nachrücker anlegt, und was zu tun ist.
 
 ## 0.10.1 (2026-12-01)
 

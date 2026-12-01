@@ -54,6 +54,8 @@ def journal():
     # J48: entries John wrote into VisitPlan's waiting list. Address of the entry, dates and state; the person stays in VisitPlan.
     # J54: booked appointments whose confirmation already carries the cancel and move links (or got them by a follow-up).
     db.execute("CREATE TABLE IF NOT EXISTS linked(code TEXT PRIMARY KEY, at INTEGER)")
+    # J38: booking confirmations that already said what a phone number is used for.
+    db.execute("CREATE TABLE IF NOT EXISTS asked(code TEXT PRIMARY KEY, at INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS waiter(code TEXT PRIMARY KEY, source TEXT, url TEXT, recipient TEXT, first TEXT, last TEXT, created INTEGER, state TEXT, words TEXT, holds TEXT)")
     # J53: offers to waiters John sent; slot and the appointment the waiter already has, no name.
     db.execute("CREATE TABLE IF NOT EXISTS nr_offer(code TEXT PRIMARY KEY, entry TEXT, offer_uid TEXT, cal TEXT, href TEXT, start INTEGER, recipient TEXT, until INTEGER, holds_uid TEXT, holds_at INTEGER, state TEXT, words TEXT, created INTEGER)")
@@ -1196,7 +1198,8 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
         extra=""
         if slot.get("nr"):
             # J51: one click gives both consents, the booking and offers of an earlier slot by mail.
-            nr=mail_link(address,words["ok_subject"]+" [OK+NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
+            # Letters and spaces only: mail programs turn a "+" in a mailto subject into a space (seen 2026-12-01).
+            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
             extra='<br><a href="'+e(nr,quote=True)+'">'+e(dict(wording.DE,**words)["ok_nr_link"])+"</a>"
         out.append("<li>"+e(tag+line)+'<br><a href="'+e(link,quote=True)+'">'+e(words["ok_link"])+"</a>"+extra+"</li>")
     out.append("</ul>")
@@ -1211,13 +1214,13 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
 def subject_commands(subject):
     """Decisions carried by the subject of a prepared confirmation mail: [OK code] or [NO code code]."""
     found={}
-    for verb,codes in re.findall(r"\[(OK|NO)(?:\+NR)?((?:\s+[0-9A-F]{10})+)\s*\]",subject):
+    for verb,codes in re.findall(r"\[(OK|NO)(?:\s*\+?\s*NR)?((?:\s+[0-9A-F]{10})+)\s*\]",subject):
         for code in codes.split():found[code]="?" if found.get(code,verb)!=verb else verb
     return found
 
 def nr_codes(subject):
     """J51: codes confirmed with the second link, "and gladly earlier if something becomes free"."""
-    return {code for codes in re.findall(r"\[OK\+NR((?:\s+[0-9A-F]{10})+)\s*\]",subject) for code in codes.split()}
+    return {code for codes in re.findall(r"\[OK\s*\+?\s*NR((?:\s+[0-9A-F]{10})+)\s*\]",subject) for code in codes.split()}
 
 def reply_fields(text,labels):
     """What the patient typed after the prepared labels."""
@@ -1319,7 +1322,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 s=next((s for s in dav.scan(start,start+cfg["slot_minutes"]*60) if s["id"]==p["id"]),None)
                 if not s:raise ValueError("Termin inzwischen belegt.")
                 s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],
-                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 code=secrets.token_hex(5).upper()
                 label=w["person"]+" – "+w["label"]
                 name=clean(p.get("name",""),100)
@@ -1400,7 +1403,9 @@ def waitlist_options(ctx,index,days=None,override=None,prefs=None):
     if not w["waitlist"].get("offer"):raise ValueError("Für diesen Wunsch ist keine Nachrückliste vorgesehen (Absage, Schwangerschaft, manuelle Vergabe oder Suche über alle Raster).")
     plan=nachruecker.planning(dav,fresh=True)
     practitioners=[{"id":p["id"],"name":p.get("name","")} for p in plan["practitioners"] if isinstance(p,dict) and p.get("waitlists")]
-    if not practitioners:raise nachruecker.Fehler("VisitPlan liefert für keinen Behandler eine Nachrückliste. VisitPlan ab 0.5.21 nötig, und die Listen müssen dort angelegt sein.")
+    if not practitioners:raise nachruecker.Fehler("In VisitPlan gibt es noch keine Nachrückliste. VisitPlan legt die Liste eines Behandlers für ein Jahr erst an, "
+                                                  "wenn dort der erste Nachrücker eingetragen wird. Bitte in VisitPlan je Behandler und Jahr einen Nachrücker eintragen "
+                                                  "(darf danach wieder gelöscht werden) und die Liste in Nextcloud für „"+dav.cfg.get("username","")+"“ mit Bearbeitungsrecht freigeben.")
     today=dt.datetime.now(dav.zone).date()
     name,first=split_name(wording.full_name(parseaddr(ctx.get("sender",""))[0]))
     email=parseaddr(ctx.get("to",""))[1]
@@ -2198,6 +2203,15 @@ def cancel_by_mail(db,mailbox,now):
                 text=plain_reply(msg) if usable else ""
                 if not text:
                     _cancel["seen"].add((folder,uid));continue
+                # J38: a phone number or "keine SMS" alone needs no model.
+                try:handled=phone_reply(db,dav,c,cfg,drafts,folder,uid,msg,rows,text,now)
+                except Exception as error:
+                    print("Telefon nachgereicht:",type(error).__name__,flush=True)
+                    continue  # Nextcloud or mail away: the next round tries again
+                if handled:
+                    _cancel["seen"].add((folder,uid))
+                    with db:db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+                    continue
                 # The model is asked once. If it cannot be reached the mail is looked at again later.
                 try:cancel=wants_cancel(text)
                 except (OSError,ValueError,KeyError,TypeError) as error:
@@ -2236,6 +2250,65 @@ def cancel_by_mail(db,mailbox,now):
                 if told and folder=="INBOX" and not has_attachment(msg) and not MORE.search(text):
                     file_done(c,drafts,uid,"Absage per Mail")
                     c.select_folder(folder,readonly=True)
+
+PHONE=re.compile(r"(?<![\w+])\+?\(?\d[\d /().-]{4,30}\d(?!\w)")
+NO_SMS=re.compile(r"(?i)\b(?:keine|ohne|kein)\s+sms\b|\bno\s+sms\b")
+DECLINE=re.compile(r"(?i)absag|storn|verschieb|verleg|nicht\s+kommen|\bnein\b|\bcancel")
+
+def phones_in(text):
+    """Phone numbers written in the text; dates and times do not count."""
+    out=[]
+    for m in PHONE.findall(text):
+        v=m.strip()
+        if len(re.sub(r"\D","",v))<6 or re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{0,4}",v) or ":" in v:continue
+        out.append(v)
+    return out
+
+def phone_reply(db,dav,c,cfg,drafts,folder,uid,msg,rows,text,now):
+    """J38: an answer to John's booking confirmation that only gives a phone number, or only "keine SMS". Without the
+    model. Returns True if the mail was handled (written, or told to staff)."""
+    from outbound import special
+    if len(text)>300 or "?" in text or DECLINE.search(text):return False
+    found=phones_in(text);off=bool(NO_SMS.search(text))
+    if len(found)>1 or not (found or off):return False
+    if len(rows)!=1:
+        with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Telefon nachgereicht zu einer Bestätigung mit mehreren Terminen. Bitte in der Mail nachlesen und im Termin eintragen."))
+        return True
+    r=rows[0];s=json.loads(r["slot"])
+    when=dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
+    number,mobile=mobile_number(found[0]) if found else ("",False)
+    if found and not number:return False
+    sms="nein" if off else ("ja" if mobile else "festnetz")
+    result=dav.set_contact(s,r["name"],number,sms)
+    if result!="ok":
+        with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Telefon nachgereicht für den Termin am "+when+": "+("im Termin steht schon eine andere Nummer, nichts überschrieben." if result=="other" else "Eintrag geändert, nichts eingetragen.")+" Bitte prüfen; die Mail liegt im Posteingang."))
+        return True
+    # The landline remark stays in the calendar entry only (J38: "Das bitte nur im Eintrag des Kalenders").
+    said={"ja":"Telefon nachgetragen, SMS-Erinnerung ja.","nein":("Telefon nachgetragen, " if number else "")+"SMS-Erinnerung abbestellt.","festnetz":"Telefon nachgetragen."}[sms]
+    with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+when+": "+said))
+    words=dict(wording.DE,**s.get("receipt",{}))
+    if words.get("greeting") and r["name"]:words=dict(words,hello=words["greeting"].format(name=r["name"]))
+    lines=[]
+    if off:lines=[words["sms_off"].format(when=when)]
+    elif not db.execute("SELECT 1 FROM asked WHERE code=?",(r["code"],)).fetchone():
+        # Earlier confirmations did not say what the number is for: say it now (decided 2026-11-30).
+        lines=[words["phone_ok"].format(when=when)]+([words["phone_sms"]] if sms=="ja" else [])
+    told=True
+    if lines:
+        try:
+            if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+            sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+            receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,words)
+            if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
+        except Exception as error:
+            print("Telefon nachgereicht:",type(error).__name__,flush=True)
+            told=False
+            with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Telefon nachgereicht: Die Bestätigung an die Patientin konnte nicht gesendet werden."))
+    # J39 (3): number and SMS line in the appointment, the mail that was due is out: filed.
+    if told and folder=="INBOX" and not has_attachment(msg):
+        file_done(c,drafts,uid,"Telefon nachgereicht")
+        c.select_folder(folder,readonly=True)
+    return True
 
 def norm_sms(s):
     return {"sms yes":"ja","sms no":"nein","sms ja":"ja","sms nein":"nein","":"offen"}.get(s.casefold())
@@ -2396,7 +2469,7 @@ def maintain(mailbox):
                         if len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1:continue
                         if senders[0].addresses[0].addr_spec.casefold()!=r0["recipient"].casefold():continue
                         if str(msg.get("Auto-Submitted","no")).casefold()!="no":continue
-                        text=plain_reply(msg); lines=[]; booked=[]; patient_names=[]; before=set(handled); trouble=False; change_links=[]; wants_nr=[]
+                        text=plain_reply(msg); lines=[]; booked=[]; patient_names=[]; before=set(handled); trouble=False; change_links=[]; wants_nr=[]; asked=[]
                         by_wish={}
                         for candidate in group:
                             if candidate["code"] in handled:continue
@@ -2500,6 +2573,9 @@ def maintain(mailbox):
                             lines.append(words["booked"].format(name=cmd[1],when=when,clinic=s.get("doctor",s["label"])))
                             change_links.append((lines[-1],change_pairs(cfg,code,s,dav.zone,words)))
                             if not cmd[2]:lines.append(words["missing"])
+                            elif cmd[3]=="offen":lines.append(dict(wording.DE,**words)["sms_ask"])
+                            # J38: this confirmation says what a phone number is used for; a later number needs no extra mail.
+                            if not cmd[2] or cmd[3]=="offen":asked.append(code)
                             if s.get("old"):
                                 # A confirmed move: the existing appointment is given up now, not earlier.
                                 old_when=dt.datetime.fromtimestamp(s["old"]["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
@@ -2523,7 +2599,9 @@ def maintain(mailbox):
                             receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r0["recipient"],msg.get("Message-ID"),lines,words,change_links)
                             c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
                             for code in booked:mark(db,code,"booked")
-                            with db:db.executemany("INSERT OR IGNORE INTO linked VALUES(?,?)",[(code,now) for code in booked])
+                            with db:
+                                db.executemany("INSERT OR IGNORE INTO linked VALUES(?,?)",[(code,now) for code in booked])
+                                db.executemany("INSERT OR IGNORE INTO asked VALUES(?,?)",[(code,now) for code in asked])
                             try:shorten_waiting(db,dav,r0["source"],min(json.loads(r["slot"])["start"] for r in group if r["code"] in booked))
                             except Exception as error:print("Nachrückliste:",type(error).__name__,flush=True)
                             if receipt.get("Message-ID"):
