@@ -9,7 +9,7 @@ Neueste Fassung zuerst. Die Nummern J1–J56 verweisen auf die Entscheidungen in
 
 ## 0.10.3 (2026-12-01)
 
-- **Lokale Verarbeitung und Datenschutzhinweise in Johns Mails** (J56): Der KI-Hinweis sagt jetzt, dass John die Daten nur lokal auf den Rechnern der Praxis verarbeitet, nennt die Rechtsgrundlage (Art. 6 Abs. 1 lit. b und a DSGVO) und verlinkt die Datenschutzhinweise der Praxis (neue Einstellung `privacy_url`).
+- **Lokale Verarbeitung und Datenschutzhinweise in Johns Mails** (J56): Nach der Grußformel steht jetzt, dass John die Daten nur lokal auf den Rechnern der Praxis verarbeitet, nennt die Rechtsgrundlage (Art. 6 Abs. 1 lit. b und a DSGVO) und verlinkt die Datenschutzhinweise der Praxis (neue Einstellung `privacy_url`).
 
 ## 0.10.2 (2026-12-01)
 
