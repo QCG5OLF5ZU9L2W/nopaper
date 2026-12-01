@@ -1,5 +1,6 @@
 """Per-mailbox scheduling. Remote mutations require ownership, ETag and a local journal."""
 import contextlib
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -227,12 +228,13 @@ WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachrueck
 _wishes={}
 
 def wishes(text,today,cfg,hinted=False):
-    """Appointment requests in a mail. One mail is read once per 90 seconds, however many steps ask for it."""
+    """Appointment requests in a mail. One mail is read once per fifteen minutes (J73), however many steps ask for it."""
     key=hashlib.sha256((text+"\0"+today.date().isoformat()+"\0"+str(hinted)+"\0"+json.dumps(cfg["appointment_types"],sort_keys=True)).encode()).digest()
     for expired in [k for k,(end,_) in _wishes.items() if end<=time.monotonic()]:del _wishes[expired]
     if key not in _wishes:
         if len(_wishes)>=32:del _wishes[next(iter(_wishes))]
-        _wishes[key]=(time.monotonic()+90,json.dumps(read_wishes(text,today,cfg,hinted,True)))
+        # J73: the model reads the same mail the same way (temperature 0); fifteen minutes spare a second reading.
+        _wishes[key]=(time.monotonic()+900,json.dumps(read_wishes(text,today,cfg,hinted,True)))
     return json.loads(_wishes[key][1])["wishes"]
 
 def mail_facts(text,today,cfg,hinted=False):
@@ -1107,7 +1109,20 @@ def settle_wishes(ctx,dav,wants,now):
             w["kind"]=inherited
             w["hint"]=(w["hint"]+" · " if w["hint"] else "")+("Anlass des bisherigen Termins nicht automatisch anbietbar" if inherited=="manuell" else "Anlass aus dem bisherigen Termin")
 
-def search(ctx,days=None,override=None,double=None):
+_searches={}
+
+def search(ctx,days=None,override=None,double=None,fresh=False):
+    """The search for one mail. The same search within two minutes is answered from memory (J73): the chat answer, the
+    list of slots, the suggested reply and sending ask for it in turn. fresh=True reads the calendar again."""
+    key=hashlib.sha256(json.dumps([{k:ctx.get(k) for k in ("subject","original","sender","to","source")},days,override,double],sort_keys=True,default=str).encode()).hexdigest()
+    for stale in [k for k,(end,_) in _searches.items() if end<=time.monotonic()]:del _searches[stale]
+    if not fresh and key in _searches:return copy.deepcopy(_searches[key][1])
+    result=_search(ctx,days,override,double)
+    if len(_searches)>=16:del _searches[next(iter(_searches))]
+    _searches[key]=(time.monotonic()+120,copy.deepcopy(result))
+    return result
+
+def _search(ctx,days=None,override=None,double=None):
     dav=client()
     today=dt.datetime.now(dav.zone)
     days=int(days if days is not None else dav.cfg["default_days"])
@@ -1914,7 +1929,11 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     # Recompute from the source mail at send time. Never accept calendar URLs, codes or titles from the browser.
     days=max(int(p["days"]) for p in picks)
     if len({json.dumps([p.get("override"),p.get("double")],sort_keys=True) for p in picks})!=1:raise ValueError("Terminauswahl bitte aktualisieren.")
+    # J73: the search staff just saw (at most two minutes old) checks which slots and wishes the browser may name; every
+    # chosen slot is read fresh from the calendar right before it is held (ETag, If-Match), so nothing stale is booked.
     fresh=search(ctx,days,picks[0].get("override"),picks[0].get("double"))
+    # After a reservation the remembered searches are out of date.
+    _searches.clear()
     # A search over every raster (J46): the slots must count as free here too, or the reservation finds none. Also when
     # staff named no type at all (then every raster counts, J46): until 0.10.21 only a named "alle" widened here, and a
     # slot outside the configured types failed with "Termin inzwischen belegt" (seen 2026-12-01 with sSchw:).
@@ -2785,6 +2804,7 @@ def waitlist_only(ctx,msg,recipient,choice):
     if not isinstance(choice,dict):raise ValueError("Angaben zur Nachrückliste ungültig.")
     days=choice.get("days")
     fresh=search(ctx,days if type(days) is int else None,choice.get("override"))
+    _searches.clear()
     waiting=Waiting(dav,fresh,ctx,choice,recipient,fresh["lang"],False)
     done=False
     def accepted():

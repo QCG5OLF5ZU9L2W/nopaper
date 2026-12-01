@@ -63,6 +63,9 @@ sys.modules["mail"] = types.SimpleNamespace(
     FAX_ADDRESS="fax@example.org", mailbody=lambda message: (message.get_body(("plain",)) or message).get_content())
 sys.modules["outbound"] = types.SimpleNamespace(special=lambda *args: "Gesendet")
 import appointments as A  # noqa: E402
+# J73: die Suche merkt sich ihr Ergebnis eine Minute; die Tests ändern Kalender und Wünsche zwischen zwei Suchen.
+MERKENDE_SUCHE = A.search
+A.search = lambda *args, **kw: MERKENDE_SUCHE(*args, **dict(kw, fresh=True))
 import caldav_slots as C  # noqa: E402
 import wording  # noqa: E402
 
@@ -289,6 +292,23 @@ class Suche(unittest.TestCase):
         self.wuensche = [self.wunsch()]
         self.plaetze = [platz("termin:", 2026, 12, 2, 9, 0)]
         self.assertEqual(self.suche()["draftPhrases"]["medical"], A.MEDICAL_DE)
+
+    def test_gleiche_suche_innerhalb_einer_minute_einmal(self):
+        # J73: Chat, Terminliste und Antwortvorschlag fragen nacheinander dieselbe Suche; der Kalender wird einmal gelesen.
+        self.wuensche = [self.wunsch()]
+        self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0)]
+        ctx = {"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org", "source": "1-1"}
+        A._searches.clear()
+        erste = MERKENDE_SUCHE(ctx, 90, {"doctors": []})
+        zweite = MERKENDE_SUCHE(ctx, 90, {"doctors": []})
+        self.assertEqual(len(self.gesucht), 1)
+        self.assertEqual(erste, zweite)
+        zweite["wishes"].clear()                                    # eine Kopie, das Gemerkte bleibt unverändert
+        self.assertEqual(len(MERKENDE_SUCHE(ctx, 90, {"doctors": []})["wishes"]), 1)
+        MERKENDE_SUCHE(ctx, 90, {"doctors": ["Dr. Beispiel"]})       # andere Vorgabe: neu gesucht
+        MERKENDE_SUCHE(ctx, 90, {"doctors": []}, fresh=True)        # beim Senden immer frisch
+        self.assertEqual(len(self.gesucht), 3)
+        A._searches.clear()
 
     def test_rueckruf_nummer_neben_einer_periodenangabe(self):
         # Anlass 2026-12-01: „02.11.26-08.11.26“ galt als zweite Nummer, die Nummer der Signatur ging verloren.
@@ -965,7 +985,7 @@ class Nachrueckliste(unittest.TestCase):
         fresh = {"wishes": [{"waitlist": {"offer": True}}], "lang": "de", "days": 60}
         alt = {n: getattr(A, n) for n in ("search", "client", "enabled", "mailbox_sender")}
         altn = {n: getattr(N, n) for n in ("create", "remove")}
-        A.search, A.client, A.enabled = (lambda ctx, days=None, override=None: fresh), (lambda: dav), (lambda: True)
+        A.search, A.client, A.enabled = (lambda ctx, days=None, override=None, **kw: fresh), (lambda: dav), (lambda: True)
         A.mailbox_sender = lambda: "Praxis <praxis@example.org>"
         N.create = lambda *a, **k: erstellt.append(a + ((k["note"],) if k.get("note") else ())) or "https://cloud.example.org/w/neu.ics"
         N.remove = lambda d, url: entfernt.append(url)
@@ -1015,7 +1035,7 @@ class Nachrueckliste(unittest.TestCase):
         self.assertTrue(A.WAIT_WORDS.search("Geht die Warteliste?"))
         alt = (A.search, A.enabled)
         A.enabled = lambda: True
-        A.search = lambda ctx, days=None, override=None, double=None: {"wishes": [
+        A.search = lambda ctx, days=None, override=None, double=None, **kw: {"wishes": [
             {"person": "Absenderin", "label": "Vorsorge", "waitlist": {"offer": True, "highlight": True, "why": "möchte nachrücken: „Falls kurzfristig etwas frei wird“"}},
             {"person": "Mutter", "label": "Termin", "waitlist": {"offer": False, "why": "Schwangerschaft, Termin vergibt die MFA"}}]}
         try:
@@ -2186,7 +2206,7 @@ class Antworten(unittest.TestCase):
                       old_refs={"alt1": {"cal": "termine_a", "href": "/x.ics", "start": stempel(2027, 2, 4, 10, 15), "title": "Termin: Erika Beispiel"}},
                       extras=zusatz or [], note=A.extras_note(zusatz or []))
         frist = int(time.time()) // 60 * 60 + 3600
-        alt_suche, A.search = A.search, lambda ctx, days, override, double=None: {"wishes": [wunsch], "lang": "de"}
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None, **kw: {"wishes": [wunsch], "lang": "de"}
         alt_wechsel, type(dav).change = type(dav).change, lambda self, slot, code, action, **w: test.kalender.append((code, action)) or test.vermerke.append((action, w.get("note", ""))) or "fp"
         nachricht = EmailMessage(policy=policy.default)
         nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "praxis@example.org", "Erika Beispiel <patientin@example.org>", "<neu@example.org>"
@@ -2285,7 +2305,7 @@ class Antworten(unittest.TestCase):
             if "sschw:" in {t.casefold() for t in dav.cfg["free_titles"]} else []
         A.client = lambda: dav
         wunsch = dict(A.blank_wish("Absenderin"), kind=A.ALL, label="Alle freien Plätze", options=[{"id": "s1", "start": start}], extras=[], note="")
-        alt_suche, A.search = A.search, lambda ctx, days, override, double=None: {"wishes": [wunsch], "lang": "de"}
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None, **kw: {"wishes": [wunsch], "lang": "de"}
         alt_wechsel = type(dav).change
         type(dav).change = lambda self, slot, code, action, **w: test.kalender.append((code, action, slot["id"])) or "fp"
         nachricht = EmailMessage(policy=policy.default)
@@ -2312,7 +2332,7 @@ class Antworten(unittest.TestCase):
         dav.scan = lambda a, b: [teil("d1", start), teil("d2", start + 900)]
         A.client = lambda: dav
         wunsch = dict(A.blank_wish("Absenderin"), kind="vorsorge", label="Vorsorge", double=True, options=[{"id": "d1+d2", "start": start}], extras=[], note="")
-        alt_suche, A.search = A.search, lambda ctx, days, override, double=None: {"wishes": [wunsch], "lang": "de"}
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None, **kw: {"wishes": [wunsch], "lang": "de"}
         alt_wechsel = type(dav).change
         type(dav).change = lambda self, slot, code, action, **w: test.kalender.append((code, action, slot["id"])) or test.vermerke.append((action, w.get("note", ""))) or "fp-" + slot["id"]
         nachricht = EmailMessage(policy=policy.default)
@@ -2356,7 +2376,7 @@ class Antworten(unittest.TestCase):
         dav.scan = lambda a, b: [teil("d1", start), teil("d2", start + 900)]
         A.client = lambda: dav
         wunsch = dict(A.blank_wish("Absenderin"), kind="vorsorge", label="Vorsorge", double=True, options=[{"id": "d1+d2", "start": start}], extras=[], note="")
-        alt_suche, A.search = A.search, lambda ctx, days, override, double=None: {"wishes": [wunsch], "lang": "de"}
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None, **kw: {"wishes": [wunsch], "lang": "de"}
         alt_wechsel = type(dav).change
         def wechsel(self, slot, code, action, **w):
             test.kalender.append((action, slot["id"]))
