@@ -1669,7 +1669,13 @@ def reply_fields(text,labels):
             if line.strip().casefold().startswith(label.casefold()+":"):raw[key]=line.strip()[len(label)+1:].strip()
     out["name"]=wording.full_name(raw.get("name",""))
     if re.fullmatch(r"\+?[\d /().-]{5,32}",raw.get("phone","")):out["phone"]=raw["phone"]
-    answer=re.split(r"[\s,.!]",raw.get("sms","").casefold(),maxsplit=1)[0]
+    else:
+        # J67: the number written into another line ("SMS-Erinnerung: Ja - 0152 …") or with a remark ("0152 … (Handy)")
+        # counts, if exactly one number is found in the filled lines.
+        found=phones_in(raw.get("phone",""))
+        if not found and not raw.get("phone","").strip():found=phones_in(raw.get("sms",""))+phones_in(raw.get("name",""))
+        if len(found)==1:out["phone"]=found[0]
+    answer=re.split(r"[\s,.!:;/-]",raw.get("sms","").casefold(),maxsplit=1)[0]
     if answer in {"ja","yes","oui","si","sí","evet","da","да","так","tak","x"} and out["phone"]:out["sms"]="ja"
     elif answer in {"nein","no","non","hayır","hayir","нет","ні","nie"}:out["sms"]="nein"
     return out
@@ -3404,6 +3410,10 @@ def maintain(mailbox):
                                     unclear=list(open_rows) if verdict is None else []
                                     if verdict is None:reasons.append("Antwort unklar")
                                     sender_name=wording.full_name(senders[0].addresses[0].display_name or "")
+                                    if verdict and not verdict["phone"]:
+                                        # J67: the model missed a number written into the prepared lines; the lines count.
+                                        typed=reply_fields(text,json.loads(open_rows[0]["slot"]).get("fields"))
+                                        if typed["phone"]:verdict=dict(verdict,phone=typed["phone"],sms=typed["sms"])
                                     for r in open_rows if verdict else []:
                                         action=verdict["decisions"].get(r["code"])
                                         patient=verdict["name"] or r["name"] or sender_name

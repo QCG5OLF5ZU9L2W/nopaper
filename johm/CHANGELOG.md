@@ -1,11 +1,18 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J66 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J67 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.14 (2026-12-01)
+
+Auf Befund des Verantwortlichen („das muss er abfangen“). Nur offline geprüft.
+
+- **Nummer in der SMS-Zeile** (J67): Schreibt die Patientin ihre Nummer in die Zeile „SMS-Erinnerung (ja/nein): Ja - 0152 …“ statt in „Telefon:“, trägt John Nummer und „SMS-Erinnerung: ja“ ein. Bisher blieb es bei „bitte nachreichen“ und „offen“. Ebenso gilt eine Nummer mit Zusatz in der Telefonzeile („0151 … (Handy)“). Genau eine Nummer muss es sein; Datum und Uhrzeit zählen nicht.
+- Liest das Modell eine frei geschriebene Antwort ohne Nummer, gelten die ausgefüllten Formularzeilen.
 
 ## 0.10.13 (2026-12-01)
 

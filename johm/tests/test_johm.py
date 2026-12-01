@@ -612,6 +612,21 @@ class Texte(unittest.TestCase):
         self.assertEqual(A.reply_fields(text, felder), {"name": "Erika Beispiel", "phone": "030 23125 117", "sms": "ja"})
         self.assertEqual(A.reply_fields("Vor- und Nachname: \nTelefon: \nSMS-Erinnerung (ja/nein): ja", felder), {"name": "", "phone": "", "sms": "offen"})
 
+    def test_nummer_in_der_sms_zeile(self):
+        # J67: die Nummer steht in der falschen Zeile oder mit Zusatz.
+        felder = {"name": "Vor- und Nachname", "phone": "Telefon", "sms": "SMS-Erinnerung (ja/nein)"}
+        f = lambda tel, sms: A.reply_fields("Vor- und Nachname: \nTelefon: " + tel + "\nSMS-Erinnerung (ja/nein): " + sms, felder)
+        self.assertEqual(f("", "Ja - 0151 2345678"), {"name": "", "phone": "0151 2345678", "sms": "ja"})
+        self.assertEqual(f("", "ja-0151 2345678"), {"name": "", "phone": "0151 2345678", "sms": "ja"})
+        self.assertEqual(f("", "Ja, 0151/2345678"), {"name": "", "phone": "0151/2345678", "sms": "ja"})
+        self.assertEqual(f("0151 2345678 (Handy)", "ja"), {"name": "", "phone": "0151 2345678", "sms": "ja"})
+        self.assertEqual(f("", "nein, aber 030 1234567"), {"name": "", "phone": "030 1234567", "sms": "nein"})
+        # Zwei Nummern oder ein Datum: nichts übernehmen.
+        self.assertEqual(f("", "ja 0151 2345678 oder 030 1234567"), {"name": "", "phone": "", "sms": "offen"})
+        self.assertEqual(f("", "ja ab 12.01.2027"), {"name": "", "phone": "", "sms": "offen"})
+        # Ein Text in der Telefonzeile wird nicht durch eine Nummer aus anderen Zeilen ersetzt.
+        self.assertEqual(f("bitte anrufen", "ja 0151 2345678"), {"name": "", "phone": "", "sms": "offen"})
+
     def test_entscheidung_im_betreff(self):
         self.assertEqual(A.subject_commands("Terminbestätigung [OK AAAAAAAAAA]"), {"AAAAAAAAAA": "OK"})
         self.assertEqual(A.subject_commands("Terminabsage [NO AAAAAAAAAA BBBBBBBBBB]"), {"AAAAAAAAAA": "NO", "BBBBBBBBBB": "NO"})
