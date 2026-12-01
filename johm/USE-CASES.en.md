@@ -12,7 +12,7 @@ them.
 
 All examples are invented. They contain no data of real people, practices or emails.
 
-**Status:** 1 December 2026, version 0.10.8. Built within a few days at a reference installation in a
+**Status:** 1 December 2026, version 0.10.9. Built within a few days at a reference installation in a
 medical practice. Only what is marked below has been confirmed on the real system; everything else has
 been checked with offline tests and simulated data.
 
@@ -147,13 +147,14 @@ If the patient replies to the confirmation with just her mobile number, John ent
 text-message reminder. A German landline number gets no text message, because it would be read out
 aloud (J38). Text messages are not sent yet.
 
-### 9. The patient will be late – decided, not built yet
+### 9. The patient will be late – built
 
 *Example:* "My appointment is this morning, but my train is delayed. I'll be about twenty minutes
 late – is that still all right?"
 
-John is to find the appointment, mark it with a line and a colour and notify staff prominently – but
-**never** treat it as a cancellation or free anything. Whether she may come later is up to the
+John finds the appointment as soon as the mail arrives, marks it with a line and a colour and notifies
+staff prominently – but **never** treats it as a cancellation or frees anything. If the appointment
+cannot be found for sure, staff mark it with one click. Whether the person may come later is up to the
 practice; John does not reply itself (J63).
 
 ### 10. Staff ask John in the chat – built, partly confirmed

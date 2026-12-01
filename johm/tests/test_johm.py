@@ -396,6 +396,39 @@ class Kalender(unittest.TestCase):
         self.assertEqual(self.gelesen()[0][0], "Termin: Andere Person")
 
 
+    # --- J63: Verspätung markieren, nie absagen
+
+    def test_verspaetung_markiert_mit_farbe_und_zeile_und_geht_beim_freigeben_mit(self):
+        start = C.instant(dt.datetime(2027, 2, 4, 10, 15), self.dav.zone)
+        verweis = {"cal": "termine_a", "href": self.href, "start": start, "title": "Termin: Erika Beispiel"}
+        self.eintrag("SUMMARY:Termin: Erika Beispiel", "DTSTART:20270204T101500", "DTEND:20270204T103000", "COLOR:green", "DESCRIPTION:Notiz der Praxis")
+        self.assertTrue(self.dav.mark_late(verweis, "Verspätung gemeldet per Mail um 10:05 – Termin bleibt"))
+        self.assertEqual({k: v for k, v in self.eigenschaften().items() if k != "frei"},
+                         {"SUMMARY": "Termin: Erika Beispiel", "DESCRIPTION": "Notiz der Praxis\nVerspätung gemeldet per Mail um 10:05 – Termin bleibt",
+                          "COLOR": "orange", "X-JOHM-COLOR-BEFORE": "green"})
+        self.assertTrue(self.dav.mark_late(verweis, "Verspätung gemeldet per Mail um 10:20 – Termin bleibt"))   # eine Zeile, Farbe gemerkt bleibt
+        self.assertEqual((self.eigenschaften()["DESCRIPTION"].count("Verspätung"), self.eigenschaften()["X-JOHM-COLOR-BEFORE"]), (1, "green"))
+        # Am Folgetag kommt die alte Farbe zurück, die Zeile bleibt.
+        self.assertTrue(self.dav.late_color_done(verweis))
+        self.assertEqual((self.eigenschaften()["COLOR"], "Verspätung" in self.eigenschaften()["DESCRIPTION"]), ("green", True))
+        # Wird der Platz frei, geht die Zeile mit (nie im Termin einer anderen Person).
+        self.dav.mark_late(verweis, "Verspätung gemeldet per Mail um 10:05 – Termin bleibt")
+        self.assertTrue(self.dav.free_entry(verweis, note="Abgesagt per Mail am 04.02.2027 10:30 von Erika Beispiel", freed=True))
+        self.assertEqual(self.eigenschaften(), {"SUMMARY": "Termin:", "DESCRIPTION": "Notiz der Praxis\nAbgesagt per Mail am 04.02.2027 10:30 von Erika Beispiel",
+                                                "COLOR": "lightskyblue", "X-JOHM-COLOR-BEFORE": "green", "frei": True})
+        # Eintrag geändert: nichts geschrieben.
+        self.eintrag("SUMMARY:Termin: Max Muster", "DTSTART:20270204T101500", "DTEND:20270204T103000")
+        self.assertFalse(self.dav.mark_late(verweis, "x"))
+
+    def test_verspaetung_bei_visitplan_in_der_anmerkung(self):
+        self.visitplan()
+        self.ablage[self.url] = self.ablage[self.url].replace(b"Name: \\n", b"Name: Beispiel\\n", 1).replace(b"Vorname: \\n", b"Vorname: Erika\\n", 1).replace(b"X-VISITPLAN-STATE:free", b"X-VISITPLAN-STATE:booked")
+        start = C.instant(dt.datetime(2027, 2, 4, 10, 15), self.dav.zone)
+        titel = C.vp_title(self.ereignis())
+        self.assertTrue(self.dav.mark_late({"cal": "termine_a", "href": self.href, "start": start, "title": titel}, "Verspätung gemeldet per Mail um 10:05 – Termin bleibt"))
+        ev = self.ereignis()
+        self.assertEqual((C.vp_fields(ev["DESCRIPTION"])["anmerkung"], ev.get("COLOR")), ("Verspätung gemeldet per Mail um 10:05 – Termin bleibt", None))
+
     # --- J45: frei gewordener Platz bleibt sichtbar, bis er wieder belegt ist
 
     def freigeben(self):
@@ -953,7 +986,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -2445,8 +2478,9 @@ class Absagen(unittest.TestCase):
             test.freigaben.append((verweis["title"], note))
             test.markiert = freed
             return True
+        self.vermerkt = []
         self.dav = types.SimpleNamespace(
-            zone=ZONE, cfg=CFG, free_entry=freigeben,
+            zone=ZONE, cfg=CFG, free_entry=freigeben, mark_late=lambda verweis, zeile: test.vermerkt.append((verweis["title"], zeile)) or True,
             agenda=lambda a, b: [dict(z) for z in self.zeilen if a <= z["start"] < b],
             scan=lambda a, b: sorted((dict(p) for p in self.plaetze if a <= p["start"] < b), key=lambda p: p["start"]))
         A.client = lambda: self.dav
@@ -2456,7 +2490,7 @@ class Absagen(unittest.TestCase):
         A.time = types.SimpleNamespace(time=JETZT.timestamp, monotonic=time.monotonic)
         A.offered_before = lambda ctx: set()
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt", "cancel_ack"):
+            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt", "cancel_ack", "late_mark"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -2468,6 +2502,58 @@ class Absagen(unittest.TestCase):
         start = stempel(*teile)
         self.zeilen.append(dict(start=start, end=start + 900, title=titel, calendar="A", raster=True, free=titel.endswith(":"),
                                 path="termine_a", href=f"/{nr or len(self.zeilen)}.ics"))
+
+    def verspaetung(self):
+        return dict(A.blank_wish("Absenderin"), kind="manuell", action="verspaetet", more=True, said={"day": 0, "month": 0, "from": "", "to": ""})
+
+    STAU = "Hello,\nI have an appointment today at 1:15 PM, but I'm stuck in traffic. Is it okay if I arrive a little late?\nBest,"
+
+    def test_verspaetung_wird_markiert_nie_abgesagt(self):
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 13, 15)
+        self.eintrag("Termin: Max Muster", 2026, 11, 27, 13, 15)
+        self.wuensche = [self.verspaetung()]
+        ergebnis, _ = self.suche(self.STAU)
+        wunsch = ergebnis["wishes"][0]
+        self.assertEqual((wunsch["late"]["state"], wunsch["late"]["when"], wunsch["options"], wunsch["label"]), ("verspaetung", "27.11.2026 13:15", [], "Verspätung"))
+        self.assertEqual((self.freigaben, self.vermerkt), ([], [("Termin: Erika Beispiel", "Verspätung gemeldet per Mail um 09:00 – Termin bleibt")]))
+        self.assertTrue(self.hinweise()[-1].startswith("VERSPÄTUNG: Termin heute 13:15"))
+        self.assertNotIn("Erika", " ".join(self.hinweise()))
+        self.assertEqual(A.mail_status("7-1"), "John: Verspätung gemeldet – Termin 27.11.2026 13:15 markiert, nicht abgesagt · bitte antworten")
+        self.assertFalse(wunsch["waitlist"]["offer"])
+        self.suche(self.STAU)
+        self.assertEqual(len(self.vermerkt), 1)                                # nur einmal
+        with contextlib.closing(A.journal()) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM cancel_ack").fetchone())   # keine Mail an die Patientin
+
+    def test_verspaetung_ohne_sicheren_treffer_mit_knopf(self):
+        self.eintrag("Termin: Frau Beispiel", 2026, 11, 27, 13, 15)
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 6, 30)            # mehr als zwei Stunden vorbei: nie markiert
+        self.wuensche = [self.verspaetung()]
+        ergebnis, ctx = self.suche(self.STAU)
+        spaet = ergebnis["wishes"][0]["late"]
+        self.assertEqual((spaet["state"], len(spaet["options"]), self.vermerkt), ("offen", 1, []))
+        self.assertEqual(A.mark_late_choice(ctx, 0, spaet["options"][0]["id"]), {"state": "verspaetung", "when": "27.11.2026 13:15"})
+        self.assertEqual((self.vermerkt[0][0], self.freigaben), ("Termin: Frau Beispiel", []))
+
+    def test_verspaetung_ist_keine_absage(self):
+        heute = JETZT
+        absage = dict(self.absage(27, 11, "13:15"), windows=[], exceptions={}, extras=[], waitlist_quote="")
+        self.assertEqual([w["action"] for w in A.late_guard([absage], self.STAU, heute)], ["verspaetet"])
+        self.assertEqual([w["action"] for w in A.late_guard([], "Ich stehe im Stau und komme etwa 20 Minuten später.", heute)], ["verspaetet"])
+        # Ausdrückliche Absage oder Verlegung: dann gelten J41 und J9.
+        self.assertEqual([w["action"] for w in A.late_guard([absage], "Ich stehe im Stau und sage den Termin ab.", heute)], ["absagen"])
+        self.assertEqual(A.late_guard([], "Ich komme später, können wir den Termin verschieben?", heute), [])
+        self.assertEqual(A.late_guard([], "Ich hätte gern einen Termin, gern auch später im Monat.", heute), [])
+        self.assertEqual(A.times_in_text("today at 1:15 PM"), {"13:15"})
+        self.assertEqual(A.times_in_text("um 9 am Montag"), set())
+        self.assertEqual(A.cancel_when(self.verspaetung(), self.STAU, heute.date()), ("2026-11-27", "13:15"))
+        # Das Modell liest „absagen“: der Code macht eine Verspätung daraus.
+        alt = A.wishes
+        MODEL["reply"] = {"termine": [{"person": "Absenderin", "art": "allgemein", "aktion": "absagen", "jahr": 0, "schwanger": "nein"}], "weitere_anliegen": True, "nachruecken": ""}
+        try:
+            self.assertEqual([w["action"] for w in A.read_wishes(self.STAU, heute, CFG, True)], ["verspaetet"])
+        finally:
+            A.wishes = alt
 
     def absage(self, tag=0, monat=0, von="", person="Absenderin"):
         return dict(A.blank_wish(person), kind="manuell", action="absagen", more=False,
@@ -2660,6 +2746,24 @@ class Absagen(unittest.TestCase):
         A.wishes = lambda *args: [self.absage(27, 11, "14:20")]
         absage = self.suche("den Termin heute um 14:20 Uhr sage ich ab, es geht nicht.", quelle="7-5")[0]["wishes"][0]["cancel"]
         self.assertEqual((absage["state"], len(self.freigaben)), ("freigegeben", 1))
+
+    def test_verspaetung_beim_eingang_markiert_ohne_antwort_und_farbe_am_folgetag(self):
+        # J63: auch englisch, das Modell liest „absagen“; markiert wird sofort, abgesagt, beantwortet und abgelegt wird nichts.
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 13, 15)
+        postfach = self.eingang(self.STAU + "\nErika Beispiel")
+        self.modellantwort(tag=27, monat=11, von="13:15", alt_uhrzeit="13:15")
+        self.hintergrund(postfach)
+        self.assertEqual((self.freigaben, self.bestaetigungen, self.ablage), ([], [], []))
+        self.assertEqual(self.vermerkt, [("Termin: Erika Beispiel", "Verspätung gemeldet per Mail um 08:50 – Termin bleibt")])
+        self.assertEqual(A.mail_status("7-5"), "John: Verspätung gemeldet – Termin 27.11.2026 13:15 markiert, nicht abgesagt · bitte antworten")
+        zurueck = []
+        self.dav.late_color_done = lambda verweis: zurueck.append(verweis["start"]) or True
+        with contextlib.closing(A.journal()) as db:
+            A.late_colours(db, int(JETZT.timestamp()))                   # am selben Tag bleibt die Farbe
+            self.assertEqual(zurueck, [])
+            A.late_colours(db, int(JETZT.timestamp()) + 86400)           # am Folgetag nicht mehr
+            A.late_colours(db, int(JETZT.timestamp()) + 2 * 86400)
+        self.assertEqual(zurueck, [stempel(2026, 11, 27, 13, 15)])
 
     def test_weiteres_anliegen_freigabe_ja_antwort_und_ablage_nein(self):
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)

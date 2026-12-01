@@ -76,6 +76,8 @@ function renderOperation() {
       el("input", {type: "url", maxlength: 200, value: s.privacy_url || "", on: {input: e => { s.privacy_url = e.target.value.trim(); changed(); }}}), source("privacy_url")]),
     el("label", {}, ["Farbe für frei gewordene Termine nach Absage per Mail (#RRGGBB oder Farbname, leer = keine) ",
       el("input", {type: "text", maxlength: 20, value: s.freed_color || "", on: {input: e => { s.freed_color = e.target.value.trim(); changed(); }}}), source("freed_color")]),
+    el("label", {}, ["Farbe für Termine mit gemeldeter Verspätung (J63; #RRGGBB oder Farbname, leer = keine; ohne Eintrag orange) ",
+      el("input", {type: "text", maxlength: 20, value: s.late_color ?? "", on: {input: e => { s.late_color = e.target.value.trim(); changed(); }}}), source("late_color")]),
     el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460),
       numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120)])]);
 }

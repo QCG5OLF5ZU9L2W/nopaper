@@ -456,7 +456,7 @@ async def route(req):
                             "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(list_mail)
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
-    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","waitlist") and req.method=="POST":
+    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist") and req.method=="POST":
         p=await req.json()
         item=p["id"]
         if action=="open":
@@ -491,6 +491,16 @@ async def route(req):
                 return appointments.release_cancel(ctx,p.get("index"),p.get("old"))
             async with write_lock():
                 value=await asyncio.to_thread(freed)
+        elif action=="late-mark":
+            # J63: staff note a late arrival where John found no sure entry. Never frees anything.
+            if not appointments.enabled():raise web.HTTPForbidden()
+            def marked():
+                with mailbox() as (c,cfg,folder):
+                    ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+                if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
+                return appointments.mark_late_choice(ctx,p.get("index"),p.get("old"))
+            async with write_lock():
+                value=await asyncio.to_thread(marked)
         elif action=="chat":value=await asyncio.to_thread(discuss,item,p)
         elif action=="forward":
             note=p.get("note","")

@@ -5,6 +5,7 @@
   "timezone": "Europe/Berlin",
   "fachgebiet": "",
   "freed_color": "lightskyblue",
+  "late_color": "orange",
   "visitplan_types": {},
   "followup_links": false,
   "privacy_url": "",

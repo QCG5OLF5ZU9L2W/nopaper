@@ -347,6 +347,37 @@ function cancelView(w,index,source){
   }
   return box;
 }
+// A late arrival (J63): marked in the calendar, never cancelled; staff decide and answer.
+function lateView(w,index,source){
+  const box=document.createElement("div");box.className="oldpick";
+  const c=w.late||{},line=document.createElement("p");
+  const texts={verspaetung:"Verspätung im Termin "+c.when+" vermerkt – nicht abgesagt. Bitte entscheiden und antworten.",
+    vorschau:"Vorschau: Der Termin würde markiert. Änderungen sind ausgeschaltet.",nicht_gefunden:"Termin im Kalender nicht gefunden. Nichts geändert; bitte antworten.",
+    gescheitert:"Markieren vom Kalender abgelehnt (Eintrag geändert oder Serie). Bitte prüfen und antworten.",fehler:"Kalender nicht erreichbar. Bitte später erneut öffnen.",
+    offen:"Termin nicht sicher gefunden. Bitte den richtigen vermerken:"};
+  line.textContent=texts[c.state]||texts.fehler;box.append(line);
+  if(c.state==="offen"||c.state==="gescheitert"){
+    const weak=(c.options||[]).filter(o=>o.weak);
+    if(weak.length){
+      const hint=document.createElement("p");hint.className="hint";
+      hint.textContent="Nur ein Teil des Namens passt – vermutlich andere Patientinnen, daher ohne Knopf. Bitte im Kalender prüfen: "+weak.map(o=>o.label).join("; ");
+      box.append(hint);
+    }
+    for(const o of (c.options||[]).filter(o=>!o.weak)){
+      const row=document.createElement("p"),b=document.createElement("button");
+      b.type="button";b.textContent="Verspätung vermerken";
+      b.onclick=async()=>{
+        if(busy||item!==source)return;
+        if(!confirm("Verspätung in diesem Termin vermerken?\n\n"+o.label+"\n\nDer Termin bleibt bestehen. Die Patientin wird nicht benachrichtigt."))return;
+        b.disabled=true;
+        try{const r=await api("late-mark",{id:source.id,revision:source.revision,index,old:o.id});line.textContent="Verspätung im Termin "+r.when+" vermerkt – nicht abgesagt. Bitte entscheiden und antworten.";box.querySelectorAll("button").forEach(x=>x.remove());}
+        catch(e){b.disabled=false;notice(e.message);}
+      };
+      row.append(b," "+o.label);box.append(row);
+    }
+  }
+  return box;
+}
 async function loadCalendar(source,days,override){
   calOverride=override||null;
   if(draftBlock){try{el("draft").value=editableBase().replace(slotToken,"").trim();}catch(e){notice(e.message);return;}}
@@ -361,14 +392,16 @@ async function loadCalendar(source,days,override){
     calShown=starts.length?{first:Math.min(...starts),last:Math.max(...starts)}:null;
     if(!result.wishes.length){el("calstatus").textContent="Kein Terminanliegen erkannt. Bitte im Original gegenlesen.";return;}
     el("caldays").value=result.days;el("caldays").max=result.maxDays;el("more").hidden=false;
-    const onlyCancel=result.wishes.every(w=>w.action==="absagen");
-    el("calstatus").textContent=onlyCancel?"Absage erkannt. Es werden keine neuen Termine gesucht.":"Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
+    const onlyCancel=result.wishes.every(w=>w.action==="absagen"||w.action==="verspaetet");
+    const onlyLate=result.wishes.every(w=>w.action==="verspaetet");
+    el("calstatus").textContent=onlyLate?"Verspätung erkannt. Der Termin bleibt bestehen; es werden keine neuen Termine gesucht.":onlyCancel?"Absage erkannt. Es werden keine neuen Termine gesucht.":"Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
     result.wishes.forEach((w,index)=>{
       const section=document.createElement("div");
       const heading=document.createElement("h4");
-      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"?" · ":" · Wunsch: ")+w.hint:"")+((w.extras||[]).length?" · Zusatz: "+w.extras.map(x=>x.what).join("; "):"");
+      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"||w.action==="verspaetet"?" · ":" · Wunsch: ")+w.hint:"")+((w.extras||[]).length?" · Zusatz: "+w.extras.map(x=>x.what).join("; "):"");
       section.append(heading);
       if(w.action==="absagen"){section.append(cancelView(w,index,source));el("wishes").append(section);return;}
+      if(w.action==="verspaetet"){section.append(lateView(w,index,source));el("wishes").append(section);return;}
       let oldChoice=w.old_pick||"";
       if(w.action==="verschieben"){
         const old=document.createElement("fieldset");old.className="oldpick";

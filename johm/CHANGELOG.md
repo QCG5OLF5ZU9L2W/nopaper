@@ -4,9 +4,15 @@ Neueste Fassung zuerst. Die Nummern J1–J63 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **Verspätung per Mail** (J63, 2026-12-01): John erkennt „ich komme später“, „stuck in traffic“ und Ähnliches, findet den Termin wie bei einer Absage und markiert ihn (Zeile im Termin, eigene Farbe `late_color`, Hinweis an die MFA), wertet ihn aber nie als Absage. Keine automatische Antwort; die MFA entscheidet.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.9 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („bau eine aktuelle fassung von johm“). Nur offline geprüft.
+
+- **Verspätung per Mail** (J63): „Ich stehe im Stau“, „I'm stuck in traffic, is it okay if I arrive a little late?“ und Ähnliches sind nie eine Absage. John findet den Termin wie bei einer Absage, schon beim Eingang, und markiert ihn beim sicheren Treffer: Zeile „Verspätung gemeldet per Mail um … – Termin bleibt“ und Farbe `late_color` (Standard orange, auf `/johm/admin`), bei VisitPlan nur die Zeile in der Anmerkung. Die MFA bekommt einen Hinweis („VERSPÄTUNG: Termin heute 13:15 … bitte entscheiden und antworten“) und eine Statuszeile; ohne sicheren Treffer einen Knopf „Verspätung vermerken“. Keine automatische Antwort. Die Farbe verschwindet am Folgetag; wird der Platz frei, gehen Zeile und Farbe mit.
+- Englische Tage („today“, „tomorrow“) und 12-Stunden-Uhrzeiten („1:15 PM“) werden jetzt auch bei Absagen gelesen.
 
 ## 0.10.8 (2026-12-01)
 

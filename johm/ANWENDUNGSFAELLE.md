@@ -9,7 +9,7 @@ verweist darauf. Maßgeblich ist der deutsche Text.
 
 Alle Beispiele sind erfunden. Sie enthalten keine Daten echter Personen, Praxen oder Mails.
 
-**Stand:** 1. Dezember 2026, Fassung 0.10.8. Entstanden in wenigen Tagen an einer Bezugsinstallation in
+**Stand:** 1. Dezember 2026, Fassung 0.10.9. Entstanden in wenigen Tagen an einer Bezugsinstallation in
 einer Arztpraxis. Am echten System bestätigt ist nur, was unten so markiert ist; alles
 andere ist mit Offline-Tests und nachgestellten Daten geprüft.
 
@@ -145,13 +145,14 @@ Antwortet die Patientin auf die Bestätigung nur mit ihrer Mobilnummer, trägt J
 die SMS-Erinnerung vor. Eine deutsche Festnetznummer bekommt keine SMS, weil sie vorgelesen würde
 (J38). Versendet werden SMS bisher nicht.
 
-### 9. Die Patientin kommt später – entschieden, noch nicht gebaut
+### 9. Die Patientin kommt später – gebaut
 
 *Beispiel:* „Mein Termin ist heute Vormittag, aber der Zug hat Verspätung. Ich komme etwa
 zwanzig Minuten später – geht das noch?“
 
-John soll den Termin finden, ihn mit einer Zeile und einer Farbe markieren und die MFA hervorgehoben
-informieren – aber **nie** als Absage werten und nichts freigeben. Ob sie später kommen darf,
+John findet den Termin, schon beim Eingang der Mail, markiert ihn mit einer Zeile und einer Farbe
+und informiert die MFA hervorgehoben – wertet ihn aber **nie** als Absage und gibt nichts frei. Ist der
+Termin nicht sicher zu finden, vermerkt die MFA ihn mit einem Klick. Ob die Person später kommen darf,
 entscheidet die Praxis; John antwortet nicht selbst (J63).
 
 ### 10. Die MFA fragt John im Chat – gebaut, teilweise bestätigt

@@ -68,6 +68,8 @@ def journal():
     db.execute("CREATE TABLE IF NOT EXISTS john_mail(mid TEXT PRIMARY KEY, kind TEXT, code TEXT, at INTEGER)")
     # J62: offers taken up once more because the patient confirmed by link while they stood on "manual".
     db.execute("CREATE TABLE IF NOT EXISTS reopened(code TEXT PRIMARY KEY, at INTEGER)")
+    # J63: entries marked for a late arrival, so that their colour goes back after the day. Address and start only.
+    db.execute("CREATE TABLE IF NOT EXISTS late_mark(cal TEXT, href TEXT, start INTEGER, at INTEGER, done INTEGER)")
     db.execute("CREATE TRIGGER IF NOT EXISTS offer_created AFTER INSERT ON offer BEGIN INSERT INTO history VALUES(strftime('%s','now'),NEW.code,'',NEW.state); END")
     db.execute("CREATE TRIGGER IF NOT EXISTS offer_changed AFTER UPDATE OF state ON offer WHEN OLD.state IS NOT NEW.state BEGIN INSERT INTO history VALUES(strftime('%s','now'),NEW.code,OLD.state,NEW.state); END")
     return db
@@ -147,7 +149,7 @@ def first_wished(w,today):
 WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
     "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit"],
     "properties":{"person":{"type":"string"},"art":{"type":"string"},
-        "aktion":{"type":"string","enum":["neu","verschieben","absagen"]},"jahr":{"type":"integer"},
+        "aktion":{"type":"string","enum":["neu","verschieben","absagen","verspaetet"]},"jahr":{"type":"integer"},
         "schwanger":{"type":"string","enum":["ja","nein","unklar"]},"arzt":{"type":"array","items":{"type":"string"}},
         "wochentage":{"type":"array","items":{"type":"integer"}},"wochentage_fest":{"type":"boolean"},
         "tag":{"type":"integer"},"monat":{"type":"integer"},"datum_von":{"type":"string"},"datum_bis":{"type":"string"},
@@ -180,7 +182,8 @@ Als Terminanliegen zählt nach Bedeutung, auch ohne das Wort Termin: die Bitte u
 oder Kontrolle, die Frage, wann man kommen kann, und die Nennung eigener Zeitfenster oder Verfügbarkeit, auch als
 kurze Antwort in einem laufenden Vorgang (Beispiel: „Ich habe am Dienstag zwischen 14 und 16 Uhr Zeit“).
 aktion: neu für einen neuen Termin, verschieben für die Verlegung oder das Vorziehen eines bestehenden Termins,
-absagen für die Absage. Ein bestehender Termin, der nur erwähnt wird, ist kein Eintrag.
+absagen für die Absage, verspaetet, wenn die Person zu einem bestehenden Termin kommt, aber später (Stau, Verspätung).
+Ein bestehender Termin, der nur erwähnt wird, ist kein Eintrag.
 Lehnt die Person angebotene Termine ab, ohne den Terminwunsch aufzugeben (Beispiel: „Beide Termine passen leider nicht“),
 ist das ein Eintrag mit aktion neu. Die Art ergibt sich dann aus dem zitierten Angebot. Die abgelehnten oder nur im
 zitierten Verlauf genannten Zeiten sind kein Zeitwunsch.
@@ -207,7 +210,7 @@ zusatz: was die Person ausdrücklich zusätzlich zu diesem Termin wünscht (Beis
 Beratungsgespräch“), je Angabe was als kurze Bezeichnung und beleg als die Stelle der Mail, wörtlich und unverändert; höchstens drei.
 Die Art des Termins selbst und Zeitwünsche sind kein Zusatz. Ohne solchen Wunsch ist zusatz leer.
 zeit_sonstig ist nur true, wenn eine konkrete Vorgabe mit diesen Feldern nicht abbildbar ist. Allgemeine Flexibilität ist keine Vorgabe.
-Bei aktion verschieben oder absagen: alt_datum als JJJJ-MM-TT und alt_uhrzeit als HH:MM des bestehenden Termins, soweit genannt, sonst leer.
+Bei aktion verschieben, absagen oder verspaetet: alt_datum als JJJJ-MM-TT und alt_uhrzeit als HH:MM des bestehenden Termins, soweit genannt, sonst leer.
 Jahr als Zahl nur wenn ausdrücklich dieser Anfrage zugeordnet, sonst 0. Mutter und Absenderin getrennt.
 Antworte als JSON {{"termine":[{{"person":"Absenderin","art":"vorsorge","aktion":"neu","jahr":0,"schwanger":"nein","arzt":[],"wochentage":[1],"wochentage_fest":true,"tag":0,"monat":0,"datum_von":"","datum_bis":"","von":"08:30","bis":"10:00","zeit_sonstig":false,"alt_datum":"","alt_uhrzeit":""}}]}}.
 Ohne Terminanliegen ist termine leer. Person ist eine kurze Rollenbezeichnung ohne Namen. schwanger: ja, nein (ohne Hinweis), unklar.
@@ -241,12 +244,12 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
         person=clean(row["person"],60)
         kind=row["art"]
         action=row.get("aktion")
-        if action not in ("neu","verschieben","absagen"):action,kind="neu","manuell"
+        if action not in ("neu","verschieben","absagen","verspaetet"):action,kind="neu","manuell"
         pregnant=row.get("schwanger")!="nein" or bool(re.search(r"\b(?:ich bin|bin ich)\s+(?:derzeit\s+|aktuell\s+)?schwanger\b|\bmeine schwangerschaft\b",text,re.I) and person.casefold() not in ("mutter","mutter der absenderin"))
         # A move keeps its occasion: the practice decided on it when the first appointment was given.
         if action=="verschieben" and kind not in kinds(cfg):kind="allgemein"
         # Eine ausdrückliche Eigenangabe darf auch bei einem Modellfehler keinen Vorschlag erzeugen.
-        if kind not in kinds(cfg) or pregnant or action=="absagen":kind="manuell"
+        if kind not in kinds(cfg) or pregnant or action in NOSEARCH:kind="manuell"
         y=row["jahr"]
         if type(y)!=int or not (y==0 or 2000<=y<=2200):raise ValueError("Terminzeitraum unklar.")
         # A time wish that cannot be applied exactly is never guessed: staff assigns manually.
@@ -316,7 +319,18 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
                        "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,"extras":extras,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""}})
-    return split_cannot(result,text)
+    return late_guard(split_cannot(result,text),text,today)
+
+def late_guard(result,text,today):
+    """J63: someone who will be late has not cancelled. With a word for being late and no explicit cancellation word,
+    a cancellation or move the model read becomes a late arrival; with no such entry at all, the fixed words add one."""
+    own=own_text(text)
+    if not LATE.search(own) or CANCEL_STRICT.search(own) or MOVE_WORDS.search(own):return result
+    out=[dict(w,action="verspaetet",kind="manuell",more=w.get("more",True)) if w["action"] in ("absagen","verschieben") else w for w in result]
+    if not any(w["action"]=="verspaetet" for w in out) and not any(w["action"]=="neu" for w in out):
+        out.append(dict(blank_wish("Absenderin"),action="verspaetet",kind="manuell",hint="",old_date="",old_time="",more=True,windows=[],exceptions={},
+                        extras=[],waitlist_quote="",said={"day":0,"month":0,"from":"","to":""}))
+    return out
 
 def split_cannot(result,text):
     """J59: a "move" by someone who cannot come at all is a cancellation now and a new request, as in J37. A move with a
@@ -397,11 +411,21 @@ QUOTE=r"(?im)^\s*(?:>|Am .+schrieb|On .+wrote|Von:|From:|-----Original|-- $)"
 # Words that make a mail worth reading for a cancellation in the background. What slips through is read on opening.
 CANCEL_WORDS=re.compile(r"(?i)absag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|storn|\bcancel|annul|nicht\s+(?:kommen|erscheinen|wahrnehmen)|verhindert|iptal|отмен|odwoł|"
                         r"dazwischen\s*ge?kommen|schaffe\b[^.!?\n]{0,40}\bnicht|kann\b[^.!?\n]{0,40}\bnicht\s+(?:kommen|da\s+sein|wahrnehmen)|passt\b[^.!?\n]{0,30}\bnicht\s+mehr|muss\s+(?:leider\s+)?arbeiten")
+# J63: being late is no cancellation. Strong words only; "gern auch später" in a new request does not count.
+LATE=re.compile(r"(?i)verspät|\bstau\b|später\s+(?:kommen|da\s+sein|eintreffen)|komme?\b[^.!?\n]{0,25}\bspäter\b|"
+                r"running\s+late|\b(?:be|am|i'm|i’m|be\s+running)\s+(?:a\s+(?:little|bit)\s+|\d+\s+min\w*\s+)?late\b|arrive\s+(?:a\s+(?:little|bit)\s+)?late|"
+                r"stuck\s+in\s+traffic|\bin\s+traffic\b|en\s+retard|in\s+ritardo|llego\s+tarde|gecikece|опозда|spóźni")
+# An explicit cancellation word: then J41/J59 apply, not J63.
+CANCEL_STRICT=re.compile(r"(?i)absag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|storn|\bcancel|annul|iptal|отмен|odwoł")
+NOSEARCH=("absagen","verspaetet")
+# Asking for another appointment is a move (J9, J59), even when "later" is in it.
+MOVE_WORDS=re.compile(r"(?i)verschieb|verleg|reschedul|another\s+(?:day|time|appointment)|anderen\s+(?:termin|tag)|neuen\s+termin")
 # J59: the person cannot keep the appointment. Then a "move" is a cancellation plus a new request (J37).
 CANNOT=re.compile(r"(?i)dazwischen\s*ge?kommen|schaffe\b[^.!?\n]{0,40}\bnicht|kann\b[^.!?\n]{0,40}\bnicht\s+(?:kommen|da\s+sein|wahrnehmen)|"
                   r"passt\b[^.!?\n]{0,30}\bnicht\s+mehr|muss\s+(?:leider\s+)?arbeiten|verhindert|nicht\s+(?:kommen|erscheinen|wahrnehmen)")
 # A cancellation under a condition is not final; it stays with staff.
 HEDGE=re.compile(r"(?i)\b(?:vielleicht|eventuell|evtl|möglicherweise|unter\s+vorbehalt|es\s+sei\s+denn|sonst\s+komm|ansonsten\s+komm|falls\s+nicht|wenn\s+nicht)")
+DAY_NAMES_EN=("monday","tuesday","wednesday","thursday","friday","saturday","sunday")
 DAY_NAMES=("montag","dienstag","mittwoch","donnerstag","freitag","samstag","sonntag")
 MONTHS=("januar","februar","märz","april","mai","juni","juli","august","september","oktober","november","dezember")
 
@@ -481,11 +505,11 @@ def days_in_text(text,today):
         add(year,int(m),int(d))
     for d,name in re.findall(r"(?<!\d)(\d{1,2})\.\s*("+"|".join(MONTHS)+r")",flat):
         add(0,MONTHS.index(name)+1,int(d))
-    if re.search(r"\bheute\b",flat):found.add(today)
-    if re.search(r"(?<!guten )\bmorgen\b(?!s)",flat):found.add(today+dt.timedelta(days=1))
+    if re.search(r"\bheute\b|\btoday\b",flat):found.add(today)
+    if re.search(r"(?<!guten )\bmorgen\b(?!s)|\btomorrow\b",flat):found.add(today+dt.timedelta(days=1))
     if re.search(r"\bübermorgen\b",flat):found.add(today+dt.timedelta(days=2))
     for number,name in enumerate(DAY_NAMES):
-        if re.search(r"\b"+name+r"\b",flat):
+        if re.search(r"\b(?:"+name+"|"+DAY_NAMES_EN[number]+r")\b",flat):
             ahead=(number-today.weekday())%7 or 7
             found.add(today+dt.timedelta(days=ahead))
     return found
@@ -493,6 +517,13 @@ def days_in_text(text,today):
 def times_in_text(text):
     """Clock times the text names: 15:45, 9.30 Uhr, 9:30h, 15 Uhr."""
     found=set()
+    # J63: 12-hour times as English mails write them ("1:15 PM", "9am"); taken out before the 24-hour forms are read.
+    def twelve(hour,minute,half):
+        found.add(f"{int(hour)%12+(12 if half.casefold()=='p' else 0):02d}:{minute or '00'}");return " "
+    text=re.sub(r"(?i)(?<![\d.:])(1[0-2]|0?[1-9])[:.]([0-5]\d)\s*([ap])\.?\s?m\b\.?",lambda m:twelve(m.group(1),m.group(2),m.group(3)),text)
+    # Without minutes only "pm", "a.m."/"p.m." or an "am" that no word follows: "9 am Montag" is German.
+    text=re.sub(r"(?i)(?<![\d.:])(1[0-2]|0?[1-9])\s*(?:([ap])\.\s?m\.|(p)m\b|(a)m\b(?![ \t]*[^\W\d_]))",
+                lambda m:twelve(m.group(1),"",m.group(2) or m.group(3) or m.group(4)),text)
     for h,m in re.findall(r"(?<![\d.:])([01]?\d|2[0-3]):([0-5]\d)(?!\d)",text):
         found.add(f"{int(h):02d}:{m}")
     # With a dot only before "Uhr" or "h", otherwise it is a date such as 12.11.
@@ -680,6 +711,74 @@ def release_old(db,dav,out,choice,source,index,now):
     print("Absage per Mail: freigegeben",flush=True)
     return out
 
+LATE_GRACE=2*3600
+
+def settle_late(db,dav,w,index,text,sender,source,now,arrived=None):
+    """J63: a late arrival. The appointment is found like a cancellation (J41, J55) and, when sure, marked in the
+    calendar (line and colour); it is never freed. Only appointments of today or later that began at most two hours ago."""
+    row=db.execute("SELECT * FROM cancel_mail WHERE source=? AND idx=?",(source,index)).fetchone() if source else None
+    if row:return {"state":row["state"],"when":row["old_when"],"raster":row["raster"],"options":[],"refs":{}}
+    today=dt.datetime.fromtimestamp(now,dav.zone).date()
+    day,clock=cancel_when(w,text,today)
+    if not days_in_text(own_text(text),today):day,clock=journal_appointment(db,sender,now,dav.zone) or (day,clock)
+    found,sure=locate(dav,day,clock,name_parts(w,sender),now)
+    found=[r for r in found if r["start"]>now-LATE_GRACE]
+    if sure not in found:sure=None
+    out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
+         "options":[{"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":r.get("weak",False)} for r in found],
+         "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"],"calendar":r["calendar"]} for r in found},"pick":sure["id"] if sure else ""}
+    if not sure:return out
+    out["when"]=dt.datetime.fromtimestamp(sure["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
+    if dav.cfg.get("mode")!="live":
+        out["state"]="vorschau"
+        return out
+    return mark_late_ref(db,dav,out,sure["id"],source,index,now,arrived)
+
+def mark_late_ref(db,dav,out,choice,source,index,now,arrived=None):
+    ref=out["refs"][choice]
+    stamp=dt.datetime.fromtimestamp(arrived or now,dav.zone).strftime("%H:%M")
+    try:done=dav.mark_late(ref,"Verspätung gemeldet per Mail um "+stamp+" – Termin bleibt")
+    except (OSError,ValueError,KeyError,TypeError) as error:
+        print("Verspätung per Mail:",type(error).__name__,flush=True)
+        done=False
+    start=dt.datetime.fromtimestamp(ref["start"],dav.zone)
+    out=dict(out,when=start.strftime("%d.%m.%Y %H:%M"),raster=raster_of(ref["title"]))
+    if not done:
+        out["state"]="gescheitert"
+        note("Verspätung per Mail: Der Termin am "+out["when"]+" ließ sich nicht markieren (Eintrag geändert oder Serie). Bitte im Kalender prüfen und antworten.",db,now)
+        return out
+    out["state"]="verspaetung"
+    record(db,source,index,out)
+    with db:db.execute("INSERT INTO late_mark VALUES(?,?,?,?,0)",(ref["cal"],ref["href"],ref["start"],int(now)))
+    who=doctor_of(dav.cfg,raster_of(ref["title"]).casefold(),ref.get("calendar","")) or ref.get("calendar","")
+    if start.date()==dt.datetime.fromtimestamp(now,dav.zone).date():
+        note("VERSPÄTUNG: Termin heute "+start.strftime("%H:%M")+(" ("+who+")" if who else "")+" – Patientin kommt später, bitte entscheiden und antworten.",db,now)
+    else:
+        note("Verspätung gemeldet: Termin am "+out["when"]+(" ("+who+")" if who else "")+" markiert, nicht abgesagt – bitte entscheiden und antworten.",db,now)
+    print("Verspätung per Mail: markiert",flush=True)
+    return out
+
+def mark_late_choice(ctx,index,choice):
+    """Staff press "Verspätung vermerken" where John found no sure entry (J63). Checked like the release (J41, J55)."""
+    if not enabled():raise ValueError("Für dieses Postfach ist die Kalendersuche nicht aktiviert.")
+    dav=client()
+    if dav.cfg["mode"]!="live":raise ValueError("Vorschau aktiv. Änderungen im Kalender sind ausgeschaltet.")
+    today=dt.datetime.now(dav.zone)
+    info=reading.analyse(ctx)
+    wants=wishes(ctx["subject"]+"\n"+(info["translation"] or ctx["original"]),today,dav.cfg,info.get("appointment")!="none")
+    if type(index) is not int or not 0<=index<len(wants) or wants[index]["action"]!="verspaetet" or not isinstance(choice,str):
+        raise ValueError("Verspätung nicht mehr eindeutig. Bitte die Mail neu öffnen.")
+    now=int(today.timestamp())
+    with contextlib.closing(journal()) as db:
+        out=settle_late(db,dav,wants[index],index,ctx.get("original",""),ctx.get("sender",""),ctx.get("source",""),now)
+        if out["state"]=="verspaetung":return {"state":out["state"],"when":out["when"]}
+        if choice not in out.get("refs",{}):raise ValueError("Der Termin wurde inzwischen geändert. Bitte die Mail neu öffnen.")
+        if any(o["id"]==choice and o.get("weak") for o in out.get("options",[])):
+            raise ValueError("Bei diesem Eintrag passt nur ein Teil des Namens; es kann eine andere Patientin sein. Bitte im Kalender prüfen.")
+        out=mark_late_ref(db,dav,out,choice,ctx.get("source",""),index,now)
+    if out["state"]!="verspaetung":raise ValueError("Der Kalender hat die Änderung abgelehnt (Eintrag geändert oder Serie). Bitte im Kalender prüfen.")
+    return {"state":out["state"],"when":out["when"]}
+
 def note(text,db,now):
     with db:db.execute("INSERT INTO notice VALUES(?,?)",(int(now),text))
 
@@ -794,11 +893,22 @@ def offered_before(ctx):
 def settle_wishes(ctx,dav,wants,now):
     """Cancellations in the mail are settled before anything is searched (J41); a new request next to one takes
     the occasion of the cancelled appointment (J37)."""
-    if not any(w["action"]=="absagen" for w in wants):return
+    if not any(w["action"] in NOSEARCH for w in wants):return
     text=ctx.get("original","")
     done={}
     with contextlib.closing(journal()) as db:
         for i,w in enumerate(wants):
+            if w["action"]=="verspaetet":
+                # J63: marked, never freed.
+                try:out=settle_late(db,dav,w,i,text,ctx.get("sender",""),ctx.get("source",""),now)
+                except (OSError,ValueError,KeyError,TypeError) as error:
+                    print("Verspätung per Mail:",type(error).__name__,flush=True)
+                    out={"state":"fehler","when":"","raster":"","options":[],"refs":{}}
+                w["kind"]="manuell"
+                w["late"]={k:out.get(k,"") for k in ("state","when","options","pick")}
+                shown=out.get("when") or " ".join(v for v in (dt.date.fromisoformat(out["day"]).strftime("%d.%m.%Y") if out.get("day") else "",out.get("clock","")) if v)
+                w["hint"]=("Termin "+shown) if shown else ""
+                continue
             if w["action"]!="absagen":continue
             try:out=settle_cancel(db,dav,w,i,text,ctx.get("sender",""),ctx.get("source",""),now)
             except (OSError,ValueError,KeyError,TypeError) as error:
@@ -831,7 +941,7 @@ def search(ctx,days=None,override=None):
     info=reading.analyse(ctx)
     wants=wishes(ctx["subject"]+"\n"+(info["translation"] or ctx["original"]),today,dav.cfg,info.get("appointment")!="none")
     # A pregnancy blocks every proposal (J4). A cancellation is still a cancellation (J41).
-    if info["pregnancy"]!="none":wants=[w for w in wants if w["action"]=="absagen"]
+    if info["pregnancy"]!="none":wants=[w for w in wants if w["action"] in NOSEARCH]
     settle_wishes(ctx,dav,wants,int(today.timestamp()))
     # Urgency is read with its quote in the reading step and shown to staff. Here it only selects the slots:
     # the urgent type and the earliest free ones.
@@ -839,7 +949,7 @@ def search(ctx,days=None,override=None):
     if urgent and info["pregnancy"]=="none":
         if not wants:wants=[blank_wish("Absenderin")]
         for w in wants:
-            if w.get("pregnant") or w["action"]=="absagen":continue
+            if w.get("pregnant") or w["action"] in NOSEARCH:continue
             if w.get("after_cancel"):
                 # The reason for a cancellation does not make the new appointment urgent (J37, J42). Staff decide.
                 w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"Dringlichkeit laut Lesehilfe – Terminart bitte prüfen"
@@ -850,10 +960,10 @@ def search(ctx,days=None,override=None):
     override=clean_override(override,dav.cfg)
     if override is not None and info["pregnancy"]=="none":
         # A cancellation stays what it is; the search of staff applies to a new request (J41).
-        if not any(w["action"]!="absagen" for w in wants):
+        if not any(w["action"] not in NOSEARCH for w in wants):
             wants.append(blank_wish("Patientin"))
         for w in wants:
-            if w.get("pregnant") or w["action"]=="absagen":continue
+            if w.get("pregnant") or w["action"] in NOSEARCH:continue
             # The search of staff replaces every filter John read from the mail (J16, J46, binding rules with VisitPlan
             # of 2026-11-30): only what she names is filtered. Without a named type every free raster counts.
             w["kind"]=override["kind"] or ALL
@@ -895,7 +1005,7 @@ def search(ctx,days=None,override=None):
     else:
         # J61: when every wish starts on a later day, the search starts there. Days before it can never be offered, and
         # the three months of one request would otherwise end before the wished period begins.
-        starts=[w.get("date_from") for w in wants if w["kind"]!="manuell" and w["action"]!="absagen"]
+        starts=[w.get("date_from") for w in wants if w["kind"]!="manuell" and w["action"] not in NOSEARCH]
         if starts and all(starts) and min(starts)<=horizon.isoformat():
             moved=instant(dt.date.fromisoformat(min(starts)),dav.zone)
             if moved>begin:
@@ -926,7 +1036,7 @@ def search(ctx,days=None,override=None):
     slots=[s for s in slots if (s.get("cal"),s["start"]) not in declined]
     for w in wants:
         w["options"]=[]
-        w["label"]="Termin absagen" if w["action"]=="absagen" else "Alle freien Plätze" if w["kind"]==ALL else kinds(dav.cfg).get(w["kind"],{}).get("label","Manuell vergeben")
+        w["label"]="Termin absagen" if w["action"]=="absagen" else "Verspätung" if w["action"]=="verspaetet" else "Alle freien Plätze" if w["kind"]==ALL else kinds(dav.cfg).get(w["kind"],{}).get("label","Manuell vergeben")
         w["fallback"]=False
         if w["kind"]=="manuell":continue
         staff=bool(w.get("staff"))
@@ -1001,7 +1111,7 @@ def coverage(cfg,w,today,last_day,stop,planned):
     """J61: whether the wished period was searched. "beyond": it lies after the last searched day; "partial": it ends
     after it; "empty": the searched part has no appointment slot at all, free or booked, for the wished doctor(s), so
     the calendar is not planned that far yet. Only for wishes with a period; without one the search window is the period."""
-    if w["kind"]=="manuell" or w["action"]=="absagen" or not (w.get("date_from") or w.get("date_to")):return {}
+    if w["kind"]=="manuell" or w["action"] in NOSEARCH or not (w.get("date_from") or w.get("date_to")):return {}
     short=lambda d:d.strftime("%d.%m.%Y")
     low=max(dt.date.fromisoformat(w["date_from"]),today) if w.get("date_from") else today
     high=dt.date.fromisoformat(w["date_to"]) if w.get("date_to") else None
@@ -1034,7 +1144,7 @@ def journal_note(ref):
 def waitlist_marker(cfg,w,today,info):
     """J48: whether the button "Auf die Nachrückliste" appears for this wish, and whether it is highlighted and why."""
     reason=("nur im Livebetrieb" if cfg.get("mode")!="live" else "Schwangerschaft, Termin vergibt die MFA" if w.get("pregnant") or info.get("pregnancy","none")!="none"
-            else "Absage" if w["action"]=="absagen" else "manuelle Vergabe" if w["kind"]=="manuell" else "Suche über alle Raster, keine Terminart" if w["kind"]==ALL else "")
+            else "Absage" if w["action"]=="absagen" else "Verspätung" if w["action"]=="verspaetet" else "manuelle Vergabe" if w["kind"]=="manuell" else "Suche über alle Raster, keine Terminart" if w["kind"]==ALL else "")
     if reason:return {"offer":False,"why":reason}
     # J61: the waiting list is for a period that is planned and full, not for one John did not search or nobody planned yet.
     cover=w.get("coverage") or {}
@@ -1134,6 +1244,20 @@ def release_cancel(ctx,index,choice):
     if out["state"]!="freigegeben":raise ValueError("Der Kalender hat die Freigabe abgelehnt (Eintrag geändert oder Serie). Bitte im Kalender prüfen.")
     return {"state":out["state"],"when":out["when"]}
 
+def late_colours(db,now):
+    """J63: after the day of a late appointment its colour goes back; the line stays as history. Kept 30 days."""
+    with db:db.execute("DELETE FROM late_mark WHERE at<?",(now-30*86400,))
+    rows=db.execute("SELECT rowid,* FROM late_mark WHERE done=0").fetchall()
+    if not rows:return
+    dav=client()
+    midnight=int(dt.datetime.combine(dt.datetime.fromtimestamp(now,dav.zone).date(),dt.time(),dav.zone).timestamp())
+    for r in rows:
+        if r["start"]>=midnight:continue
+        try:dav.late_color_done({"cal":r["cal"],"href":r["href"],"start":r["start"]})
+        except (OSError,ValueError,KeyError,TypeError) as error:
+            print("Verspätung, Farbe:",type(error).__name__,flush=True);continue
+        with db:db.execute("UPDATE late_mark SET done=1 WHERE rowid=?",(r["rowid"],))
+
 _incoming={"next":0}
 
 def cancel_incoming(db,mailbox,now):
@@ -1165,7 +1289,7 @@ def cancel_incoming(db,mailbox,now):
             text=plain_reply(msg)
             subject=str(msg.get("Subject",""))
             if (refs&known or subject_commands(subject) or str(msg.get("Auto-Submitted","no")).casefold()!="no" or len(senders)!=1
-                    or senders[0].defects or len(senders[0].addresses)!=1 or not text or not CANCEL_WORDS.search(subject+"\n"+text)):
+                    or senders[0].defects or len(senders[0].addresses)!=1 or not text or not (CANCEL_WORDS.search(subject+"\n"+text) or LATE.search(text))):
                 with db:seen()
                 continue
             if dav is None:dav=client()
@@ -1177,9 +1301,18 @@ def cancel_incoming(db,mailbox,now):
                 continue
             with db:seen()
             cancels=[i for i,w in enumerate(wants) if w["action"]=="absagen"]
-            if not cancels:continue
             source=f"{valid}-{uid}"
             arrived=int(meta[b"INTERNALDATE"].timestamp())
+            # J63: a late arrival is marked at once, never freed; the mail stays with staff, who answer.
+            for i,w in enumerate(wants):
+                if w["action"]!="verspaetet":continue
+                try:out=settle_late(db,dav,w,i,text,str(msg.get("From","")),source,now,arrived)
+                except (OSError,ValueError,KeyError,TypeError) as error:
+                    print("Verspätung per Mail:",type(error).__name__,flush=True)
+                    out={"state":"fehler"}
+                if out["state"] in ("offen","nicht_gefunden","fehler"):
+                    note("Verspätung per Mail erkannt, Termin nicht sicher gefunden. Bitte die Mail öffnen, den Termin vermerken und antworten.",db,now)
+            if not cancels:continue
             outs=[]
             for i in cancels:
                 try:outs.append(settle_cancel(db,dav,wants[i],i,text,str(msg.get("From","")),source,now,arrived))
@@ -1256,6 +1389,7 @@ def mail_status(source,mid="",subject=""):
                              {"sent":"Absage bestätigt","pending":"Bestätigung geht gleich hinaus","failed":"Bestätigung nicht gesendet – bitte antworten","skipped":"keine automatische Bestätigung (Sprache) – bitte antworten"}.get(r["ack"],"keine Bestätigung")+
                              (" · weitere Anliegen offen" if r["more"] else ""))
             elif r["state"]=="vorbei":parts.append("Absage nach Terminbeginn ("+r["old_when"]+") – nichts freigegeben")
+            elif r["state"]=="verspaetung":parts.append("Verspätung gemeldet – Termin "+r["old_when"]+" markiert, nicht abgesagt · bitte antworten")
     return ("John: "+" | ".join(parts)) if parts else ""
 
 # Enough to tell a German mail; a confirmation in another language is left to staff.
@@ -1309,6 +1443,10 @@ def reply_rule(ctx,days=None,override=None):
     if result["pregnancy"]!="none" or not result["wishes"]:return REPLY_RULE
     notes=[]
     for w in result["wishes"]:
+        if w["action"]=="verspaetet":
+            # J63: the practice decides whether she may come later; the draft never says so.
+            notes.append(w["person"]+": meldet eine Verspätung zum bestehenden Termin. Der Termin bleibt bestehen und ist nicht abgesagt. Ob die Person später kommen kann, entscheidet die Praxis: schreibe dazu nur [VON DER MFA ZU ERGÄNZEN].")
+            continue
         if w["action"]=="absagen":
             state=(w.get("cancel") or {}).get("state")
             when=(w.get("cancel") or {}).get("when","")
@@ -2936,6 +3074,8 @@ def maintain(mailbox):
             except Exception as error:print("Absage bestätigen:",type(error).__name__,flush=True)
             try:waitlist_replies(db,mailbox,now)
             except Exception as error:print("Nachrückliste:",type(error).__name__,flush=True)
+            try:late_colours(db,now)
+            except Exception as error:print("Verspätung, Farbe:",type(error).__name__,flush=True)
             try:free_answers(db,mailbox,now)
             except Exception as error:print("Freie Antwort:",type(error).__name__,flush=True)
             try:link_changes(db,mailbox,now)

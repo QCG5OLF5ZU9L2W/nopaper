@@ -156,6 +156,8 @@ def holidays(year,extra=()):
 MARKED=r"(?i)\b(?:absage|abgesagt|storno|storniert)\b"
 # J45: the note John leaves on a slot that a patient cancelled by mail, until it is booked again.
 FREED_LINE=re.compile(r"^\s*Abgesagt per Mail am \d")
+# J63: a late arrival reported by mail. Kept as history in the entry; removed when the slot is freed.
+LATE_LINE=re.compile(r"^\s*Verspätung gemeldet per Mail um \d")
 A="{http://apple.com/ns/ical/}"
 _colors={}
 
@@ -285,8 +287,13 @@ class DAV:
         return [h for h in hrefs if h],root.findtext(D+"sync-token") or token
     def clear_entry(self,ev,raster,note=""):
         """Back to the free raster title. Phone and SMS lines go, other notes of the practice stay."""
-        kept=[line for line in str(ev.get("DESCRIPTION","")).splitlines() if not re.match(r"\s*(?:Telefon|SMS-Erinnerung):",line) and not FREED_LINE.match(line)]
+        kept=[line for line in str(ev.get("DESCRIPTION","")).splitlines() if not re.match(r"\s*(?:Telefon|SMS-Erinnerung):",line) and not FREED_LINE.match(line) and not LATE_LINE.match(line)]
         if note:kept.append(note)
+        # J63: the late mark belongs to the person; the colour it replaced comes back.
+        if "X-JOHM-LATE" in ev:
+            before=str(ev.get("X-JOHM-COLOR-BEFORE",""))
+            for k in ("COLOR","X-JOHM-LATE","X-JOHM-COLOR-BEFORE"):ev.pop(k,None)
+            if before:ev.add("COLOR",before)
         for k in ("SUMMARY","DESCRIPTION","X-JOHM-ORIGINAL","X-JOHM-CODE","DTSTAMP"):ev.pop(k,None)
         ev.add("SUMMARY",raster)
         if any(line.strip() for line in kept):ev.add("DESCRIPTION","\n".join(kept))
@@ -352,8 +359,8 @@ class DAV:
                 return True
             found=re.findall(r"(?<!\w)([A-Za-zÄÖÜäöüß]{1,12}:)",title)
             if not found or "X-VISITPLAN-KIND" in ev:return False
-            before=str(ev.get("COLOR",""))
             self.clear_entry(ev,found[0],note)
+            before=str(ev.get("COLOR",""))
             if freed:
                 # J45: visible for people until the slot is booked again; the old colour is kept to restore it.
                 for k in ("COLOR","X-JOHM-RELEASED","X-JOHM-COLOR-BEFORE"):ev.pop(k,None)
@@ -363,6 +370,57 @@ class DAV:
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
+    def mark_late(self,ref,line):
+        """J63: a late arrival, never a cancellation. A line in the entry and, in raster calendars, the colour late_color;
+        only if the entry still looks exactly as when it was found. Returns True if written."""
+        url=self.url(ref["cal"],ref["href"])
+        raw,headers=self.request("GET",url)
+        tag=headers.get("ETag","")
+        if not tag.startswith('"'):return False
+        cal=Calendar.from_ical(raw)
+        for ev in cal.walk("VEVENT"):
+            if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE"):continue
+            title=vp_title(ev) if is_vp(ev) else " ".join(str(ev.get("SUMMARY","")).split())
+            if interval(ev,self.zone)[0]!=ref["start"] or title!=ref["title"]:continue
+            if is_vp(ev):
+                # VisitPlan overwrites COLOR (J45): the line goes into the Anmerkung.
+                if vp_free(ev):return False
+                f=vp_fields(ev.get("DESCRIPTION",""))
+                note=keep_note(" · ".join(p for p in str(f.get("anmerkung","")).split("·") if not LATE_LINE.match(p.strip())),line)
+                desc=vp_set(ev.get("DESCRIPTION",""),{"anmerkung":note})
+                for k in ("DESCRIPTION","X-VISITPLAN-NOTE"):ev.pop(k,None)
+                ev.add("DESCRIPTION",desc)
+                if note:ev.add("X-VISITPLAN-NOTE",note)
+            else:
+                lines=[l for l in str(ev.get("DESCRIPTION","")).splitlines() if not LATE_LINE.match(l)]+[line]
+                ev.pop("DESCRIPTION",None);ev.add("DESCRIPTION","\n".join(lines))
+                color=self.cfg.get("late_color","orange")
+                if color and "X-JOHM-LATE" not in ev:
+                    before=str(ev.get("COLOR",""))
+                    ev.pop("COLOR",None);ev.add("COLOR",color)
+                    if before:ev.add("X-JOHM-COLOR-BEFORE",before)
+                ev.pop("X-JOHM-LATE",None);ev.add("X-JOHM-LATE",datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+            ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
+            self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
+            return True
+        return False
+    def late_color_done(self,ref):
+        """J63: the day of a late appointment is over; its colour goes back, the line stays as history."""
+        url=self.url(ref["cal"],ref["href"])
+        raw,headers=self.request("GET",url)
+        tag=headers.get("ETag","")
+        if not tag.startswith('"'):return False
+        cal=Calendar.from_ical(raw)
+        done=False
+        for ev in cal.walk("VEVENT"):
+            if "X-JOHM-LATE" not in ev or interval(ev,self.zone)[0]!=ref["start"]:continue
+            before=str(ev.get("X-JOHM-COLOR-BEFORE",""))
+            for k in ("COLOR","X-JOHM-LATE","X-JOHM-COLOR-BEFORE"):ev.pop(k,None)
+            if before:ev.add("COLOR",before)
+            ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
+            done=True
+        if done:self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
+        return True
     def cancel_entry(self,slot,name,freed=False,dry=False,note=""):
         """The patient cancels an appointment John booked: back to its raster, only if the entry still looks as it was booked.
         freed: visible as freed (J45, J54); dry: only check that it still looks so."""
@@ -380,8 +438,8 @@ class DAV:
             else:
                 raster=re.match(r"\s*([^\s:]{1,12}:)",str(ev.get("SUMMARY","")))
                 if not raster:return False
-                before=str(ev.get("COLOR",""))
                 self.clear_entry(ev,raster.group(1),note)
+                before=str(ev.get("COLOR",""))
                 if freed:
                     for k in ("COLOR","X-JOHM-RELEASED","X-JOHM-COLOR-BEFORE"):ev.pop(k,None)
                     if self.cfg.get("freed_color"):ev.add("COLOR",self.cfg["freed_color"])
