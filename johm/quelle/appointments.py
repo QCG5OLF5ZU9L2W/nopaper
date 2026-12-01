@@ -1198,7 +1198,8 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
         extra=""
         if slot.get("nr"):
             # J51: one click gives both consents, the booking and offers of an earlier slot by mail.
-            nr=mail_link(address,words["ok_subject"]+" [OK+NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
+            # Letters and spaces only: mail programs turn a "+" in a mailto subject into a space (seen 2026-12-01).
+            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
             extra='<br><a href="'+e(nr,quote=True)+'">'+e(dict(wording.DE,**words)["ok_nr_link"])+"</a>"
         out.append("<li>"+e(tag+line)+'<br><a href="'+e(link,quote=True)+'">'+e(words["ok_link"])+"</a>"+extra+"</li>")
     out.append("</ul>")
@@ -1213,13 +1214,13 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
 def subject_commands(subject):
     """Decisions carried by the subject of a prepared confirmation mail: [OK code] or [NO code code]."""
     found={}
-    for verb,codes in re.findall(r"\[(OK|NO)(?:\+NR)?((?:\s+[0-9A-F]{10})+)\s*\]",subject):
+    for verb,codes in re.findall(r"\[(OK|NO)(?:\s*\+?\s*NR)?((?:\s+[0-9A-F]{10})+)\s*\]",subject):
         for code in codes.split():found[code]="?" if found.get(code,verb)!=verb else verb
     return found
 
 def nr_codes(subject):
     """J51: codes confirmed with the second link, "and gladly earlier if something becomes free"."""
-    return {code for codes in re.findall(r"\[OK\+NR((?:\s+[0-9A-F]{10})+)\s*\]",subject) for code in codes.split()}
+    return {code for codes in re.findall(r"\[OK\s*\+?\s*NR((?:\s+[0-9A-F]{10})+)\s*\]",subject) for code in codes.split()}
 
 def reply_fields(text,labels):
     """What the patient typed after the prepared labels."""

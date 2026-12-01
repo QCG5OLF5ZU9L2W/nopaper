@@ -1248,7 +1248,7 @@ class Antworten(unittest.TestCase):
             slot.update(nr=True, kind="vorsorge", doctor="Dr. Erika Muster", uid="vp-55", title="kv:")
             db.execute("UPDATE offer SET slot=?", (json.dumps(slot),))
         self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel\nTelefon: 0151 2345 6789\nSMS-Erinnerung (ja/nein): ja",
-                     betreff=f"Terminbestätigung [OK+NR {self.M}]")
+                     betreff=f"Terminbestätigung [OK NR {self.M}]")
         A.maintain(self.postfach)
         self.assertEqual(self.stand(), {self.M: "booked"})
         a = erstellt[0]
@@ -1275,7 +1275,10 @@ class Antworten(unittest.TestCase):
                  "slot": json.dumps({"start": stempel(2027, 1, 11, 9, 0), "label": "A", "nr": True})}
         html = A.offer_html([zeile], ZONE, dict(wording.DE), False, "praxis@example.org")
         self.assertIn("und gern früher, falls etwas frei wird", html)
-        self.assertIn("%5BOK%2BNR%20ABCDEF0123%5D", html)
+        self.assertIn("%5BOK%20NR%20ABCDEF0123%5D", html)
+        # Ein Mailprogramm macht aus „+“ ein Leerzeichen (gesehen am 2026-12-01): beide Schreibweisen gelten.
+        for betreff in ("Terminbestätigung [OK NR ABCDEF0123]", "Terminbestätigung [OKNR ABCDEF0123]", "Terminbestätigung [OK+NR ABCDEF0123]"):
+            self.assertEqual((A.subject_commands(betreff), A.nr_codes(betreff)), ({"ABCDEF0123": "OK"}, {"ABCDEF0123"}))
 
     def nachruecker_angebot(self, halten=True):
         erstellt, geaendert = self.nachrueck_attrappen()

@@ -12,6 +12,7 @@ Neueste Fassung zuerst. Die Nummern J1–J55 verweisen auf die Entscheidungen in
 Auf Anweisung des Verantwortlichen („bau J38“). Nur offline geprüft.
 
 - **Nachgereichte Telefonnummer** (J38): Eine Antwort auf die Buchungsbestätigung, die nur eine Nummer oder „keine SMS“ enthält, trägt John ohne Sprachmodell in den Termin ein: Telefon, SMS-Erinnerung ja (Festnetz: nur Telefon, Vermerk im Termin), „keine SMS“ bestellt ab. Eine andere Nummer im Termin wird nie überschrieben. Die Buchungsbestätigung fragt jetzt ausdrücklich nach der Mobilnummer und nennt die Verwendung. Danach Ablage nach „Erledigt“ (J39).
+- **Fehler behoben (J51):** Der Link „bestätigen – und gern früher“ trug `[OK+NR …]` im Betreff; Mailprogramme machten daraus `[OK NR …]`, und John erkannte die Zusage nicht. Jetzt steht ein Leerzeichen im Betreff, und John liest beide Schreibweisen. Bereits so beantwortete Angebote werden nach der Installation gebucht, wenn die Frist noch läuft.
 - Nachrückliste: Die Meldung, wenn in VisitPlan noch keine Liste besteht, sagt jetzt, dass VisitPlan eine Liste erst mit dem ersten Nachrücker anlegt, und was zu tun ist.
 
 ## 0.10.1 (2026-12-01)
