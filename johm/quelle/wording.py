@@ -9,9 +9,9 @@ DE = {
  "until":"Wir halten die folgenden Termine bis {deadline} für Sie frei.",
  "one":"Bitte wählen Sie einen dieser Termine aus.",
  "ok_link":"Diesen Termin per E-Mail bestätigen", "no_link":"Keiner dieser Termine passt",
- "ok_subject":"Terminbestätigung", "no_subject":"Terminabsage",
- "ok_body":"Ich bestätige den Termin am {when}.",
- "no_body":"Leider passt mir keiner der angebotenen Termine. Besser passen würde mir:",
+ "ok_subject":"Terminbestätigung", "no_subject":"Rückmeldung zu den Terminvorschlägen", "mail_hello":"Guten Tag,", "mail_bye":"Viele Grüße",
+ "ok_body":"vielen Dank für Ihr Angebot. Gern bestätige ich den Termin am {when}.",
+ "no_body":"vielen Dank für Ihre Terminvorschläge. Leider passt mir keiner davon. Besser passen würde mir:",
  "f_name":"Vor- und Nachname", "f_phone":"Telefon", "f_sms":"SMS-Erinnerung (ja/nein)",
  "link_hint":"Am einfachsten klicken Sie beim gewünschten Termin auf den Link. Es öffnet sich eine vorbereitete E-Mail, die Sie nur noch ergänzen und absenden.",
  "line":"• {when} · {purpose} · {clinic}",
@@ -40,7 +40,7 @@ DE = {
  "wl_keep":"Bis dahin können Sie einen der oben genannten Termine buchen; er bleibt bestehen, bis Sie einen früheren annehmen.",
  "wl_consent":"Ohne Ihre Zustimmung bieten wir Ihnen frei werdende Termine nicht per E-Mail oder SMS an.",
  "wl_yes_link":"Ja, freie Termine dürfen Sie mir per E-Mail anbieten", "wl_no_link":"Nicht auf die Nachrückliste",
- "wl_yes_subject":"Nachrückliste: Zustimmung", "wl_no_subject":"Nachrückliste: bitte austragen",
+ "wl_yes_subject":"Nachrückliste: Zustimmung", "wl_no_subject":"Nachrückliste: bitte austragen", "wl_yes_body":"vielen Dank, gern stehe ich auf Ihrer Nachrückliste.", "wl_no_body":"bitte nehmen Sie mich nicht auf Ihre Nachrückliste beziehungsweise wieder von ihr herunter. Vielen Dank.",
  "wl_f_mail":"Angebot per E-Mail", "wl_f_sms":"Angebot per SMS (ja/nein)", "wl_f_mobile":"Mobilnummer",
  "wl_subject":"Ihre Nachrückliste",
  "wl_ok":"Vielen Dank. Wird ein früherer Termin frei, bieten wir ihn Ihnen per E-Mail an.",
@@ -51,8 +51,8 @@ DE = {
  "wl_leave_link":"Nicht mehr auf die Nachrückliste",
  # J54: cancel or move a booked appointment with one click.
  "cx_link":"Termin absagen", "mv_link":"Anderen Termin wünschen",
- "cx_subject":"Terminabsage", "mv_subject":"Terminverlegung",
- "cx_body":"Ich sage den Termin am {when} ab.", "mv_body":"Ich möchte den Termin am {when} verlegen. Besser passen würde mir:",
+ "cx_subject":"Terminabsage", "mv_subject":"Bitte um Terminverlegung",
+ "cx_body":"leider muss ich den Termin am {when} absagen. Vielen Dank für Ihr Verständnis.", "mv_body":"gern möchte ich den Termin am {when} verlegen. Besser passen würde mir:",
  "change_hint":"Wenn Sie den Termin absagen oder verlegen möchten, genügt eine kurze Antwort auf diese Mail.",
  "fu_subject":"Ihr Termin am {when}: absagen oder verlegen per Klick",
  "fu_intro":"für Ihren Termin am {when} ({clinic}) können Sie jetzt mit einem Klick absagen oder um einen anderen Termin bitten. Der Termin gilt unverändert, solange Sie nichts tun.",
@@ -67,7 +67,7 @@ DE = {
  "no_offer_none":"Sie stehen auf unserer Nachrückliste. Wir können Ihnen {when} anbieten. Sie können bis {until} entscheiden. Wenn Sie nichts tun, verfällt das Angebot.",
  "no_ok_link":"Früheren Termin annehmen", "no_no_link":"Bisherigen Termin behalten",
  "no_ok_link_new":"Termin annehmen", "no_no_link_new":"Nein, danke",
- "no_ok_body":"Ich nehme den angebotenen Termin am {when} an.", "no_no_body":"Ich nehme den angebotenen Termin nicht an.",
+ "no_ok_body":"vielen Dank für das Angebot. Gern nehme ich den Termin am {when} an.", "no_no_body":"vielen Dank für das Angebot. Ich nehme den Termin nicht an.",
  "no_ok_done":"Ihr Termin ist jetzt {when}.",
  "no_ok_old_freed":"Ihren Termin {old} haben wir freigegeben.",
  "no_ok_old_open":"Den Termin {old} brauchen Sie nicht wahrzunehmen; die Praxis gibt ihn frei.",
@@ -86,9 +86,9 @@ EN = {
  "until":"We are holding the following appointments for you until {deadline}.",
  "one":"Please choose one of these appointments.",
  "ok_link":"Confirm this appointment by email", "no_link":"None of these appointments suits me",
- "ok_subject":"Appointment confirmation", "no_subject":"Appointment declined",
- "ok_body":"I confirm the appointment on {when}.",
- "no_body":"Unfortunately none of the offered appointments suits me. A better time for me would be:",
+ "ok_subject":"Appointment confirmation", "no_subject":"Reply to the suggested appointments", "mail_hello":"Hello,", "mail_bye":"Kind regards",
+ "ok_body":"Thank you for your offer. I am happy to confirm the appointment on {when}.",
+ "no_body":"Thank you for the suggested appointments. Unfortunately none of them suits me. A better time for me would be:",
  "f_name":"First and last name", "f_phone":"Phone", "f_sms":"SMS reminder (yes/no)",
  "link_hint":"The easiest way is to click the link next to the appointment you want. A prepared email opens, which you only need to complete and send.",
  "line":"• {when} · {purpose} · {clinic}",
@@ -114,7 +114,7 @@ EN = {
  "wl_keep":"Until then you can book one of the appointments above; it stays in place until you accept an earlier one.",
  "wl_consent":"Without your consent we will not offer you appointments by email or text message.",
  "wl_yes_link":"Yes, you may offer me free appointments by email", "wl_no_link":"Please do not put me on the waiting list",
- "wl_yes_subject":"Waiting list: consent", "wl_no_subject":"Waiting list: please remove me",
+ "wl_yes_subject":"Waiting list: consent", "wl_no_subject":"Waiting list: please remove me", "wl_yes_body":"Thank you, I am glad to be on your waiting list.", "wl_no_body":"Please do not put me on your waiting list, or take me off it. Thank you.",
  "wl_f_mail":"Offers by email", "wl_f_sms":"Offers by text message (yes/no)", "wl_f_mobile":"Mobile number",
  "wl_subject":"Your waiting list entry",
  "wl_ok":"Thank you. If an earlier appointment becomes available, we will offer it to you by email.",
@@ -125,7 +125,7 @@ EN = {
  "wl_leave_link":"Remove me from the waiting list",
  "cx_link":"Cancel this appointment", "mv_link":"Ask for a different appointment",
  "cx_subject":"Appointment cancellation", "mv_subject":"Appointment change",
- "cx_body":"I cancel the appointment on {when}.", "mv_body":"I would like to move the appointment on {when}. A better time for me would be:",
+ "cx_body":"Unfortunately I have to cancel the appointment on {when}. Thank you for your understanding.", "mv_body":"I would like to move the appointment on {when}. A better time for me would be:",
  "change_hint":"If you want to cancel or move the appointment, a short reply to this email is enough.",
  "fu_subject":"Your appointment on {when}: cancel or move with one click",
  "fu_intro":"for your appointment on {when} ({clinic}) you can now cancel or ask for a different appointment with one click. The appointment stays as it is unless you do something.",
@@ -139,7 +139,7 @@ EN = {
  "no_offer_none":"You are on our waiting list. We can offer you {when}. You can decide until {until}. If you do nothing, the offer lapses.",
  "no_ok_link":"Take the earlier appointment", "no_no_link":"Keep my current appointment",
  "no_ok_link_new":"Take this appointment", "no_no_link_new":"No, thank you",
- "no_ok_body":"I accept the offered appointment on {when}.", "no_no_body":"I do not accept the offered appointment.",
+ "no_ok_body":"Thank you for the offer. I am happy to accept the appointment on {when}.", "no_no_body":"Thank you for the offer. I will not take the appointment.",
  "no_ok_done":"Your appointment is now {when}.",
  "no_ok_old_freed":"We have released your appointment {old}.",
  "no_ok_old_open":"You do not need to attend the appointment {old}; the practice will release it.",
@@ -178,6 +178,19 @@ def translated(lang, values):
 
 # Languages whose fixed texts could not be translated. Their mails use the English texts instead of blocking the calendar.
 FALLBACK=set()
+
+# J75: the sentences of the prepared mails before 0.10.24; answers to offers sent earlier still carry them.
+LEGACY={"ok_body":("Ich bestätige den Termin am {when}.","I confirm the appointment on {when}."),
+        "no_body":("Leider passt mir keiner der angebotenen Termine. Besser passen würde mir:","Unfortunately none of the offered appointments suits me. A better time for me would be:"),
+        "cx_body":("Ich sage den Termin am {when} ab.","I cancel the appointment on {when}."),
+        "no_ok_body":("Ich nehme den angebotenen Termin am {when} an.","I accept the offered appointment on {when}."),
+        "no_no_body":("Ich nehme den angebotenen Termin nicht an.","I do not accept the offered appointment.")}
+
+def polite(words,sentence,extra="",name=""):
+    """J75: a prepared mail from the patient reads like a letter: greeting, the sentence, what she fills in, closing, name."""
+    hello=words.get("mail_hello") or (DE if words.get("bye")==DE["bye"] else EN)["mail_hello"]
+    bye=words.get("mail_bye") or (DE if words.get("bye")==DE["bye"] else EN)["mail_bye"]
+    return hello+"\n\n"+sentence+extra+"\n\n"+bye+("\n"+" ".join(str(name).split()) if name and "@" not in str(name) else "")+"\n"
 
 def template(lang):
     if lang.split("-")[0]=="en":return dict(EN)

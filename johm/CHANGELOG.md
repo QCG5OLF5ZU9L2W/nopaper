@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J74 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J75 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.24 (2026-12-01)
+
+Auf Befund des Verantwortlichen („das wirkt unhöflich“). Nur offline geprüft.
+
+- **Höfliche vorbereitete Mails** (J75): Jede Mail, die ein Link für die Patientin vorbereitet (Zusage, keiner passt, Absage, Verlegung, früherer Termin, Nachrückliste), hat Anrede, einen freundlichen Satz, Gruß und, wo bekannt, ihren Namen. „Keiner dieser Termine passt“ trägt den Betreff „Rückmeldung zu den Terminvorschlägen“ statt „Terminabsage“. Antworten auf ältere Angebote werden weiter erkannt.
 
 ## 0.10.23 (2026-12-01)
 

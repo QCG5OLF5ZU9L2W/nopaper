@@ -1776,6 +1776,24 @@ class Antworten(unittest.TestCase):
         for betreff in ("Terminbestätigung [OK NR ABCDEF0123]", "Terminbestätigung [OKNR ABCDEF0123]", "Terminbestätigung [OK+NR ABCDEF0123]"):
             self.assertEqual((A.subject_commands(betreff), A.nr_codes(betreff)), ({"ABCDEF0123": "OK"}, {"ABCDEF0123"}))
 
+    def test_vorbereitete_mails_sind_hoeflich(self):
+        # J75: Anrede, freundlicher Satz, Gruß und Name; der Betreff von „Keiner passt“ ist keine „Terminabsage“.
+        from urllib.parse import unquote
+        zeile = {"code": "ABCDEF0123", "label": "A", "name": "Erika Beispiel", "deadline": int(time.time()) + 3600,
+                 "slot": json.dumps({"start": stempel(2027, 1, 11, 9, 0), "label": "A"})}
+        html = unquote(A.offer_html([zeile], ZONE, dict(wording.DE), False, "praxis@example.org"))
+        self.assertIn("Guten Tag,\r\n\r\nvielen Dank für Ihr Angebot. Gern bestätige ich den Termin am", html)
+        self.assertIn("\r\n\r\nViele Grüße\r\nErika Beispiel", html)
+        self.assertIn("subject=Rückmeldung zu den Terminvorschlägen [NO ABCDEF0123]", html)
+        self.assertNotIn("Terminabsage", html)
+        for paar in A.change_pairs({"sender": "praxis@example.org"}, "ABCDEF0123", {"start": stempel(2027, 1, 11, 9, 0)}, ZONE, dict(wording.DE)):
+            self.assertTrue(unquote(paar[1]).split("body=")[1].startswith("Guten Tag,"))
+        # Die Antwort mit Anrede, Satz, Gruß und Name enthält nichts weiter; die alten Sätze gelten weiter.
+        felder = {"name": "Vor- und Nachname", "phone": "Telefon", "sms": "SMS-Erinnerung (ja/nein)"}
+        neu = wording.polite(wording.DE, wording.DE["ok_body"].format(when="Montag, 11.01.2027, 09:00 Uhr"), "", "Erika Beispiel")
+        self.assertTrue(A.nothing_more(neu, felder, ["Erika Beispiel"]))
+        self.assertTrue(A.nothing_more("Ich bestätige den Termin am Montag, 11.01.2027, 09:00 Uhr.", felder, []))
+
     def test_link_mit_nummer_aus_der_anfrage(self):
         # J71: die Nummer aus der Anfrage steht schon im Formular der vorbereiteten Antwort; SMS bleibt beim „nein“.
         zeile = {"code": "ABCDEF0123", "label": "A", "name": "Erika Beispiel", "deadline": int(time.time()) + 3600,
