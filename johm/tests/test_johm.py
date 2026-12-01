@@ -130,6 +130,18 @@ class Suche(unittest.TestCase):
         # Gleiche Tageszeit an einem anderen Tag steht vor dem Wunschtag zur falschen Zeit.
         self.assertEqual([o["day"] for o in wunsch["options"]], ["Di 01.12.", "Mo 30.11."])
 
+    def test_mehrere_zeitfenster_und_ausnahmen(self):
+        # J36: Mo ganztags ab 08:45, Di erst ab 13:30, Do 08:30–15:00; Do 03.12. gar nicht, Mo 07.12. erst ab 11:00.
+        self.wuensche = [self.wunsch(weekdays=[1, 2, 4], windows=[{"weekdays": [1], "from": "08:45", "to": "18:00"}, {"weekdays": [2], "from": "13:30", "to": "18:00"},
+                                                                  {"weekdays": [4], "from": "08:30", "to": "15:00"}],
+                                     exceptions={"2026-12-03": None, "2026-12-07": ["11:00", ""]})]
+        self.plaetze = [platz("termin:", 2026, 11, 30, 8, 30), platz("termin:", 2026, 11, 30, 9, 0), platz("termin:", 2026, 12, 1, 9, 0),
+                        platz("termin:", 2026, 12, 1, 14, 0), platz("termin:", 2026, 12, 3, 9, 0), platz("termin:", 2026, 12, 7, 9, 0),
+                        platz("termin:", 2026, 12, 7, 11, 15), platz("termin:", 2026, 12, 10, 15, 0), platz("termin:", 2026, 12, 10, 14, 30)]
+        wunsch = self.suche()["wishes"][0]
+        self.assertEqual([o["day"] + " " + o["time"] for o in wunsch["options"]], ["Mo 30.11. 09:00", "Di 01.12. 14:00", "Mo 07.12. 11:15", "Do 10.12. 14:30"])
+        self.assertFalse(wunsch["fallback"])
+
     def test_bevorzugter_wochentag_steht_vorn_andere_tage_folgen(self):
         self.wuensche = [self.wunsch(weekdays=[4], weekdays_soft=True)]
         self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0), platz("termin:", 2026, 12, 3, 9, 0), platz("termin:", 2026, 12, 4, 9, 0)]
@@ -473,6 +485,26 @@ class Wochen(unittest.TestCase):
         self.assertIsNone(w("nicht diese Woche, eher übernächste Woche"))
         self.assertIsNone(w("bitte zeitnah"))
         self.assertEqual(A.week_window("diese Woche", dt.datetime(2027, 3, 4, 9, 0)), ("2027-03-04", "2027-03-07"))
+
+    def test_fenster_und_ausnahmen_lesen(self):
+        alt = A.HTTP
+        zeile = {"person": "Absenderin", "art": "allgemein", "aktion": "neu", "jahr": 0, "schwanger": "nein", "arzt": [], "wochentage": [1, 2],
+                 "wochentage_fest": True, "tag": 0, "monat": 0, "datum_von": "2027-03-01", "datum_bis": "2027-03-31", "von": "", "bis": "",
+                 "fenster": [{"wochentage": [1], "von": "08:45", "bis": "18:00"}, {"wochentage": [2], "von": "13:30", "bis": "18:00"}],
+                 "ausnahmen": [{"datum": "2027-03-08", "gar_nicht": True, "ab": "", "bis": ""}, {"datum": "2027-03-16", "gar_nicht": False, "ab": "11:00", "bis": ""}],
+                 "zeit_sonstig": True, "alt_datum": "", "alt_uhrzeit": ""}
+        antwort = json.dumps({"done": True, "message": {"content": json.dumps({"termine": [zeile], "weitere_anliegen": False, "nachruecken": ""})}}).encode()
+        A.HTTP = types.SimpleNamespace(open=lambda *a, **k: contextlib.closing(io.BytesIO(antwort)))
+        try:
+            w = A.read_wishes("Im März kann ich montags und dienstags, Termin bitte.", self.MONTAG, CFG, True)[0]
+            zeile["fenster"][0]["von"] = "25:00"
+            antwort = json.dumps({"done": True, "message": {"content": json.dumps({"termine": [zeile], "weitere_anliegen": False, "nachruecken": ""})}}).encode()
+            falsch = A.read_wishes("Im März kann ich montags und dienstags, Termin bitte!", self.MONTAG, CFG, True)[0]
+        finally:
+            A.HTTP = alt
+        self.assertEqual((w["kind"], w["weekdays"], w["from"], w["exceptions"]), ("allgemein", [1, 2], "", {"2027-03-08": None, "2027-03-16": ["11:00", ""]}))
+        self.assertEqual(w["hint"], "01.03.2027–31.03.2027 Mo 08:45–18:00; Di 13:30–18:00 nicht am 08.03.2027 16.03.2027 ab 11:00")
+        self.assertEqual(falsch["kind"], "manuell")                         # ungültiges Fenster: wie bisher manuell
 
     def test_lesen_ersetzt_die_falsch_gezaehlte_woche(self):
         alt = A.HTTP
