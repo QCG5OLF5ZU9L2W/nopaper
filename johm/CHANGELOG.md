@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J62 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J63 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Verspätung per Mail** (J63, 2026-12-01): John erkennt „ich komme später“, „stuck in traffic“ und Ähnliches, findet den Termin wie bei einer Absage und markiert ihn (Zeile im Termin, eigene Farbe `late_color`, Hinweis an die MFA), wertet ihn aber nie als Absage. Keine automatische Antwort; die MFA entscheidet.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
