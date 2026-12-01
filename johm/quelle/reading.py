@@ -145,5 +145,6 @@ def analyse(ctx):
     with _lock:
         if len(_recent)>=16:
             del _recent[next(iter(_recent))]
-        _recent[key]=(monotonic()+90,result)
+        # J73: fifteen minutes; the mail does not change, the reading of it neither (temperature 0).
+        _recent[key]=(monotonic()+900,result)
     return result
