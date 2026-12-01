@@ -1056,6 +1056,8 @@ class Antworten(unittest.TestCase):
         self.assertEqual(geaendert, [("https://cloud.example.org/w/1.ics", {"Angebot per Mail": "ja", "Telefon": "0151 2345 6789", "Angebot per SMS": "ja"}, None, None)])
         self.assertEqual((self.zustand(), self.abgelegt), ("consented", [(1, "Erledigt")]))
         self.assertIn("per E-Mail und per SMS", self.bestaetigungen[0][0])
+        self.assertEqual(self.verweise[0][0][1][0][0], "Nicht mehr auf die Nachrückliste")         # J57: Austragen per Klick
+        self.assertIn("%5BNR-NEIN%20ABCDEF0123%5D", self.verweise[0][0][1][0][1])
         self.assertIn("Zustimmung per Mail eingegangen", self.hinweise()[-1])
         A._waitseen["next"] = 0
         A.maintain(self.postfach)                                       # nur einmal
@@ -1255,6 +1257,8 @@ class Antworten(unittest.TestCase):
         self.assertEqual(a[3:13], ("KV", "p1", dt.date.today().isoformat(), "2027-01-10", False, "Beispiel", "Erika", "patientin@example.org", "0151 2345 6789", ("ja", "ja")))
         self.assertEqual(a[13]["X-VISITPLAN-HOLDS"], "vp-55")
         self.assertIn(wording.DE["wl_booked"], self.bestaetigungen[0])
+        austragen = [paare for zeile, paare in self.verweise[0] if zeile == wording.DE["wl_booked"]][0]
+        self.assertEqual(austragen[0][0], "Nicht mehr auf die Nachrückliste")
         with contextlib.closing(A.journal()) as db:
             self.assertEqual(tuple(db.execute("SELECT state, holds FROM waiter").fetchone()), ("consented", self.M))
         # J54: Absage des gebuchten Termins beendet den Eintrag.
@@ -1324,6 +1328,7 @@ class Antworten(unittest.TestCase):
                                       "Ihr bisheriger Termin ist Freitag, 22. Januar, um 09:00 Uhr.",
                                       "Sie können bis Montag, 11. Januar, um 18:00 Uhr entscheiden. Wenn Sie nichts tun, behalten Sie Ihren bisherigen Termin."])
         self.assertEqual([p[0] for p in self.verweise[0][0][1]], ["Früheren Termin annehmen", "Bisherigen Termin behalten"])
+        self.assertEqual(self.verweise[0][1][1][0][0], "Nicht mehr auf die Nachrückliste")
         self.assertEqual(self.angebotscode()[1], "sent")
         with contextlib.closing(A.journal()) as db:                      # nur einmal je Platz und Eintrag
             A._nr["next"] = 0
@@ -1372,6 +1377,16 @@ class Antworten(unittest.TestCase):
         self.nr_antwort("OK", code, stempel(2027, 1, 11, 10, 0))
         self.assertIn("Ihren Termin Freitag, 22. Januar, um 09:00 Uhr klären wir mit Ihnen.", self.bestaetigungen[0])
         self.assertIn("sieht anders aus", self.hinweise()[-1])
+
+    def test_nachruecker_traegt_sich_aus(self):
+        geaendert = self.nachruecker_angebot()
+        code = self.angebotscode()[0]
+        self.bestaetigungen.clear()
+        self.nr_antwort("NEIN", code, stempel(2027, 1, 11, 10, 0))
+        self.assertIn(("GEHALTEN", "release", stempel(2027, 1, 12, 10, 30)), self.kalender)   # der festgehaltene Platz wird frei
+        self.assertEqual(geaendert[-1][0], "CANCELLED")
+        self.assertEqual(self.bestaetigungen[0], ["Wir haben Sie wie gewünscht von unserer Nachrückliste genommen.", "Für Sie gilt jetzt: Freitag, 22. Januar, um 09:00 Uhr."])
+        self.assertEqual(self.angebotscode()[1], "left")
 
     def test_nachruecker_ohne_termin(self):
         self.nachruecker_angebot(halten=False)

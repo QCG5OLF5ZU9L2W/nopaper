@@ -1,11 +1,15 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J56 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J57 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Hinweis auf einen angehängten Zusatztermin** (Teil 2 von J36, 2026-11-30).
+
+## 0.10.4 (2026-12-01)
+
+- **Von der Nachrückliste per Klick** (J57): Jede Mail zur Nachrückliste hat den Link „Nicht mehr auf die Nachrückliste“. John trägt aus, gibt einen festgehaltenen Platz frei, antwortet und legt ab. Einträge werden beobachtet, bis ihr spätestes Datum vorbei ist.
 
 ## 0.10.3 (2026-12-01)
 

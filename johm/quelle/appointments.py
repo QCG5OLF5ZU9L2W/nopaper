@@ -1322,7 +1322,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 s=next((s for s in dav.scan(start,start+cfg["slot_minutes"]*60) if s["id"]==p["id"]),None)
                 if not s:raise ValueError("Termin inzwischen belegt.")
                 s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],
-                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 code=secrets.token_hex(5).upper()
                 label=w["person"]+" – "+w["label"]
                 name=clean(p.get("name",""),100)
@@ -1451,7 +1451,7 @@ class Waiting:
         self.code=secrets.token_hex(5).upper()
         self.url=nachruecker.create(dav,plan,self.code,kind,pid,first.isoformat(),last.isoformat(),choice.get("urgent") is True,name,vorname,recipient)
         words=wording.template(lang)
-        keep={k:words[k] for k in ("wl_subject","wl_ok","wl_ok_sms","wl_ok_only_sms","wl_off","wl_end","wl_f_mail","wl_f_sms","wl_f_mobile","hello","bye","ai_note") if k in words}
+        keep={k:words[k] for k in ("wl_subject","wl_ok","wl_ok_sms","wl_ok_only_sms","wl_off","wl_end","wl_leave_link","wl_no_subject","wl_f_mail","wl_f_sms","wl_f_mobile","hello","bye","ai_note") if k in words}
         keep["greeting"]=wording.draft_phrases(lang)["greeting"]
         try:
             with contextlib.closing(journal()) as db,db:
@@ -1485,6 +1485,12 @@ class Waiting:
             with contextlib.closing(journal()) as db,db:db.execute("DELETE FROM waiter WHERE code=?",(self.code,))
         except sqlite3.Error:pass
 
+def leave_pair(cfg,code,words):
+    """J57: the way off the waiting list, one click in every mail about it."""
+    from email.utils import parseaddr
+    w=dict(wording.DE,**words)
+    return (w["wl_leave_link"],mail_link(parseaddr(cfg["sender"])[1],w["wl_no_subject"]+" [NR-NEIN "+code+"]","\n"))
+
 def booked_waiter(db,dav,r,cmd,now):
     """J51: booked with "and gladly earlier": an entry on VisitPlan's list until the day before, consent by mail given,
     the booked appointment in X-VISITPLAN-HOLDS. Returns whether the entry was written; a failure is a notice."""
@@ -1515,7 +1521,7 @@ def booked_waiter(db,dav,r,cmd,now):
         db.execute("INSERT INTO waiter VALUES(?,?,?,?,?,?,?,?,?,?)",(code,r["source"],url,r["recipient"],today.isoformat(),last.isoformat(),now,"consented",
                    json.dumps({k:words[k] for k in words if k.startswith(("wl_","no_")) or k in ("hello","bye","ai_note","greeting","months","weekdays","at_time")}),r["code"]))
         db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Termin gebucht und für einen früheren Termin eingetragen (bis "+last.strftime("%d.%m.%Y")+")."))
-    return True
+    return code
 
 def end_waiting(db,dav,code,now):
     """J51/J54: the booked appointment was cancelled, so an entry waiting for an earlier one ends."""
@@ -1565,7 +1571,9 @@ def waitlist_replies(db,mailbox,now):
     import nachruecker
     from outbound import special
     # A consent can still be withdrawn with the link from the same mail, so consented entries are watched too.
-    rows={r["code"]:r for r in db.execute("SELECT * FROM waiter WHERE state IN ('sent','consented') AND created>?",(now-60*86400,))}
+    # Watched as long as the entry can still bring an appointment: the way out must work for the whole time (J57).
+    today_iso=dt.datetime.fromtimestamp(now).date().isoformat()
+    rows={r["code"]:r for r in db.execute("SELECT * FROM waiter WHERE state IN ('sent','consented') AND last>=?",(today_iso,))}
     if not rows or _waitseen["next"]>time.monotonic():return
     _waitseen["next"]=time.monotonic()+120
     dav=client()
@@ -1637,7 +1645,8 @@ def waitlist_replies(db,mailbox,now):
                 try:
                     if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
                     sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                    receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])))
+                    out=[(lines[0],[leave_pair(cfg,code,words)])] if state=="consented" else None
+                    receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])),out)
                     if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
                 except Exception as error:
                     print("Nachrückliste:",type(error).__name__,flush=True)
@@ -1860,10 +1869,11 @@ def nr_offers(db,mailbox,now):
             subject=words["no_offer_subject"].format(when=short_when(slot[2],dav.zone))
             pairs=[(labels[0],mail_link(own,subject+" [NR-OK "+code+"]",words["no_ok_body"].format(when=when)+"\n")),
                    (labels[1],mail_link(own,subject+" [NR-NO "+code+"]",words["no_no_body"]+"\n"))]
+            leave=[(lines[-1],[leave_pair(cfg,code,words)])]
             try:
                 if email.casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
                 sent=sent or special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),email,None,lines,dict(words,subject=subject),[(lines[0],pairs)])
+                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),email,None,lines,dict(words,subject=subject),[(lines[0],pairs)]+leave)
                 if sent:c.append(sent,mail.as_bytes(),flags=[b"\\Seen"])
             except Exception as error:
                 print("Angebot an Nachrücker:",type(error).__name__,flush=True)
@@ -1883,7 +1893,7 @@ def nr_back(dav,r):
     nachruecker.change(dav,r["entry"],status="NEEDS-ACTION",drop=("X-VISITPLAN-OFFER","X-VISITPLAN-OFFER-UNTIL"),
                        extra={"X-VISITPLAN-DECLINED":" ".join(x for x in (declined,r["offer_uid"]) if x)})
 
-NR_STATES={"accepted":"früheren Termin angenommen","declined":"bisherigen Termin behalten","expired":"zu spät, Angebot abgelaufen"}
+NR_STATES={"accepted":"früheren Termin angenommen","declined":"bisherigen Termin behalten","expired":"zu spät, Angebot abgelaufen","left":"von der Nachrückliste ausgetragen"}
 
 def nr_answers(db,mailbox,now):
     """[NR-OK code] / [NR-NO code] from the address the offer went to, without the model. The first decision counts;
@@ -1908,12 +1918,12 @@ def nr_answers(db,mailbox,now):
         c.normalise_times=False
         c.select_folder("INBOX",readonly=True)
         since=dt.datetime.fromtimestamp(now-14*86400).date()
-        for uid in sorted(set(c.search(["SINCE",since,"SUBJECT","[NR-OK "]))|set(c.search(["SINCE",since,"SUBJECT","[NR-NO "]))):
+        for uid in sorted(set(c.search(["SINCE",since,"SUBJECT","[NR-OK "]))|set(c.search(["SINCE",since,"SUBJECT","[NR-NO "]))|set(c.search(["SINCE",since,"SUBJECT","[NR-NEIN "]))):
             c.select_folder("INBOX",readonly=True)
             meta=c.fetch([uid],["RFC822.SIZE"]).get(uid)
             if not meta or meta[b"RFC822.SIZE"]>2*1024*1024:continue
             msg=BytesParser(policy=policy.default).parsebytes(c.fetch([uid],["BODY.PEEK[]"])[uid][b"BODY[]"])
-            hit=re.search(r"\[NR-(OK|NO)\s+([0-9A-F]{10})\s*\]",str(msg.get("Subject","")))
+            hit=re.search(r"\[NR-(OK|NO|NEIN)\s+([0-9A-F]{10})\s*\]",str(msg.get("Subject","")))
             if not hit or hit.group(2) not in rows:continue
             verb,code=hit.groups();r=rows[code]
             key="nro:"+hashlib.sha256((code+"|"+str(msg.get("Message-ID",""))+"|"+str(uid)).encode()).hexdigest()
@@ -1927,7 +1937,13 @@ def nr_answers(db,mailbox,now):
             old=spoken(r["holds_at"],dav.zone,words) if r["holds_uid"] else ""
             state=r["state"];lines=[];note_=""
             try:
-                if state=="lapsed":
+                if verb=="NEIN":
+                    # J57: off the waiting list. A slot still held for her goes back first; a booked appointment stays.
+                    if state=="sent":nr_back(dav,r)
+                    # After a yes the entry is done (COMPLETED); it is not turned into a cancellation.
+                    if state!="accepted":nachruecker.change(dav,r["entry"],status="CANCELLED",drop=("X-VISITPLAN-OFFER","X-VISITPLAN-OFFER-UNTIL"))
+                    state="accepted" if state=="accepted" else "left";lines=[words["wl_off"]]
+                elif state=="lapsed":
                     lines=[words["no_expired"]]   # she answers after the time ran out: she learns that, and what applies
                 elif state!="sent":
                     lines=[words["no_already"]]
@@ -1958,6 +1974,7 @@ def nr_answers(db,mailbox,now):
                 continue
             # The one line that always ends the answer: which appointment applies now.
             lines.append(words["no_now"].format(when=new) if state=="accepted" else words["no_now"].format(when=old) if old and r["holds_at"]>now else words["no_none"])
+            out=[(lines[0],[leave_pair(cfg,code,words)])] if state in ("declined","lapsed","expired") else None
             with db:
                 db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
                 db.execute("UPDATE nr_offer SET state=? WHERE code=?",(state,code))
@@ -1965,7 +1982,7 @@ def nr_answers(db,mailbox,now):
             try:
                 if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
                 sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])))
+                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])),out)
                 if sent:c.append(sent,mail.as_bytes(),flags=[b"\\Seen"])
             except Exception as error:
                 print("Antwort eines Nachrückers:",type(error).__name__,flush=True)
@@ -2604,7 +2621,10 @@ def maintain(mailbox):
                             if words.get("greeting"):words=dict(words,hello=words["greeting"].format(name=", ".join(patient_names)))
                             for code,cmd in wants_nr:
                                 row=next(r for r in group if r["code"]==code)
-                                if booked_waiter(db,dav,row,cmd,now):lines.append(dict(wording.DE,**words)["wl_booked"])
+                                wcode=booked_waiter(db,dav,row,cmd,now)
+                                if wcode:
+                                    lines.append(dict(wording.DE,**words)["wl_booked"])
+                                    change_links.append((lines[-1],[leave_pair(cfg,wcode,words)]))
                             if change_links:lines.append(dict(wording.DE,**words)["change_hint"])
                             receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r0["recipient"],msg.get("Message-ID"),lines,words,change_links)
                             c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
