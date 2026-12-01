@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -86,7 +86,7 @@ def validate(cfg):
     kinds = cfg.get("appointment_types")
     if not isinstance(kinds, dict) or not kinds:
         fail("Mindestens eine Terminart angeben.")
-    urgent = 0
+    urgent = pregnant = 0
     for key, kind in kinds.items():
         if not re.fullmatch(r"[a-z0-9_]{1,20}", key) or key in ("allgemein", "manuell"):
             fail(f"Kennung der Terminart „{key}“: nur Kleinbuchstaben, Ziffern und _, nicht „allgemein“ oder „manuell“.")
@@ -98,10 +98,29 @@ def validate(cfg):
         if "urgent" in kind and type(kind["urgent"]) is not bool:
             fail("Ungültige Angabe bei Akut.")
         urgent += kind.get("urgent") is True
+        if "pregnancy" in kind and type(kind["pregnancy"]) is not bool:
+            fail("Ungültige Angabe bei Schwangerschaft.")
+        if kind.get("pregnancy") is True and kind.get("urgent") is True:
+            fail(f"Terminart {kind['label']}: Akut und Schwangerschaft schließen sich aus.")
+        pregnant += kind.get("pregnancy") is True
         if "hold_hours" in kind and not (type(kind["hold_hours"]) is int and 1 <= kind["hold_hours"] <= cfg["hold_hours"]):
             fail(f"Terminart {kind['label']}: eigene Frist zwischen 1 und {cfg['hold_hours']} Stunden.")
     if urgent > 1:
         fail("Nur eine Terminart darf Akut sein.")
+    if pregnant > 1:
+        fail("Nur eine Terminart darf für Schwangere sein.")
+    # J69: earliest and latest week of the window, as weeks+days.
+    weeks = {}
+    for key, default in (("pregnancy_from", "6+1"), ("pregnancy_to", "8+0")):
+        m = re.fullmatch(r"\s*(\d{1,2})\s*\+\s*([0-6])\s*", str(cfg.get(key, default)))
+        if not m or not 4 <= int(m.group(1)) <= 40:
+            fail("Schwangerschaft: Woche als Woche+Tag angeben, z. B. 6+1 (Woche 4 bis 40, Tag 0 bis 6).")
+        weeks[key] = int(m.group(1)) * 7 + int(m.group(2))
+    if weeks["pregnancy_from"] > weeks["pregnancy_to"]:
+        fail("Schwangerschaft: „frühestens“ darf nicht nach „spätestens“ liegen.")
+    sentence = cfg.get("medical_reply", "")
+    if not isinstance(sentence, str) or len(sentence) > 300 or any(ord(ch) < 32 for ch in sentence):
+        fail("Satz bei medizinischen Fragen: höchstens 300 Zeichen Text in einer Zeile.")
     doctors = cfg.get("doctors", [])
     if not isinstance(doctors, list):
         fail("Behandler ungültig.")

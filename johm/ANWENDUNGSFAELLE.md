@@ -9,7 +9,7 @@ verweist darauf. Maßgeblich ist der deutsche Text.
 
 Alle Beispiele sind erfunden. Sie enthalten keine Daten echter Personen, Praxen oder Mails.
 
-**Stand:** 1. Dezember 2026, Fassung 0.10.15. Entstanden in wenigen Tagen an einer Bezugsinstallation in
+**Stand:** 1. Dezember 2026, Fassung 0.10.16. Entstanden in wenigen Tagen an einer Bezugsinstallation in
 einer Arztpraxis. Am echten System bestätigt ist nur, was unten so markiert ist; alles
 andere ist mit Offline-Tests und nachgestellten Daten geprüft.
 
@@ -55,7 +55,7 @@ andere.
 ## Was John nie tut
 
 - keine medizinische Auskunft, keine Befunde, keine Beurteilung von Beschwerden;
-- keinen Termin vorschlagen, wenn eine Schwangerschaft erwähnt ist – das vergibt die Praxis selbst (J4);
+- bei einer Schwangerschaft keinen Termin außerhalb des Rasters vorschlagen, das die Praxis dafür bestimmt hat, und nie vor der frühesten Woche; ohne ein solches Raster vergibt die Praxis den Termin selbst (J4, J69);
 - nicht über einen belegten Platz buchen und nicht überbuchen; Akutplätze bleiben für Akutfälle (J53);
 - keine Termine anderer Personen nennen;
 - keine Entscheidung treffen, die ein Mensch treffen muss – etwa, ob jemand später kommen darf.
@@ -175,7 +175,19 @@ prüft und sendet (J65).
 Mail gelesen hat (J16, J46) – **bestätigt**. Aus dem Chat kann sie auch eintragen und entfernen, jeweils
 erst nach einem Bestätigungsdialog (J33, J34).
 
-### 12. John am Telefon – entworfen, nichts gebaut
+### 12. Ein positiver Schwangerschaftstest – gebaut
+
+*Beispiel:* „Ich hatte heute meinen ersten positiven Test, meine letzte Periode begann am 2. November. Wann
+kann ich kommen, und muss ich beim Sport etwas beachten? Gern auch zurückrufen.“
+
+Die MFA sieht, ohne zu rechnen: heute 4+1, errechneter Termin, frühester Termin bei 6+1 und das Zeitfenster für
+die Erstuntersuchung, jeweils mit der Stelle aus der Mail. John schlägt nur Plätze im Raster vor, das die Praxis
+für Schwangere bestimmt hat, nie vor der frühesten Woche, und setzt das Häkchen für einen Doppeltermin vor.
+Die Bitte um Rückruf steht mit der Telefonnummer obenauf. Die Frage zum Sport beantwortet John nicht; der
+Entwurf sagt nur, dass die Praxis die Fragen persönlich bespricht. Woche und Termin erscheinen nie in einer
+Mail an die Patientin (J69).
+
+### 13. John am Telefon – entworfen, nichts gebaut
 
 Gegenstück für Anrufe: annehmen, Anliegen aufschreiben, Plätze anbieten und reservieren; gebucht erst
 nach Bestätigung, weiterleiten an die MFA, wenn John nicht weiterkommt. Fällt John aus, klingelt das

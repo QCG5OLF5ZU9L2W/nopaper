@@ -10,6 +10,9 @@
   "visitplan_types": {},
   "followup_links": false,
   "privacy_url": "",
+  "pregnancy_from": "6+1",
+  "pregnancy_to": "8+0",
+  "medical_reply": "",
   "mailboxes": [
     "praxis@example.org"
   ],

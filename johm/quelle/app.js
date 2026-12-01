@@ -111,11 +111,12 @@ async function loadReading(source){
     if(source.original.length>=24000 && info.translation)output.textContent+="\n[Übersetzt wurde der in Johm sichtbare Auszug.]";
     const lines=info.hits.map(h=>{
       const label=h.id==="pregnancy" && h.state==="reported"?"Schwangerschaft oder positiver Test angegeben":h.id==="urgent"?(h.state==="reported"?"Dringendes Anliegen":"Möglicherweise dringend"):h.label+(h.state==="reported"?" angegeben":" · Angabe unklar");
-      return label+(h.id==="pregnancy"?" · Termin manuell vergeben.":h.id==="urgent"?" · Bitte sofort prüfen.":"")+"\n„"+h.evidence+"“";
+      return label+(h.id==="pregnancy"?" · Raster und Zeitpunkt prüfen.":h.id==="urgent"?" · Bitte sofort prüfen.":"")+"\n„"+h.evidence+"“";
     });
     for(const label of info.unverified||[])lines.push(label+" · Merkmal unklar, bitte Original prüfen.");
     pregnancy(info.hits.some(h=>h.state==="reported")?"reported":"uncertain",lines.join("\n\n"));
-    if(source.calendarEnabled && info.pregnancy==="none")loadCalendar(source);
+    // J69: also with a pregnancy; the search stays in the raster for pregnant patients or says that staff assign.
+    if(source.calendarEnabled)loadCalendar(source);
   }catch(error){
     if(item!==source)return;
     output.textContent="Sprach- und Merkmalsprüfung fehlgeschlagen. Bitte Original lesen. "+error.message;
@@ -242,6 +243,11 @@ function applySlots(base,phrases){
     }else body+="\n\n"+slotToken;
   }
   body=body.replace(slotToken,draftBlock).replace(/\n{3,}/g,"\n\n").trim();
+  // J69: a medical question gets the sentence of the practice, never an answer.
+  if(list && phrases.medical && !body.includes(phrases.medical)){
+    if(phrases.contact && body.includes(phrases.contact))body=body.replace(phrases.contact,phrases.medical+"\n\n"+phrases.contact);
+    else body+="\n\n"+phrases.medical;
+  }
   if(list && !body.includes(phrases.contact))body+="\n\n"+phrases.contact;
   if(list && phrases.closing && !body.includes(phrases.closing.split("\n")[0]) && !/^(?:(?:mit |besten |vielen )?freundlichen grüßen|freundliche grüße|beste grüße|herzliche grüße|liebe grüße|viele grüße|kind regards|best regards|sincerely|yours sincerely|best wishes)[,! .]*$/im.test(body))body+="\n\n"+phrases.closing;
   el("draft").value=body;dirty=true;saveKey=null;
@@ -249,7 +255,7 @@ function applySlots(base,phrases){
 let calRequest=0, calOverride=null, calShown=null, calDouble=null, calLookup={}, lookupDraft="";
 function clearCalendar(){
   ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;calDouble=null;calLookup={};lookupDraft="";
-  el("caldays").value="";el("calendar").hidden=true;el("offerpreview").hidden=true;el("wishes").replaceChildren();
+  el("caldays").value="";el("calfacts").hidden=true;el("calendar").hidden=true;el("offerpreview").hidden=true;el("wishes").replaceChildren();
 }
 function previewOffer(){
   const rows=[...picks.values()];
@@ -414,7 +420,10 @@ async function loadCalendar(source,days,override,double){
     if(result.urgent)paint(el("pregflag"),result.urgentColor,10);
     const starts=result.wishes.flatMap(w=>w.options.map(o=>o.start));
     calShown=starts.length?{first:Math.min(...starts),last:Math.max(...starts)}:null;
-    if(!result.wishes.length){el("calstatus").textContent="Kein Terminanliegen erkannt. Bitte im Original gegenlesen.";return;}
+    // J69: week, window and call back for staff only; never in the draft.
+    const facts=[result.pregnancyInfo,result.callback&&result.callback.quote?"Rückruf erbeten („"+result.callback.quote+"“)"+(result.callback.phone?" · Telefon "+result.callback.phone+" ("+result.callback.source+")":" · keine Nummer bekannt"):"",result.medical?"Medizinische Frage („"+result.medical+"“) · John beantwortet sie nicht.":""].filter(Boolean);
+    el("calfacts").textContent=facts.join("\n");el("calfacts").hidden=!facts.length;
+    if(!result.wishes.length){el("calstatus").textContent=result.pregnancy!=="none"?"Schwangerschaft angegeben. Ohne Terminart für Schwangere (Einstellungen) vergibt die MFA den Termin.":"Kein Terminanliegen erkannt. Bitte im Original gegenlesen.";return;}
     el("caldays").value=result.days;el("caldays").max=result.maxDays;el("more").hidden=false;
     const onlyCancel=result.wishes.every(w=>w.action==="absagen"||w.action==="verspaetet"||w.action==="auskunft");
     const onlyLookup=result.wishes.every(w=>w.action==="auskunft");

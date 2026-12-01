@@ -131,7 +131,8 @@ function renderKinds() {
     el("div", {class: "row"}, [
       el("label", {}, ["Bezeichnung für Patientinnen ", el("input", {type: "text", value: k.label || "", maxlength: 60, on: {input: e => { k.label = e.target.value; changed(); }}})]),
       el("span", {class: "hint", text: "Kennung: " + key}),
-      el("label", {}, [el("input", {type: "radio", name: "urgent", checked: k.urgent === true, on: {change: () => { Object.values(s.appointment_types).forEach(x => delete x.urgent); k.urgent = true; changed(); }}}), " Akut"]),
+      el("label", {}, [el("input", {type: "radio", name: "urgent", checked: k.urgent === true, on: {change: () => { Object.values(s.appointment_types).forEach(x => delete x.urgent); k.urgent = true; delete k.pregnancy; render(); changed(); }}}), " Akut"]),
+      el("label", {}, [el("input", {type: "radio", name: "pregnancy", checked: k.pregnancy === true, on: {change: () => { Object.values(s.appointment_types).forEach(x => delete x.pregnancy); k.pregnancy = true; delete k.urgent; render(); changed(); }}}), " Schwangerschaft"]),
       el("label", {}, ["eigene Frist (Stunden) ", el("input", {type: "number", min: 1, max: s.hold_hours || 120, value: k.hold_hours ?? "", on: {input: e => { if (e.target.value) k.hold_hours = Number(e.target.value); else delete k.hold_hours; changed(); }}})]),
       el("button", {type: "button", class: "quiet", text: "entfernen", on: {click: () => { if (confirm("Terminart „" + (k.label || key) + "“ entfernen?")) { delete s.appointment_types[key]; render(); changed(); } }}})]),
     chips(free, k.free_titles || [], (t, on) => { k.free_titles = (k.free_titles || []).filter(x => fold(x) !== fold(t)); if (on) k.free_titles.push(t); }, "Raster der Terminart")]));
@@ -141,6 +142,13 @@ function renderKinds() {
       el("button", {type: "button", text: "Terminart hinzufügen", on: {click: () => { const v = $("newkind").value.trim().toLowerCase();
         if (!/^[a-z0-9_]{1,20}$/.test(v) || v === "allgemein" || v === "manuell" || s.appointment_types[v]) { note("Kennung: Kleinbuchstaben, Ziffern, _; nicht doppelt.", "error"); return; }
         s.appointment_types[v] = {label: "", free_titles: []}; render(); changed(); }}}), source("appointment_types")]),
+    el("div", {class: "row"}, [
+      el("span", {class: "hint", text: "Schwangerschaft (J69): John sucht nur im Raster der Terminart „Schwangerschaft“; ohne sie vergibt die MFA den Termin. Woche als Woche+Tag, gezählt ab dem ersten Tag der letzten Periode."}),
+      el("label", {}, ["frühestens SSW ", el("input", {type: "text", maxlength: 5, size: 5, value: s.pregnancy_from ?? "6+1", on: {input: e => { s.pregnancy_from = e.target.value.trim(); changed(); }}}), source("pregnancy_from")]),
+      el("label", {}, ["spätestens SSW ", el("input", {type: "text", maxlength: 5, size: 5, value: s.pregnancy_to ?? "8+0", on: {input: e => { s.pregnancy_to = e.target.value.trim(); changed(); }}}), source("pregnancy_to")]),
+      el("button", {type: "button", class: "quiet", text: "keine Terminart für Schwangere", on: {click: () => { Object.values(s.appointment_types).forEach(x => delete x.pregnancy); render(); changed(); }}})]),
+    el("label", {}, ["Satz im Entwurf bei medizinischen Fragen (J69; John beantwortet sie nie; leer = Vorgabe) ",
+      el("input", {type: "text", maxlength: 300, size: 80, placeholder: "Ihre Fragen besprechen wir gern mit Ihnen persönlich, beim Rückruf oder beim Termin.", value: s.medical_reply || "", on: {input: e => { s.medical_reply = e.target.value; changed(); }}}), source("medical_reply")]),
     el("label", {}, ["Doppeltermin, wenn die Mail einen dieser Zusätze nennt (J64; je Zeile ein Wort, z. B. Brustultraschall; leer = nie) ", source("double_extras"),
       el("textarea", {rows: 3, on: {input: e => { s.double_extras = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.double_extras || []).join("\n"))]),
     el("label", {}, ["Freie Tage zusätzlich zu den bundesweiten Feiertagen (je Zeile JJJJ-MM-TT, jährlich MM-TT) ", source("extra_holidays"),

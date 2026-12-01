@@ -1,11 +1,21 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J68 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J69 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.16 (2026-12-01)
+
+Auf Befund und Anweisung des Verantwortlichen („das geht bestimmt besser“, „dann bau bitte“). Nur offline geprüft.
+
+- **Schwangerschaft** (J69, ändert J4): Ist in den Einstellungen eine Terminart „Schwangerschaft“ bestimmt, sucht John bei einer Schwangerschaft nur in deren Rastern, von sich aus bei bekannter letzter Periode, sonst auf Anweisung der MFA. Nie vor der frühesten Woche (Vorgabe SSW 6+1); Zeitfenster bis SSW 8+0, beides in `/admin`.
+- Die MFA sieht Schwangerschaftswoche, errechneten Termin und Zeitfenster mit dem Beleg aus der Mail. Diese Angaben stehen nie in einer Mail an die Patientin.
+- Bei einem positiven Test oder der Bitte um Feststellung ist „Doppeltermin“ vorbelegt.
+- „Rückruf erbeten“ mit der Nummer aus der Mail oder dem Kalender. Medizinische Fragen beantwortet John nie; der Entwurf bekommt einen festen Satz (`medical_reply`).
+- Ohne Terminart für Schwangere bleibt es bei J4.
 
 ## 0.10.15 (2026-12-01)
 
