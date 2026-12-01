@@ -158,7 +158,7 @@ async function chat(mode){
     r.text=r.text.replace(slotToken,draftBlock);
   }else if(draftBlock){r.text=r.text.replaceAll(slotToken,draftBlock);}
   thread.push({role:"user",content:question},{role:"assistant",content:r.text});renderThread();el("question").value="";
-  if("calendar" in r && item.calendarEnabled)loadCalendar(item,Number(el("caldays").value)||undefined,r.calendar);
+  if("calendar" in r && item.calendarEnabled)loadCalendar(item,Number(el("caldays").value)||undefined,r.calendar,null);
   if(r.waitlist){const go=waitOpeners.get(r.waitlist.index);if(go)await go(r.waitlist.prefs);else notice("Bitte zuerst „Passende Termine“ laden, dann erneut „auf die Nachrückliste“.");}
   if(mode==="revise" || r.patientReply){el("draft").value=r.text;dirty=true;saveKey=null;notice(!picks.size && el("wishes").querySelector(".slots button")?"Vorschlag aktualisiert. Termine bitte unter „Passende Termine“ anklicken, sie werden in den Text eingefügt.":"Vorschlag aktualisiert. Bitte vor dem Speichern prüfen.");}
   else notice("");
@@ -246,9 +246,9 @@ function applySlots(base,phrases){
   if(list && phrases.closing && !body.includes(phrases.closing.split("\n")[0]) && !/^(?:(?:mit |besten |vielen )?freundlichen grüßen|freundliche grüße|beste grüße|herzliche grüße|liebe grüße|viele grüße|kind regards|best regards|sincerely|yours sincerely|best wishes)[,! .]*$/im.test(body))body+="\n\n"+phrases.closing;
   el("draft").value=body;dirty=true;saveKey=null;
 }
-let calRequest=0, calOverride=null, calShown=null;
+let calRequest=0, calOverride=null, calShown=null, calDouble=null;
 function clearCalendar(){
-  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;
+  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;calDouble=null;
   el("caldays").value="";el("calendar").hidden=true;el("offerpreview").hidden=true;el("wishes").replaceChildren();
 }
 function previewOffer(){
@@ -347,28 +347,70 @@ function cancelView(w,index,source){
   }
   return box;
 }
-async function loadCalendar(source,days,override){
+// A late arrival (J63): marked in the calendar, never cancelled; staff decide and answer.
+function lateView(w,index,source){
+  const box=document.createElement("div");box.className="oldpick";
+  const c=w.late||{},line=document.createElement("p");
+  const texts={verspaetung:"Verspätung im Termin "+c.when+" vermerkt – nicht abgesagt. Bitte entscheiden und antworten.",
+    vorschau:"Vorschau: Der Termin würde markiert. Änderungen sind ausgeschaltet.",nicht_gefunden:"Termin im Kalender nicht gefunden. Nichts geändert; bitte antworten.",
+    gescheitert:"Markieren vom Kalender abgelehnt (Eintrag geändert oder Serie). Bitte prüfen und antworten.",fehler:"Kalender nicht erreichbar. Bitte später erneut öffnen.",
+    offen:"Termin nicht sicher gefunden. Bitte den richtigen vermerken:"};
+  line.textContent=texts[c.state]||texts.fehler;box.append(line);
+  if(c.state==="offen"||c.state==="gescheitert"){
+    const weak=(c.options||[]).filter(o=>o.weak);
+    if(weak.length){
+      const hint=document.createElement("p");hint.className="hint";
+      hint.textContent="Nur ein Teil des Namens passt – vermutlich andere Patientinnen, daher ohne Knopf. Bitte im Kalender prüfen: "+weak.map(o=>o.label).join("; ");
+      box.append(hint);
+    }
+    for(const o of (c.options||[]).filter(o=>!o.weak)){
+      const row=document.createElement("p"),b=document.createElement("button");
+      b.type="button";b.textContent="Verspätung vermerken";
+      b.onclick=async()=>{
+        if(busy||item!==source)return;
+        if(!confirm("Verspätung in diesem Termin vermerken?\n\n"+o.label+"\n\nDer Termin bleibt bestehen. Die Patientin wird nicht benachrichtigt."))return;
+        b.disabled=true;
+        try{const r=await api("late-mark",{id:source.id,revision:source.revision,index,old:o.id});line.textContent="Verspätung im Termin "+r.when+" vermerkt – nicht abgesagt. Bitte entscheiden und antworten.";box.querySelectorAll("button").forEach(x=>x.remove());}
+        catch(e){b.disabled=false;notice(e.message);}
+      };
+      row.append(b," "+o.label);box.append(row);
+    }
+  }
+  return box;
+}
+async function loadCalendar(source,days,override,double){
   calOverride=override||null;
+  if(double!==undefined)calDouble=double;
   if(draftBlock){try{el("draft").value=editableBase().replace(slotToken,"").trim();}catch(e){notice(e.message);return;}}
   const version=++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";previewOffer();
   el("calendar").hidden=false;el("wishes").replaceChildren();el("more").hidden=true;
   el("calstatus").textContent="Terminanfrage wird geprüft …";
   try{
-    const result=await api("appointments",{id:source.id,revision:source.revision,days,override:calOverride});
+    const result=await api("appointments",{id:source.id,revision:source.revision,days,override:calOverride,double:calDouble});
     if(version!==calRequest || item!==source)return;
     if(result.urgent)paint(el("pregflag"),result.urgentColor,10);
     const starts=result.wishes.flatMap(w=>w.options.map(o=>o.start));
     calShown=starts.length?{first:Math.min(...starts),last:Math.max(...starts)}:null;
     if(!result.wishes.length){el("calstatus").textContent="Kein Terminanliegen erkannt. Bitte im Original gegenlesen.";return;}
     el("caldays").value=result.days;el("caldays").max=result.maxDays;el("more").hidden=false;
-    const onlyCancel=result.wishes.every(w=>w.action==="absagen");
-    el("calstatus").textContent=onlyCancel?"Absage erkannt. Es werden keine neuen Termine gesucht.":"Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
+    const onlyCancel=result.wishes.every(w=>w.action==="absagen"||w.action==="verspaetet");
+    const onlyLate=result.wishes.every(w=>w.action==="verspaetet");
+    el("calstatus").textContent=onlyLate?"Verspätung erkannt. Der Termin bleibt bestehen; es werden keine neuen Termine gesucht.":onlyCancel?"Absage erkannt. Es werden keine neuen Termine gesucht.":"Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
     result.wishes.forEach((w,index)=>{
       const section=document.createElement("div");
       const heading=document.createElement("h4");
-      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"?" · ":" · Wunsch: ")+w.hint:"")+((w.extras||[]).length?" · Zusatz: "+w.extras.map(x=>x.what).join("; "):"");
+      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"||w.action==="verspaetet"?" · ":" · Wunsch: ")+w.hint:"")+((w.extras||[]).length?" · Zusatz: "+w.extras.map(x=>x.what).join("; "):"");
       section.append(heading);
+      // J64: a double appointment (two slots in a row, same doctor), from an extra in the mail or chosen here.
+      if(w.action!=="absagen"&&w.action!=="verspaetet"&&w.kind!=="manuell"){
+        const dl=document.createElement("label"),db=document.createElement("input");
+        db.type="checkbox";db.checked=!!w.double;dl.className="hint";
+        dl.append(db," Doppeltermin (zwei Plätze hintereinander, gleicher Behandler)");
+        db.onchange=()=>{const d=Object.assign({},calDouble||{});d[index]=db.checked;loadCalendar(source,Number(el("caldays").value)||undefined,calOverride,d);};
+        section.append(dl);
+      }
       if(w.action==="absagen"){section.append(cancelView(w,index,source));el("wishes").append(section);return;}
+      if(w.action==="verspaetet"){section.append(lateView(w,index,source));el("wishes").append(section);return;}
       let oldChoice=w.old_pick||"";
       if(w.action==="verschieben"){
         const old=document.createElement("fieldset");old.className="oldpick";
@@ -393,7 +435,7 @@ async function loadCalendar(source,days,override){
       if(!w.options.length){
         const message=document.createElement("p");
         const cover=w.coverage||{};
-        message.textContent=w.kind==="manuell"?"Bearbeitung durch die MFA.":["beyond","empty"].includes(cover.state)?cover.text+".":"Kein passender Platz im Zeitraum."+(cover.state==="partial"?" "+cover.text+".":"");
+        message.textContent=w.kind==="manuell"?"Bearbeitung durch die MFA.":["beyond","empty"].includes(cover.state)?cover.text+".":(w.double?"Kein Doppeltermin frei im Zeitraum.":"Kein passender Platz im Zeitraum.")+(cover.state==="partial"?" "+cover.text+".":"");
         if(cover.state==="beyond")message.textContent+=" Obergrenze unter Verwaltung → Suchzeitraum (max_days_mfa) anheben oder die Mail später erneut öffnen.";
         section.append(message);
       }else{
@@ -428,7 +470,7 @@ async function loadCalendar(source,days,override){
           if(selected && picks.size>=10){el("calstatus").textContent="Maximal zehn Plätze pro Angebot.";return;}
           let base;
           try{base=editableBase();}catch(e){notice(e.message);return;}
-          if(selected)picks.set(option.id,{id:option.id,index,days:result.days,deadline:result.deadline,deadlineLabel:result.draftPhrases.deadline,name:name.value.trim(),label:option.label,start:option.start,person:w.person,kind:w.kind,year:w.year,old:oldChoice,preview:!result.live,override:calOverride,nr:nrBox.checked&&!nrLabel.hidden,note:extra.value.trim()});
+          if(selected)picks.set(option.id,{id:option.id,index,days:result.days,deadline:result.deadline,deadlineLabel:result.draftPhrases.deadline,name:name.value.trim(),label:option.label,start:option.start,person:w.person,kind:w.kind,year:w.year,old:oldChoice,preview:!result.live,override:calOverride,double:calDouble,nr:nrBox.checked&&!nrLabel.hidden,note:extra.value.trim()});
           else picks.delete(option.id);
           applySlots(base,result.draftPhrases);
           for(const b of buttons.get(option.id))b.setAttribute("aria-pressed",String(selected));
