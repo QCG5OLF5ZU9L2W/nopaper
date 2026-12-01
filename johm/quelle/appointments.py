@@ -54,6 +54,8 @@ def journal():
     # J48: entries John wrote into VisitPlan's waiting list. Address of the entry, dates and state; the person stays in VisitPlan.
     # J54: booked appointments whose confirmation already carries the cancel and move links (or got them by a follow-up).
     db.execute("CREATE TABLE IF NOT EXISTS linked(code TEXT PRIMARY KEY, at INTEGER)")
+    # J59: confirmations of freed cancellations, sent in the background whichever way the cancellation was freed.
+    db.execute("CREATE TABLE IF NOT EXISTS cancel_ack(source TEXT, idx INTEGER, address TEXT, name TEXT, mid TEXT, old_when TEXT, more INTEGER, german INTEGER, state TEXT, at INTEGER, PRIMARY KEY(source,idx))")
     # J38: booking confirmations that already said what a phone number is used for.
     db.execute("CREATE TABLE IF NOT EXISTS asked(code TEXT PRIMARY KEY, at INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS waiter(code TEXT PRIMARY KEY, source TEXT, url TEXT, recipient TEXT, first TEXT, last TEXT, created INTEGER, state TEXT, words TEXT, holds TEXT)")
@@ -302,7 +304,32 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
                        "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""}})
-    return result
+    return split_cannot(result,text)
+
+def split_cannot(result,text):
+    """J59: a "move" by someone who cannot come at all is a cancellation now and a new request, as in J37. A move with a
+    reservation ("falls nicht, komme ich") stays a move (J9). The old day and time are never the wish for the new one."""
+    own=own_text(text)
+    if not CANNOT.search(own) or HEDGE.search(own):return mark_more(result)
+    out=[]
+    for w in result:
+        if w["action"]!="verschieben" or w.get("pregnant"):
+            out.append(w);continue
+        old=w.get("old_date","")
+        said={"day":int(old[8:]) if old else 0,"month":int(old[5:7]) if old else 0,"from":w.get("old_time",""),"to":""}
+        out.append(dict(w,action="absagen",kind="manuell",hint="",said=said))
+        new=dict(w,action="neu",old_date="",old_time="",hint=w["hint"].replace("Verlegung","",1).strip())
+        same=old and ((w["month"] and f"{w['month']:02d}-{w['day']:02d}"==old[5:]) or (w.get("date_from")==old and w.get("date_to") in ("",old)))
+        if same:new.update(day=0,month=0,date_from="",date_to="",**{"from":"","to":""},hint="")
+        out.append(new)
+    return mark_more(out)
+
+def mark_more(wants):
+    """A cancellation next to another request: the confirmation says the practice takes care of the rest (J59)."""
+    if len(wants)>1:
+        for w in wants:
+            if w["action"]=="absagen":w["more"]=True
+    return wants
 
 _old={}
 
@@ -356,7 +383,11 @@ def norm_name(value):
 
 QUOTE=r"(?im)^\s*(?:>|Am .+schrieb|On .+wrote|Von:|From:|-----Original|-- $)"
 # Words that make a mail worth reading for a cancellation in the background. What slips through is read on opening.
-CANCEL_WORDS=re.compile(r"(?i)absag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|storn|\bcancel|annul|nicht\s+(?:kommen|erscheinen|wahrnehmen)|verhindert|iptal|отмен|odwoł")
+CANCEL_WORDS=re.compile(r"(?i)absag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|storn|\bcancel|annul|nicht\s+(?:kommen|erscheinen|wahrnehmen)|verhindert|iptal|отмен|odwoł|"
+                        r"dazwischen\s*ge?kommen|schaffe\b[^.!?\n]{0,40}\bnicht|kann\b[^.!?\n]{0,40}\bnicht\s+(?:kommen|da\s+sein|wahrnehmen)|passt\b[^.!?\n]{0,30}\bnicht\s+mehr|muss\s+(?:leider\s+)?arbeiten")
+# J59: the person cannot keep the appointment. Then a "move" is a cancellation plus a new request (J37).
+CANNOT=re.compile(r"(?i)dazwischen\s*ge?kommen|schaffe\b[^.!?\n]{0,40}\bnicht|kann\b[^.!?\n]{0,40}\bnicht\s+(?:kommen|da\s+sein|wahrnehmen)|"
+                  r"passt\b[^.!?\n]{0,30}\bnicht\s+mehr|muss\s+(?:leider\s+)?arbeiten|verhindert|nicht\s+(?:kommen|erscheinen|wahrnehmen)")
 # A cancellation under a condition is not final; it stays with staff.
 HEDGE=re.compile(r"(?i)\b(?:vielleicht|eventuell|evtl|möglicherweise|unter\s+vorbehalt|es\s+sei\s+denn|sonst\s+komm|ansonsten\s+komm|falls\s+nicht|wenn\s+nicht)")
 DAY_NAMES=("montag","dienstag","mittwoch","donnerstag","freitag","samstag","sonntag")
@@ -580,7 +611,17 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     if dav.cfg.get("mode")!="live":
         out["state"]="vorschau"
         return out
-    return release_old(db,dav,out,sure["id"],source,index,now)
+    out=release_old(db,dav,out,sure["id"],source,index,now)
+    if out["state"]=="freigegeben":queue_ack(db,source,index,sender,text,w.get("more") is not False,out["when"],now)
+    return out
+
+def queue_ack(db,source,index,sender,text,more,when,now,mid=""):
+    """J59: the patient gets a confirmation of every cancellation John freed, with the hint that the practice takes care of
+    anything else. German mails only, the text is fixed."""
+    from email.utils import parseaddr
+    name,address=parseaddr(str(sender or ""))
+    if not address or not source:return
+    with db:db.execute("INSERT OR IGNORE INTO cancel_ack VALUES(?,?,?,?,?,?,?,?,?,?)",(source,index,address,wording.full_name(name or ""),mid or "",when,1 if more else 0,1 if GERMAN.search(own_text(text)) else 0,"pending",now))
 
 def release_old(db,dav,out,choice,source,index,now):
     ref=out["refs"][choice]
@@ -999,6 +1040,7 @@ def release_cancel(ctx,index,choice):
             raise ValueError("Bei diesem Eintrag passt nur ein Teil des Namens; es kann eine andere Patientin sein. Bitte im Kalender prüfen und dort freigeben.")
         if out["refs"][choice]["start"]<=now:raise ValueError("Der Termin hat schon begonnen.")
         out=release_old(db,dav,out,choice,ctx.get("source",""),index,now)
+        if out["state"]=="freigegeben":queue_ack(db,ctx.get("source",""),index,ctx.get("sender",""),ctx.get("original",""),len(wants)>1 or wants[index].get("more") is not False,out["when"],now)
     if out["state"]!="freigegeben":raise ValueError("Der Kalender hat die Freigabe abgelehnt (Eintrag geändert oder Serie). Bitte im Kalender prüfen.")
     return {"state":out["state"],"when":out["when"]}
 
@@ -1057,24 +1099,13 @@ def cancel_incoming(db,mailbox,now):
             for out in outs:
                 if out["state"] in ("offen","nicht_gefunden","fehler"):
                     note("Absage per Mail erkannt, Termin nicht sicher gefunden. Bitte die Mail öffnen und den Termin freigeben.",db,now)
-            # Only a mail that does nothing but cancel is answered and filed by John; anything more stays with staff.
+            # J59: every freed cancellation is confirmed (queue, also for mails with more in them); only a mail that does
+            # nothing but cancel is filed, anything more stays with staff, who see the status in the mail.
+            with db:db.execute("UPDATE cancel_ack SET mid=? WHERE source=? AND mid=''",(str(msg.get("Message-ID","")),source))
+            told=send_cancel_acks(db,c,cfg,now,source)
             alone=(len(wants)==1 and outs[0]["state"]=="freigegeben" and wants[0].get("more") is False
-                   and not any(part.get_content_disposition()=="attachment" or part.get_filename() for part in msg.walk())
-                   and GERMAN.search(text))
-            address=senders[0].addresses[0].addr_spec
-            if not alone or address.casefold()==FAX_ADDRESS:continue
-            try:
-                name=wording.full_name(senders[0].addresses[0].display_name or "")
-                words=dict(wording.DE,subject="Ihre Terminabsage")
-                if name:words["hello"]=wording.draft_phrases("de")["greeting"].format(name=name)
-                from outbound import special
-                sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),address,msg.get("Message-ID"),[words["cancelled"].format(when=outs[0]["when"])+" "+words["staff_more"]],words)
-                if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
-            except Exception as error:
-                print("Absage per Mail:",type(error).__name__,flush=True)
-                note("Absage per Mail: Termin am "+outs[0]["when"]+" freigegeben, die Bestätigung an die Patientin konnte nicht gesendet werden.",db,now)
-                continue
+                   and not any(part.get_content_disposition()=="attachment" or part.get_filename() for part in msg.walk()))
+            if not alone or not told:continue
             try:
                 from outbound import move_original,done_folder
                 c.select_folder("INBOX",readonly=False)
@@ -1083,6 +1114,43 @@ def cancel_incoming(db,mailbox,now):
                 print("Absage per Mail: abgelegt",flush=True)
             except Exception as error:
                 print("Absage per Mail: Ablage",type(error).__name__,flush=True)
+
+def send_cancel_acks(db,c,cfg,now,source=None):
+    """Send the queued confirmations (J59). Returns whether every one for this source went out."""
+    from outbound import special
+    rows=db.execute("SELECT * FROM cancel_ack WHERE state='pending'"+(" AND source=?" if source else ""),((source,) if source else ())).fetchall()
+    ok=bool(rows)
+    for r in rows:
+        if not r["german"] or r["address"].casefold()==FAX_ADDRESS:
+            with db:db.execute("UPDATE cancel_ack SET state='skipped' WHERE source=? AND idx=?",(r["source"],r["idx"]))
+            ok=False;continue
+        words=dict(wording.DE,subject="Ihre Terminabsage")
+        if r["name"]:words["hello"]=wording.draft_phrases("de")["greeting"].format(name=r["name"])
+        try:
+            sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+            receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["address"],r["mid"] or None,[words["cancelled"].format(when=r["old_when"])+" "+words["staff_more"]],words)
+            if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
+        except Exception as error:
+            print("Absage per Mail:",type(error).__name__,flush=True)
+            with db:
+                db.execute("UPDATE cancel_ack SET state='failed' WHERE source=? AND idx=?",(r["source"],r["idx"]))
+            note("Absage per Mail: Termin am "+r["old_when"]+" freigegeben, die Bestätigung an die Patientin konnte nicht gesendet werden.",db,now)
+            ok=False;continue
+        with db:db.execute("UPDATE cancel_ack SET state='sent' WHERE source=? AND idx=?",(r["source"],r["idx"]))
+    return ok
+
+def mail_status(source):
+    """J59: one short line for staff at the top of the mail: what John did with it."""
+    if not source:return ""
+    parts=[]
+    with contextlib.closing(journal()) as db:
+        for r in db.execute("SELECT cancel_mail.state,cancel_mail.old_when,cancel_ack.state AS ack,cancel_ack.more FROM cancel_mail LEFT JOIN cancel_ack ON cancel_ack.source=cancel_mail.source AND cancel_ack.idx=cancel_mail.idx WHERE cancel_mail.source=?",(source,)):
+            if r["state"]=="freigegeben":
+                parts.append("Termin "+r["old_when"]+" abgesagt und im Kalender freigegeben · "+
+                             {"sent":"Absage bestätigt","pending":"Bestätigung geht gleich hinaus","failed":"Bestätigung nicht gesendet – bitte antworten","skipped":"keine automatische Bestätigung (Sprache) – bitte antworten"}.get(r["ack"],"keine Bestätigung")+
+                             (" · weitere Anliegen offen" if r["more"] else ""))
+            elif r["state"]=="vorbei":parts.append("Absage nach Terminbeginn ("+r["old_when"]+") – nichts freigegeben")
+    return ("John: "+" | ".join(parts)) if parts else ""
 
 # Enough to tell a German mail; a confirmation in another language is left to staff.
 GERMAN=re.compile(r"(?i)\b(?:ich|leider|termin|bitte|vielen|danke|absagen|muss)\b")
@@ -1322,7 +1390,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 s=next((s for s in dav.scan(start,start+cfg["slot_minutes"]*60) if s["id"]==p["id"]),None)
                 if not s:raise ValueError("Termin inzwischen belegt.")
                 s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],
-                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 code=secrets.token_hex(5).upper()
                 label=w["person"]+" – "+w["label"]
                 name=clean(p.get("name",""),100)
@@ -1451,7 +1519,7 @@ class Waiting:
         self.code=secrets.token_hex(5).upper()
         self.url=nachruecker.create(dav,plan,self.code,kind,pid,first.isoformat(),last.isoformat(),choice.get("urgent") is True,name,vorname,recipient)
         words=wording.template(lang)
-        keep={k:words[k] for k in ("wl_subject","wl_ok","wl_ok_sms","wl_ok_only_sms","wl_off","wl_end","wl_f_mail","wl_f_sms","wl_f_mobile","hello","bye","ai_note") if k in words}
+        keep={k:words[k] for k in ("wl_subject","wl_ok","wl_ok_sms","wl_ok_only_sms","wl_off","wl_end","wl_leave_link","wl_no_subject","wl_f_mail","wl_f_sms","wl_f_mobile","hello","bye","ai_note") if k in words}
         keep["greeting"]=wording.draft_phrases(lang)["greeting"]
         try:
             with contextlib.closing(journal()) as db,db:
@@ -1485,6 +1553,12 @@ class Waiting:
             with contextlib.closing(journal()) as db,db:db.execute("DELETE FROM waiter WHERE code=?",(self.code,))
         except sqlite3.Error:pass
 
+def leave_pair(cfg,code,words):
+    """J57: the way off the waiting list, one click in every mail about it."""
+    from email.utils import parseaddr
+    w=dict(wording.DE,**words)
+    return (w["wl_leave_link"],mail_link(parseaddr(cfg["sender"])[1],w["wl_no_subject"]+" [NR-NEIN "+code+"]","\n"))
+
 def booked_waiter(db,dav,r,cmd,now):
     """J51: booked with "and gladly earlier": an entry on VisitPlan's list until the day before, consent by mail given,
     the booked appointment in X-VISITPLAN-HOLDS. Returns whether the entry was written; a failure is a notice."""
@@ -1515,7 +1589,7 @@ def booked_waiter(db,dav,r,cmd,now):
         db.execute("INSERT INTO waiter VALUES(?,?,?,?,?,?,?,?,?,?)",(code,r["source"],url,r["recipient"],today.isoformat(),last.isoformat(),now,"consented",
                    json.dumps({k:words[k] for k in words if k.startswith(("wl_","no_")) or k in ("hello","bye","ai_note","greeting","months","weekdays","at_time")}),r["code"]))
         db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Termin gebucht und für einen früheren Termin eingetragen (bis "+last.strftime("%d.%m.%Y")+")."))
-    return True
+    return code
 
 def end_waiting(db,dav,code,now):
     """J51/J54: the booked appointment was cancelled, so an entry waiting for an earlier one ends."""
@@ -1565,7 +1639,9 @@ def waitlist_replies(db,mailbox,now):
     import nachruecker
     from outbound import special
     # A consent can still be withdrawn with the link from the same mail, so consented entries are watched too.
-    rows={r["code"]:r for r in db.execute("SELECT * FROM waiter WHERE state IN ('sent','consented') AND created>?",(now-60*86400,))}
+    # Watched as long as the entry can still bring an appointment: the way out must work for the whole time (J57).
+    today_iso=dt.datetime.fromtimestamp(now).date().isoformat()
+    rows={r["code"]:r for r in db.execute("SELECT * FROM waiter WHERE state IN ('sent','consented') AND last>=?",(today_iso,))}
     if not rows or _waitseen["next"]>time.monotonic():return
     _waitseen["next"]=time.monotonic()+120
     dav=client()
@@ -1637,7 +1713,8 @@ def waitlist_replies(db,mailbox,now):
                 try:
                     if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
                     sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                    receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])))
+                    out=[(lines[0],[leave_pair(cfg,code,words)])] if state=="consented" else None
+                    receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])),out)
                     if sent:c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])
                 except Exception as error:
                     print("Nachrückliste:",type(error).__name__,flush=True)
@@ -1860,10 +1937,11 @@ def nr_offers(db,mailbox,now):
             subject=words["no_offer_subject"].format(when=short_when(slot[2],dav.zone))
             pairs=[(labels[0],mail_link(own,subject+" [NR-OK "+code+"]",words["no_ok_body"].format(when=when)+"\n")),
                    (labels[1],mail_link(own,subject+" [NR-NO "+code+"]",words["no_no_body"]+"\n"))]
+            leave=[(lines[-1],[leave_pair(cfg,code,words)])]
             try:
                 if email.casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
                 sent=sent or special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),email,None,lines,dict(words,subject=subject),[(lines[0],pairs)])
+                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),email,None,lines,dict(words,subject=subject),[(lines[0],pairs)]+leave)
                 if sent:c.append(sent,mail.as_bytes(),flags=[b"\\Seen"])
             except Exception as error:
                 print("Angebot an Nachrücker:",type(error).__name__,flush=True)
@@ -1883,7 +1961,7 @@ def nr_back(dav,r):
     nachruecker.change(dav,r["entry"],status="NEEDS-ACTION",drop=("X-VISITPLAN-OFFER","X-VISITPLAN-OFFER-UNTIL"),
                        extra={"X-VISITPLAN-DECLINED":" ".join(x for x in (declined,r["offer_uid"]) if x)})
 
-NR_STATES={"accepted":"früheren Termin angenommen","declined":"bisherigen Termin behalten","expired":"zu spät, Angebot abgelaufen"}
+NR_STATES={"accepted":"früheren Termin angenommen","declined":"bisherigen Termin behalten","expired":"zu spät, Angebot abgelaufen","left":"von der Nachrückliste ausgetragen"}
 
 def nr_answers(db,mailbox,now):
     """[NR-OK code] / [NR-NO code] from the address the offer went to, without the model. The first decision counts;
@@ -1908,12 +1986,12 @@ def nr_answers(db,mailbox,now):
         c.normalise_times=False
         c.select_folder("INBOX",readonly=True)
         since=dt.datetime.fromtimestamp(now-14*86400).date()
-        for uid in sorted(set(c.search(["SINCE",since,"SUBJECT","[NR-OK "]))|set(c.search(["SINCE",since,"SUBJECT","[NR-NO "]))):
+        for uid in sorted(set(c.search(["SINCE",since,"SUBJECT","[NR-OK "]))|set(c.search(["SINCE",since,"SUBJECT","[NR-NO "]))|set(c.search(["SINCE",since,"SUBJECT","[NR-NEIN "]))):
             c.select_folder("INBOX",readonly=True)
             meta=c.fetch([uid],["RFC822.SIZE"]).get(uid)
             if not meta or meta[b"RFC822.SIZE"]>2*1024*1024:continue
             msg=BytesParser(policy=policy.default).parsebytes(c.fetch([uid],["BODY.PEEK[]"])[uid][b"BODY[]"])
-            hit=re.search(r"\[NR-(OK|NO)\s+([0-9A-F]{10})\s*\]",str(msg.get("Subject","")))
+            hit=re.search(r"\[NR-(OK|NO|NEIN)\s+([0-9A-F]{10})\s*\]",str(msg.get("Subject","")))
             if not hit or hit.group(2) not in rows:continue
             verb,code=hit.groups();r=rows[code]
             key="nro:"+hashlib.sha256((code+"|"+str(msg.get("Message-ID",""))+"|"+str(uid)).encode()).hexdigest()
@@ -1927,7 +2005,13 @@ def nr_answers(db,mailbox,now):
             old=spoken(r["holds_at"],dav.zone,words) if r["holds_uid"] else ""
             state=r["state"];lines=[];note_=""
             try:
-                if state=="lapsed":
+                if verb=="NEIN":
+                    # J57: off the waiting list. A slot still held for her goes back first; a booked appointment stays.
+                    if state=="sent":nr_back(dav,r)
+                    # After a yes the entry is done (COMPLETED); it is not turned into a cancellation.
+                    if state!="accepted":nachruecker.change(dav,r["entry"],status="CANCELLED",drop=("X-VISITPLAN-OFFER","X-VISITPLAN-OFFER-UNTIL"))
+                    state="accepted" if state=="accepted" else "left";lines=[words["wl_off"]]
+                elif state=="lapsed":
                     lines=[words["no_expired"]]   # she answers after the time ran out: she learns that, and what applies
                 elif state!="sent":
                     lines=[words["no_already"]]
@@ -1958,6 +2042,7 @@ def nr_answers(db,mailbox,now):
                 continue
             # The one line that always ends the answer: which appointment applies now.
             lines.append(words["no_now"].format(when=new) if state=="accepted" else words["no_now"].format(when=old) if old and r["holds_at"]>now else words["no_none"])
+            out=[(lines[0],[leave_pair(cfg,code,words)])] if state in ("declined","lapsed","expired") else None
             with db:
                 db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
                 db.execute("UPDATE nr_offer SET state=? WHERE code=?",(state,code))
@@ -1965,7 +2050,7 @@ def nr_answers(db,mailbox,now):
             try:
                 if r["recipient"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
                 sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
-                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])))
+                mail=ack(cfg,boxes.credential("password").rstrip("\r\n"),r["recipient"],msg.get("Message-ID"),lines,dict(words,subject=words.get("wl_subject",wording.DE["wl_subject"])),out)
                 if sent:c.append(sent,mail.as_bytes(),flags=[b"\\Seen"])
             except Exception as error:
                 print("Antwort eines Nachrückers:",type(error).__name__,flush=True)
@@ -2437,6 +2522,10 @@ def maintain(mailbox):
             except Exception as error:print("Absage per Mail:",type(error).__name__,flush=True)
             try:cancel_incoming(db,mailbox,now)
             except Exception as error:print("Absage im Posteingang:",type(error).__name__,flush=True)
+            try:
+                if db.execute("SELECT 1 FROM cancel_ack WHERE state='pending'").fetchone():
+                    with mailbox() as (c,cfg,_):send_cancel_acks(db,c,cfg,now)
+            except Exception as error:print("Absage bestätigen:",type(error).__name__,flush=True)
             try:waitlist_replies(db,mailbox,now)
             except Exception as error:print("Nachrückliste:",type(error).__name__,flush=True)
             try:link_changes(db,mailbox,now)
@@ -2604,7 +2693,10 @@ def maintain(mailbox):
                             if words.get("greeting"):words=dict(words,hello=words["greeting"].format(name=", ".join(patient_names)))
                             for code,cmd in wants_nr:
                                 row=next(r for r in group if r["code"]==code)
-                                if booked_waiter(db,dav,row,cmd,now):lines.append(dict(wording.DE,**words)["wl_booked"])
+                                wcode=booked_waiter(db,dav,row,cmd,now)
+                                if wcode:
+                                    lines.append(dict(wording.DE,**words)["wl_booked"])
+                                    change_links.append((lines[-1],[leave_pair(cfg,wcode,words)]))
                             if change_links:lines.append(dict(wording.DE,**words)["change_hint"])
                             receipt=ack(cfg,boxes.credential("password").rstrip("\r\n"),r0["recipient"],msg.get("Message-ID"),lines,words,change_links)
                             c.append(sent,receipt.as_bytes(),flags=[b"\\Seen"])

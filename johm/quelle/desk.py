@@ -233,6 +233,10 @@ def read_item(item):
             _,ctx=context(c,folder,item,pdf_config=cfg)
         from email.utils import parseaddr
         ctx["faxBlocked"]=bool(FAX_ADDRESS) and parseaddr(ctx["to"])[1].casefold()==FAX_ADDRESS
+        # J59: what John already did with this mail, in one line at the top.
+        try:ctx["johnStatus"]=appointments.mail_status(ctx.get("source","")) if appointments.enabled() else ""
+        except Exception as error:
+            print("Status der Mail:",type(error).__name__,flush=True);ctx["johnStatus"]=""
         return ctx
 
 def finish_item(item, revision):

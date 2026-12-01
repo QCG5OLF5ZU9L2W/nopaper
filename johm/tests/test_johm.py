@@ -850,7 +850,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -1056,6 +1056,8 @@ class Antworten(unittest.TestCase):
         self.assertEqual(geaendert, [("https://cloud.example.org/w/1.ics", {"Angebot per Mail": "ja", "Telefon": "0151 2345 6789", "Angebot per SMS": "ja"}, None, None)])
         self.assertEqual((self.zustand(), self.abgelegt), ("consented", [(1, "Erledigt")]))
         self.assertIn("per E-Mail und per SMS", self.bestaetigungen[0][0])
+        self.assertEqual(self.verweise[0][0][1][0][0], "Nicht mehr auf die Nachrückliste")         # J57: Austragen per Klick
+        self.assertIn("%5BNR-NEIN%20ABCDEF0123%5D", self.verweise[0][0][1][0][1])
         self.assertIn("Zustimmung per Mail eingegangen", self.hinweise()[-1])
         A._waitseen["next"] = 0
         A.maintain(self.postfach)                                       # nur einmal
@@ -1255,6 +1257,8 @@ class Antworten(unittest.TestCase):
         self.assertEqual(a[3:13], ("KV", "p1", dt.date.today().isoformat(), "2027-01-10", False, "Beispiel", "Erika", "patientin@example.org", "0151 2345 6789", ("ja", "ja")))
         self.assertEqual(a[13]["X-VISITPLAN-HOLDS"], "vp-55")
         self.assertIn(wording.DE["wl_booked"], self.bestaetigungen[0])
+        austragen = [paare for zeile, paare in self.verweise[0] if zeile == wording.DE["wl_booked"]][0]
+        self.assertEqual(austragen[0][0], "Nicht mehr auf die Nachrückliste")
         with contextlib.closing(A.journal()) as db:
             self.assertEqual(tuple(db.execute("SELECT state, holds FROM waiter").fetchone()), ("consented", self.M))
         # J54: Absage des gebuchten Termins beendet den Eintrag.
@@ -1324,6 +1328,7 @@ class Antworten(unittest.TestCase):
                                       "Ihr bisheriger Termin ist Freitag, 22. Januar, um 09:00 Uhr.",
                                       "Sie können bis Montag, 11. Januar, um 18:00 Uhr entscheiden. Wenn Sie nichts tun, behalten Sie Ihren bisherigen Termin."])
         self.assertEqual([p[0] for p in self.verweise[0][0][1]], ["Früheren Termin annehmen", "Bisherigen Termin behalten"])
+        self.assertEqual(self.verweise[0][1][1][0][0], "Nicht mehr auf die Nachrückliste")
         self.assertEqual(self.angebotscode()[1], "sent")
         with contextlib.closing(A.journal()) as db:                      # nur einmal je Platz und Eintrag
             A._nr["next"] = 0
@@ -1372,6 +1377,16 @@ class Antworten(unittest.TestCase):
         self.nr_antwort("OK", code, stempel(2027, 1, 11, 10, 0))
         self.assertIn("Ihren Termin Freitag, 22. Januar, um 09:00 Uhr klären wir mit Ihnen.", self.bestaetigungen[0])
         self.assertIn("sieht anders aus", self.hinweise()[-1])
+
+    def test_nachruecker_traegt_sich_aus(self):
+        geaendert = self.nachruecker_angebot()
+        code = self.angebotscode()[0]
+        self.bestaetigungen.clear()
+        self.nr_antwort("NEIN", code, stempel(2027, 1, 11, 10, 0))
+        self.assertIn(("GEHALTEN", "release", stempel(2027, 1, 12, 10, 30)), self.kalender)   # der festgehaltene Platz wird frei
+        self.assertEqual(geaendert[-1][0], "CANCELLED")
+        self.assertEqual(self.bestaetigungen[0], ["Wir haben Sie wie gewünscht von unserer Nachrückliste genommen.", "Für Sie gilt jetzt: Freitag, 22. Januar, um 09:00 Uhr."])
+        self.assertEqual(self.angebotscode()[1], "left")
 
     def test_nachruecker_ohne_termin(self):
         self.nachruecker_angebot(halten=False)
@@ -2049,7 +2064,7 @@ class Absagen(unittest.TestCase):
         A.time = types.SimpleNamespace(time=JETZT.timestamp, monotonic=time.monotonic)
         A.offered_before = lambda ctx: set()
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt"):
+            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt", "cancel_ack"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -2116,6 +2131,9 @@ class Absagen(unittest.TestCase):
         self.assertNotIn("Erika", " ".join(self.hinweise()))
         self.suche("Hallo,\nden Termin heute um 14:20 Uhr sage ich ab, es geht nicht.")
         self.assertEqual(len(self.freigaben), 1)                        # nur einmal
+        # J59: auch beim Öffnen freigegeben ⇒ Bestätigung kommt in die Warteschlange und geht im Hintergrund hinaus.
+        with contextlib.closing(A.journal()) as db:
+            self.assertEqual(tuple(db.execute("SELECT address, state FROM cancel_ack").fetchone()), ("e@example.org", "pending"))
 
     def test_ohne_uhrzeit_reicht_ein_einziger_termin_am_tag(self):
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 11, 0)
@@ -2256,14 +2274,38 @@ class Absagen(unittest.TestCase):
         postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab. Und wäre ein Überweisungsschein möglich?")
         self.modellantwort(weitere=True)
         self.hintergrund(postfach)
-        self.assertEqual((len(self.freigaben), self.bestaetigungen, self.ablage), (1, [], []))
+        # J59: Die Absage wird auch dann bestätigt (mit „Weitere Anliegen … Team der Praxis“); abgelegt wird nicht.
+        self.assertEqual((len(self.freigaben), len(self.bestaetigungen), self.ablage), (1, 1, []))
+        self.assertIn("Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet.", self.bestaetigungen[0][1][0])
+        self.assertEqual(A.mail_status("7-5"), "John: Termin 27.11.2026 14:20 abgesagt und im Kalender freigegeben · Absage bestätigt · weitere Anliegen offen")
 
         self.setUp()
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
         postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab.", anhang=True)
         self.modellantwort()
         self.hintergrund(postfach)
-        self.assertEqual((len(self.freigaben), self.bestaetigungen, self.ablage), (1, [], []))
+        self.assertEqual((len(self.freigaben), len(self.bestaetigungen), self.ablage), (1, 1, []))
+
+    def test_verhinderung_ist_absage_plus_neuer_wunsch(self):
+        # J59: „ist mir … dazwischengekommen“ – die Verlegung wird zur Absage, die sofort gilt, und zu einem neuen Wunsch.
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        postfach = self.eingang("Guten Tag,\nich habe heute um 14:20 Uhr einen Termin zur Kontrolle, nun ist mir aber ein Arbeitstermin dazwischen gekommen.\nGruß")
+        self.modellantwort(aktion="verschieben", art="allgemein", von="14:00", bis="15:00")
+        self.hintergrund(postfach)
+        self.assertEqual(len(self.freigaben), 1)
+        self.assertEqual(len(self.bestaetigungen), 1)
+        self.assertEqual(self.ablage, [])                                   # der neue Wunsch bleibt bei der MFA
+        self.assertIn("weitere Anliegen offen", A.mail_status("7-5"))
+
+    def test_verlegung_mit_vorbehalt_bleibt_verlegung(self):
+        w = dict(A.blank_wish("Absenderin"), action="verschieben", old_date="2026-12-15", old_time="11:00", day=15, month=12, hint="Verlegung 15.12.")
+        aufteilen = lambda text: [x["action"] for x in A.split_cannot([dict(w)], text)]
+        self.assertEqual(aufteilen("Mir ist etwas dazwischen gekommen. Können wir verschieben? Falls nicht, komme ich."), ["verschieben"])
+        self.assertEqual(aufteilen("Können wir den Termin verschieben?"), ["verschieben"])
+        geteilt = A.split_cannot([dict(w)], "Ich kann am 15.12. leider nicht kommen, ich muss arbeiten.")
+        self.assertEqual([x["action"] for x in geteilt], ["absagen", "neu"])
+        self.assertEqual((geteilt[0]["said"], geteilt[1]["day"], geteilt[1]["month"], geteilt[1]["hint"]),
+                         ({"day": 15, "month": 12, "from": "11:00", "to": ""}, 0, 0, ""))   # der alte Tag ist nie der Wunsch
 
     def test_ohne_absagewort_kein_modellaufruf_nicht_sicher_nur_hinweis(self):
         postfach = self.eingang("Können Sie mir einen Termin nächste Woche geben?")

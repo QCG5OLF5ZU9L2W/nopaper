@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J56 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J59 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Freie Antworten auf Johns Mails über das Modell mit Beleg** (J58, 2026-12-01): wo kein Link greift, liest das Modell die Antwort auf eine Mail von John und liefert eine Handlung mit wörtlichem Beleg; ausgeführt wird wie beim Link, Unklares bleibt bei der MFA.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Hinweis auf einen angehängten Zusatztermin** (Teil 2 von J36, 2026-11-30).
+
+## 0.10.4 (2026-12-01)
+
+- **Wer nicht kommen kann, hat abgesagt** (J59): „ist mir dazwischengekommen“, „kann nicht“ und Ähnliches machen aus einer Verlegung eine Absage, die sofort gilt, und einen neuen Wunsch; der alte Tag ist nie der Wunsch. Jede freigegebene Absage wird der Patientin bestätigt, bei weiteren Anliegen mit Hinweis auf das Team (ändert J41). Über jeder Mail steht in johm, was John getan hat („John: Termin … abgesagt und im Kalender freigegeben · Absage bestätigt · weitere Anliegen offen“).
+- **Von der Nachrückliste per Klick** (J57): Jede Mail zur Nachrückliste hat den Link „Nicht mehr auf die Nachrückliste“. John trägt aus, gibt einen festgehaltenen Platz frei, antwortet und legt ab. Einträge werden beobachtet, bis ihr spätestes Datum vorbei ist.
 
 ## 0.10.3 (2026-12-01)
 
