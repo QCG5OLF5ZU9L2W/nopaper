@@ -9,7 +9,7 @@ verweist darauf. Maßgeblich ist der deutsche Text.
 
 Alle Beispiele sind erfunden. Sie enthalten keine Daten echter Personen, Praxen oder Mails.
 
-**Stand:** 1. Dezember 2026, Fassung 0.10.11. Entstanden in wenigen Tagen an einer Bezugsinstallation in
+**Stand:** 1. Dezember 2026, Fassung 0.10.12. Entstanden in wenigen Tagen an einer Bezugsinstallation in
 einer Arztpraxis. Am echten System bestätigt ist nur, was unten so markiert ist; alles
 andere ist mit Offline-Tests und nachgestellten Daten geprüft.
 
@@ -163,8 +163,9 @@ entscheidet die Praxis; John antwortet nicht selbst (J63).
 *Beispiel:* „Wann ist mein nächster Kontrolltermin? War es der 10. oder der 17.?“
 
 John sucht keine freien Plätze, sondern die gebuchten Termine dieser Person an den genannten Tagen (sonst
-nach ihrem Namen) und zeigt sie der MFA zur Auswahl. Der Antwortentwurf nennt nur den Termin, den die
-MFA auswählt; Termine anderer Personen erscheinen nie. Die MFA prüft und sendet (J65).
+nach ihrem Namen) und zeigt sie der MFA zur Auswahl. Ist der Termin eindeutig, steht die Antwort schon
+fertig im Antwortfeld; sie nennt nur diesen einen Termin, Termine anderer Personen erscheinen nie. Die MFA
+prüft und sendet (J65).
 
 ### 11. Die MFA fragt John im Chat – gebaut, teilweise bestätigt
 

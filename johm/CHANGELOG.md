@@ -7,6 +7,12 @@ Neueste Fassung zuerst. Die Nummern J1–J65 verweisen auf die Entscheidungen in
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.12 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („die Antwort kann bei eindeutigem Termin vorformuliert werden.“). Nur offline geprüft.
+
+- **Terminauskunft mit fertiger Antwort** (J65): Bei einem eindeutigen Treffer steht die Antwort gleich im Antwortfeld – Anrede, „Ihr nächster Termin bei uns ist am Donnerstag, 10.12.2026, 09:45 Uhr (…).“, Gruß –, in der Sprache der Mail und ohne Modellaufruf. Wählt die MFA einen anderen Treffer, wechselt der Text mit, solange sie ihn nicht geändert hat. Die MFA sendet.
+
 ## 0.10.11 (2026-12-01)
 
 Auf Anweisung des Verantwortlichen („bau mal bitte.“). Nur offline geprüft.

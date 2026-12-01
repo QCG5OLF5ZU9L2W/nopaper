@@ -750,7 +750,7 @@ def lookup_booked(db,dav,w,text,sender,now,period=None):
     for r in rows:
         at=dt.datetime.fromtimestamp(r["start"],dav.zone)
         who=doctor_of(dav.cfg,raster_of(r["title"]).casefold(),r["calendar"]) or r["calendar"]
-        options.append({"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":not whole(r),
+        options.append({"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":not whole(r),"start":r["start"],"who":who,
                         "text":WEEKDAYS_LONG[at.weekday()]+at.strftime(", %d.%m.%Y, %H:%M Uhr")+(" bei "+who if who else "")})
     return {"state":"gefunden" if options else "nicht_gefunden","options":options,"pick":full[0]["id"] if len(full)==1 else "",
             "period":("Tage laut Mail: "+shown) if shown and not period else ("Zeitraum der MFA: "+shown if period else "Suche nach dem Namen, sechs Monate")}
@@ -1184,6 +1184,16 @@ def search(ctx,days=None,override=None,double=None):
         hits=waitlist_known(dav,ctx.get("to",""))
         for w in wants:
             if w["waitlist"].get("offer") and hits:w["waitlist"]["on_list"]=hits
+    # J65: with a booked appointment found, the answer is prepared in the language of the mail: greeting, the one
+    # appointment, closing. Staff see it in the draft field and send it themselves.
+    looked=[w for w in wants if w["action"]=="auskunft" and (w.get("lookup") or {}).get("options")]
+    if looked:
+        lang=info["lang"]
+        words=dict(wording.DE) if lang.split("-")[0]=="de" else wording.template(lang)
+        hello=wording.salutation(lang,ctx.get("to",""))
+        for w in looked:
+            w["lookup"]["drafts"]={o["id"]:hello+"\n\n"+dict(wording.DE,**words)["lookup_line"].format(when=when_text(o["start"],dav.zone,words)+(" ("+o["who"]+")" if o.get("who") else ""))+"\n\n"+words["bye"]
+                                   for o in w["lookup"]["options"]}
     # The shortest confirmation time among the offered types applies to the whole offer.
     deadline=(int(time.time())+min([lead_hours(dav.cfg,w["kind"]) for w in wants if w["options"]] or [dav.cfg["hold_hours"]])*3600)//60*60
     phrases=dict(wording.draft_phrases(info["lang"])) if any(w["options"] for w in wants) else {}

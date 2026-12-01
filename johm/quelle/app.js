@@ -246,9 +246,9 @@ function applySlots(base,phrases){
   if(list && phrases.closing && !body.includes(phrases.closing.split("\n")[0]) && !/^(?:(?:mit |besten |vielen )?freundlichen grüßen|freundliche grüße|beste grüße|herzliche grüße|liebe grüße|viele grüße|kind regards|best regards|sincerely|yours sincerely|best wishes)[,! .]*$/im.test(body))body+="\n\n"+phrases.closing;
   el("draft").value=body;dirty=true;saveKey=null;
 }
-let calRequest=0, calOverride=null, calShown=null, calDouble=null, calLookup={};
+let calRequest=0, calOverride=null, calShown=null, calDouble=null, calLookup={}, lookupDraft="";
 function clearCalendar(){
-  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;calDouble=null;calLookup={};
+  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;calDouble=null;calLookup={};lookupDraft="";
   el("caldays").value="";el("calendar").hidden=true;el("offerpreview").hidden=true;el("wishes").replaceChildren();
 }
 function previewOffer(){
@@ -385,11 +385,18 @@ function lookupView(w,index){
   line.textContent=l.state==="gefunden"?"Gebuchte Termine dieser Person – den gewählten nennt der Antwortentwurf:":l.state==="fehler"?"Kalender nicht erreichbar. Bitte später erneut öffnen.":"Kein Termin für diese Person gefunden. Freie Plätze werden nicht gesucht.";
   box.append(line);
   if(!(index in calLookup))calLookup[index]=l.pick||"";
+  // J65: a sure hit (or the one staff choose) gives a prepared answer, as long as the draft is empty or still John's text.
+  const prepare=()=>{
+    const text=(l.drafts||{})[calLookup[index]]||"",now=el("draft").value.trim();
+    if(now && now!==lookupDraft.trim())return;
+    el("draft").value=text;lookupDraft=text;dirty=true;saveKey=null;
+  };
+  if(calLookup[index])prepare();
   const choices=[{id:"",label:"keinen nennen"},...(l.options||[])];
   for(const o of choices){
     const row=document.createElement("label"),r=document.createElement("input");
     r.type="radio";r.name="lookup"+index;r.checked=calLookup[index]===o.id;
-    r.onchange=()=>{calLookup[index]=o.id;};
+    r.onchange=()=>{calLookup[index]=o.id;prepare();};
     row.append(r," "+o.label+(o.weak?" – anderer Name möglich, bitte prüfen":""));box.append(row,document.createElement("br"));
   }
   return box;

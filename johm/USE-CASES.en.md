@@ -12,7 +12,7 @@ them.
 
 All examples are invented. They contain no data of real people, practices or emails.
 
-**Status:** 1 December 2026, version 0.10.11. Built within a few days at a reference installation in a
+**Status:** 1 December 2026, version 0.10.12. Built within a few days at a reference installation in a
 medical practice. Only what is marked below has been confirmed on the real system; everything else has
 been checked with offline tests and simulated data.
 
@@ -165,8 +165,9 @@ practice; John does not reply itself (J63).
 *Example:* "When is my next check-up? Was it the 10th or the 17th?"
 
 John does not look for free slots but for the booked appointments of this person on the days she
-names (otherwise by her name) and shows them to staff to choose from. The draft reply names only the
-appointment staff choose; other people's appointments never appear. Staff check and send (J65).
+names (otherwise by her name) and shows them to staff to choose from. If the appointment is clear, the
+answer is already prepared in the reply field; it names only that one appointment, never anyone else's.
+Staff check and send (J65).
 
 ### 11. Staff ask John in the chat – built, partly confirmed
 

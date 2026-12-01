@@ -2731,6 +2731,8 @@ class Absagen(unittest.TestCase):
         look = w["lookup"]
         self.assertEqual([(o["label"].split(" · ")[0], o["weak"]) for o in look["options"]], [("Do 10.12.2026 09:45", False), ("Do 17.12.2026 09:45", True)])
         self.assertEqual(look["pick"], look["options"][0]["id"])
+        # Eindeutiger Treffer: die Antwort ist vorformuliert, für jeden Treffer, den die MFA wählen kann.
+        self.assertEqual(look["drafts"][look["pick"]], "Guten Tag Erika Beispiel,\n\nIhr nächster Termin bei uns ist am Donnerstag, 10.12.2026, 09:45 Uhr (Dr. Beispiel).\n\nFreundliche Grüße\nIhr Praxisteam")
         self.assertNotIn("Max Muster", json.dumps(look))
         regel = A.reply_rule(ctx, 60)
         self.assertIn("Nenne genau diesen Termin und keinen anderen: Donnerstag, 10.12.2026, 09:45 Uhr", regel)
