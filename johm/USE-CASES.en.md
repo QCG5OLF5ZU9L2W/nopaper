@@ -12,7 +12,7 @@ them.
 
 All examples are invented. They contain no data of real people, practices or emails.
 
-**Status:** 1 December 2026, version 0.10.16. Built within a few days at a reference installation in a
+**Status:** 1 December 2026, version 0.10.17. Built within a few days at a reference installation in a
 medical practice. Only what is marked below has been confirmed on the real system; everything else has
 been checked with offline tests and simulated data.
 
@@ -57,7 +57,7 @@ others.
 ## What John never does
 
 - no medical information, no findings, no assessment of symptoms;
-- with a pregnancy, no proposals outside the slot type the practice has set aside for it and never before the earliest week; without such a type the practice assigns the appointment itself (J4, J69);
+- with a pregnancy, no proposals outside the slot type the practice has set aside for it and never before the earliest week; without such a type John proposes nothing by itself and searches only when staff ask (J4, J69);
 - no booking over an occupied slot and no overbooking; acute slots stay reserved for acute cases (J53);
 - no disclosure of other people's appointments;
 - no decision that a human has to take – for example, whether someone may come later.

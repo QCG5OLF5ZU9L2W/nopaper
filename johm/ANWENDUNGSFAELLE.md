@@ -9,7 +9,7 @@ verweist darauf. Maßgeblich ist der deutsche Text.
 
 Alle Beispiele sind erfunden. Sie enthalten keine Daten echter Personen, Praxen oder Mails.
 
-**Stand:** 1. Dezember 2026, Fassung 0.10.16. Entstanden in wenigen Tagen an einer Bezugsinstallation in
+**Stand:** 1. Dezember 2026, Fassung 0.10.17. Entstanden in wenigen Tagen an einer Bezugsinstallation in
 einer Arztpraxis. Am echten System bestätigt ist nur, was unten so markiert ist; alles
 andere ist mit Offline-Tests und nachgestellten Daten geprüft.
 
@@ -55,7 +55,7 @@ andere.
 ## Was John nie tut
 
 - keine medizinische Auskunft, keine Befunde, keine Beurteilung von Beschwerden;
-- bei einer Schwangerschaft keinen Termin außerhalb des Rasters vorschlagen, das die Praxis dafür bestimmt hat, und nie vor der frühesten Woche; ohne ein solches Raster vergibt die Praxis den Termin selbst (J4, J69);
+- bei einer Schwangerschaft keinen Termin außerhalb des Rasters vorschlagen, das die Praxis dafür bestimmt hat, und nie vor der frühesten Woche; ohne ein solches Raster schlägt John nichts von sich aus vor und sucht nur, wenn die MFA ihn darum bittet (J4, J69);
 - nicht über einen belegten Platz buchen und nicht überbuchen; Akutplätze bleiben für Akutfälle (J53);
 - keine Termine anderer Personen nennen;
 - keine Entscheidung treffen, die ein Mensch treffen muss – etwa, ob jemand später kommen darf.
