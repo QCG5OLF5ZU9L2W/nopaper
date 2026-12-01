@@ -304,6 +304,7 @@ class Suche(unittest.TestCase):
         ergebnis = A.search(ctx, 90, None)
         self.assertEqual(ergebnis["callback"], {"quote": "Gerne könnt ihr mich auch kurz zurückrufen!", "phone": "0151 2345678", "source": "aus der Mail"})
         self.assertEqual(ergebnis["draftPhrases"]["medical"], "Fragen beantwortet die Ärztin persönlich.")
+        self.assertEqual(ergebnis["draftPhrases"]["contact"], "")   # J71: die Nummer steht in der Mail
         self.assertEqual(ergebnis["medical"], "muss ich beim Sport etwas beachten?")
 
     def test_suche_der_mfa_ersetzt_den_wunsch_aus_der_mail(self):
@@ -493,6 +494,17 @@ class Kalender(unittest.TestCase):
         self.assertEqual(self.dav.set_contact(termin, "Erika Beispiel", "", "nein"), "ok")
         self.assertTrue(self.gelesen()[0][1].endswith("SMS-Erinnerung: nein"))
         self.assertEqual(self.dav.set_contact(termin, "Max Muster", "0151 2345 6789", "ja"), "changed")
+
+    def test_buchung_schreibt_die_mailadresse_in_den_termin(self):
+        # J72: Rasterkalender bekommen „E-Mail:“; bei der Absage geht die Zeile mit Telefon und SMS.
+        start = C.instant(dt.datetime(2027, 2, 4, 10, 15), self.dav.zone)
+        slot = {"cal": "termine_a", "href": self.href, "start": start, "end": start + 900, "title": "termin:", "uid": "t9", "rid": None, "etag": '"1"'}
+        self.eintrag("UID:t9", "DTSTART:20270204T101500", "DTEND:20270204T103000", "SUMMARY:Termin:", "DESCRIPTION:Notiz der Praxis")
+        stand = self.dav.change(slot, "C0DE000009", "hold", name="Erika Beispiel", until="02.02. 09:00", email="erika@example.org")
+        self.dav.change(slot, "C0DE000009", "book", name="Erika Beispiel", phone="0151 000000", sms="ja", expected=stand, email="erika@example.org")
+        self.assertEqual(self.gelesen(), [("Termin: Erika Beispiel", "Notiz der Praxis\nTelefon: 0151 000000\nSMS-Erinnerung: ja\nE-Mail: erika@example.org")])
+        self.assertTrue(self.dav.cancel_entry(slot, "Erika Beispiel"))
+        self.assertEqual(self.gelesen(), [("Termin:", "Notiz der Praxis")])
 
     def test_feiertage(self):
         self.assertIn(dt.date(2027, 1, 1), C.holidays(2027))
@@ -1077,6 +1089,24 @@ class Schwangerschaft(unittest.TestCase):
         zwei = dict(basis, appointment_types=dict(basis["appointment_types"], vorsorge=dict(basis["appointment_types"]["vorsorge"], pregnancy=True)))
         with self.assertRaises(ValueError):
             admin.validate(zwei)
+
+
+class Mailadresse(unittest.TestCase):
+    """J72: die Mailadresse im Termin findet ihn bei Absage, Verspätung und Auskunft."""
+
+    def test_adresse_zaehlt_wie_vor_und_nachname(self):
+        start = stempel(2027, 2, 4, 10, 15)
+        zeilen = [dict(start=start, end=start + 900, title="Termin: Erika Beispiel", calendar="A", raster=True, free=False, path="termine_a", href="/a.ics", email="erika@example.org"),
+                  dict(start=start + 3600, end=start + 4500, title="Termin: Max Muster", calendar="A", raster=True, free=False, path="termine_a", href="/b.ics", email="")]
+        dav = types.SimpleNamespace(zone=ZONE, agenda=lambda a, b: [dict(z) for z in zeilen if a <= z["start"] < b])
+        jetzt = stempel(2027, 2, 1, 9, 0)
+        # Absender ohne Namen: nur die Adresse; sicher, weil genau ein Termin sie trägt.
+        gefunden, sicher = A.locate(dav, "", "", [], jetzt, "Erika@Example.org")
+        self.assertEqual((len(gefunden), sicher["title"]), (1, "Termin: Erika Beispiel"))
+        # Andere Adresse und kein Name: nichts.
+        self.assertEqual(A.locate(dav, "", "", [], jetzt, "fremd@example.org"), ([], None))
+        # Am genannten Tag ebenso.
+        self.assertEqual(A.locate(dav, "2027-02-04", "10:15", [], jetzt, "erika@example.org")[1]["href"], "/a.ics")
 
 
 class Antworten(unittest.TestCase):
@@ -1726,6 +1756,15 @@ class Antworten(unittest.TestCase):
         for betreff in ("Terminbestätigung [OK NR ABCDEF0123]", "Terminbestätigung [OKNR ABCDEF0123]", "Terminbestätigung [OK+NR ABCDEF0123]"):
             self.assertEqual((A.subject_commands(betreff), A.nr_codes(betreff)), ({"ABCDEF0123": "OK"}, {"ABCDEF0123"}))
 
+    def test_link_mit_nummer_aus_der_anfrage(self):
+        # J71: die Nummer aus der Anfrage steht schon im Formular der vorbereiteten Antwort; SMS bleibt beim „nein“.
+        zeile = {"code": "ABCDEF0123", "label": "A", "name": "Erika Beispiel", "deadline": int(time.time()) + 3600,
+                 "slot": json.dumps({"start": stempel(2027, 1, 11, 9, 0), "label": "A", "phone_mail": "0173 1234567"})}
+        html = A.offer_html([zeile], ZONE, dict(wording.DE), False, "praxis@example.org")
+        self.assertIn("Telefon%3A%200173%201234567%0D%0ASMS-Erinnerung%20%28ja%2Fnein%29%3A%20nein", html)
+        ohne = A.offer_html([dict(zeile, slot=json.dumps({"start": stempel(2027, 1, 11, 9, 0), "label": "A"}))], ZONE, dict(wording.DE), False, "praxis@example.org")
+        self.assertIn("Telefon%3A%20%0D%0A", ohne)
+
     def nachruecker_angebot(self, halten=True, anmerkung=""):
         erstellt, geaendert = self.nachrueck_attrappen()
         start = stempel(2027, 1, 12, 10, 30)
@@ -2180,6 +2219,38 @@ class Antworten(unittest.TestCase):
         self.assertNotIn(wording.DE["sms_ask"], zeilen)
         self.assertTrue(any("Telefon aus einem früheren Termin übernommen, SMS-Erinnerung ja." in h for h in self.hinweise()))
         self.assertNotIn("6789", " ".join(self.hinweise()))
+
+    def test_nummer_aus_der_anfrage_wird_uebernommen(self):
+        # J71: die Patientin hat ihre Nummer schon in der Anfrage genannt; SMS bleibt offen (keine Einwilligung).
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+            db.execute("UPDATE offer SET slot=?", (json.dumps(dict(slot, phone_mail="0173 1234567")),))
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.kalender[0], (self.M, "book", "Erika Beispiel", "0173 1234567", "offen"))
+        zeilen = self.bestaetigungen[0]
+        self.assertIn("(endet auf 567)", " ".join(zeilen))
+        self.assertIn(wording.DE["sms_ask"], zeilen)
+        self.assertNotIn(wording.DE["missing"], zeilen)
+        self.assertTrue(any("Telefon aus der Anfrage übernommen." in h for h in self.hinweise()))
+
+    def test_nummer_aus_der_anfrage_geht_der_bekannten_vor(self):
+        # J71: auch gelöscht im Link und neben einer anderen Nummer aus einem früheren Termin; „nein“ bleibt „nein“.
+        self.nummer(telefon="030 1234567")
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+            db.execute("UPDATE offer SET slot=?", (json.dumps(dict(slot, phone_mail="0173 1234567")),))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel\nTelefon: \nSMS-Erinnerung (ja/nein): nein", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.kalender[0], (self.M, "book", "Erika Beispiel", "0173 1234567", "nein"))
+        self.assertNotIn(wording.DE["sms_ask"], self.bestaetigungen[0])
+
+    def test_nummer_in_der_mail_erspart_die_frage(self):
+        self.assertEqual(A.mail_phone("Periode vom 02.11.26-08.11.26.\nGrüße\nTelefonnummer: 0173 1234567"), "0173 1234567")
+        self.assertEqual(A.mail_phone("Tel. 0173 1234567 oder 030 1234567"), "")
+        self.assertTrue(A.phone_known({"to": "fremd@example.org", "original": "Telefonnummer: 0173 1234567"}))
 
     def test_bekannte_nummer_regeln(self):
         dav = A.client()

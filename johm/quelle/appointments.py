@@ -110,8 +110,8 @@ def ssw(days):return f"{days//7}+{days%7}"
 MEDICAL_DE="Ihre Fragen besprechen wir gern mit Ihnen persönlich, beim Rückruf oder beim Termin."
 MEDICAL_EN="We will be glad to discuss your questions with you personally, when we call you back or at your appointment."
 # J70: with a pregnancy, a link the practice set in /admin; John never chooses a link himself.
-INFO_DE="Allgemeine Informationen zu Ernährung und Bewegung in der Schwangerschaft finden Sie beim Netzwerk Gesund ins Leben: {link}. Ihre persönlichen Fragen besprechen wir gern mit Ihnen beim Termin."
-INFO_EN="You will find general information on nutrition and exercise in pregnancy (in German) at the network Gesund ins Leben: {link}. We will be glad to discuss your personal questions with you at your appointment."
+INFO_DE="Ihre persönlichen Fragen besprechen wir gern mit Ihnen beim Termin. Allgemeine Informationen zu Ernährung und Bewegung in der Schwangerschaft finden Sie beim Netzwerk Gesund ins Leben:\n{link}"
+INFO_EN="We will be glad to discuss your personal questions with you at your appointment. General information on nutrition and exercise in pregnancy (in German) is available from the network Gesund ins Leben:\n{link}"
 
 def pregnancy_facts(cfg,facts,today):
     """J69: week today, due date (Naegele, first day + 280 days, no cycle correction) and the window for a first
@@ -470,7 +470,10 @@ def find_old(dav,w,sender,source=""):
     key=(source,str(sender),w.get("old_date",""),w.get("old_time",""),tuple(words))
     for stale in [k for k,(end,_) in _old.items() if end<=time.monotonic()]:del _old[stale]
     if source and key in _old:return json.loads(_old[key][1])
-    score=lambda row:sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold()))
+    address=parseaddr(str(sender))[1].casefold()
+    # J72: the sender's address in the entry counts like first and last name.
+    score=lambda row:max(sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold())),
+                         2 if address and row.get("email")==address else 0)
     now=int(time.time())
     found=[]
     if w.get("old_date"):
@@ -483,8 +486,8 @@ def find_old(dav,w,sender,source=""):
         if len(named)==1:found=[dict(named[0],sure=True)]
         elif named:found=[dict(r,sure=False) for r in named]
         else:found=[dict(rows[0],sure=False)] if len(rows)==1 and w.get("old_time") else []
-    # No day in the mail, or nothing on the day it names: the next six months, by name.
-    if not found and words:
+    # No day in the mail, or nothing on the day it names: the next six months, by name (J72: or by address).
+    if not found and (words or address):
         rows=[]
         for step in range(3):
             a=now+step*61*86400
@@ -691,10 +694,13 @@ def name_parts(w,sender):
     person=w.get("person","") if norm_name(w.get("person","")) not in ("absenderin","absender","patientin","patient") else ""
     return sorted({part.casefold() for part in re.findall(r"[^\W\d_]{3,}",parseaddr(str(sender))[0]+" "+person)})
 
-def locate(dav,day,clock,words,now):
+def locate(dav,day,clock,words,now,address=""):
     """Booked raster entries that may be the cancelled appointment. A sure hit (J41): exactly one entry with first and last
-    name as whole words, on the named day and at the named time, or without a day in the next six months."""
-    score=lambda row:sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold()))
+    name as whole words, on the named day and at the named time, or without a day in the next six months. J72: the
+    sender's address in the entry counts like first and last name."""
+    address=str(address or "").strip().casefold()
+    score=lambda row:max(sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold())),
+                         2 if address and row.get("email")==address else 0)
     booked=lambda r:r["raster"] and not r["free"] and not r["title"].casefold().startswith("reserviert")
     at=lambda r:dt.datetime.fromtimestamp(r["start"],dav.zone).strftime("%H:%M")
     def window(a,b):return [r for r in dav.agenda(a,b) if booked(r) and a<=r["start"]<b]
@@ -719,7 +725,7 @@ def locate(dav,day,clock,words,now):
     # With the day (and time) from the mail it stays selectable, as calendars often read "Frau <Name>".
     for r in part:r["weak"]=not day
     found=full or (part if len(part)<=8 else [])
-    if not found and day and words:
+    if not found and day and (words or address):
         # Nothing on the named day: the next six months, by name. Never sure, the day did not fit.
         later=[]
         for step in range(3):
@@ -731,6 +737,10 @@ def locate(dav,day,clock,words,now):
     for r in found:
         r["id"]=hashlib.sha256(json.dumps([r["path"],r["href"],r["start"],r["title"]]).encode()).hexdigest()[:16]
     return found,(sure if sure in found else None)
+
+def sender_address(sender):
+    from email.utils import parseaddr
+    return parseaddr(str(sender or ""))[1].casefold()
 
 def raster_label(cfg,title):
     """The raster as written in the configuration or calendar, e.g. sKV: (the scan compares in lower case)."""
@@ -766,7 +776,7 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     day,clock=cancel_when(w,text,today)
     # J55: no day in the own text: what John booked for this address goes before the quoted history.
     if not days_in_text(own_text(text),today):day,clock=journal_appointment(db,sender,now,dav.zone) or (day,clock)
-    found,sure=locate(dav,day,clock,name_parts(w,sender),now)
+    found,sure=locate(dav,day,clock,name_parts(w,sender),now,sender_address(sender))
     out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
          "options":[{"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":r.get("weak",False)} for r in found],
          "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"]} for r in found},"pick":sure["id"] if sure else ""}
@@ -839,7 +849,7 @@ def lookup_booked(db,dav,w,text,sender,now,period=None):
     found={}
     for day in days[:31] or [None]:
         clock=next(iter(clocks)) if len(clocks)==1 and len(days)==1 else ""
-        rows,_=locate(dav,day.isoformat() if day else "",clock,words,now)
+        rows,_=locate(dav,day.isoformat() if day else "",clock,words,now,sender_address(sender))
         for r in rows:found.setdefault(r["id"],r)
     midnight=instant(today,dav.zone)
     rows=sorted((r for r in found.values() if r["start"]>=midnight),key=lambda r:r["start"])[:12]
@@ -868,7 +878,7 @@ def settle_late(db,dav,w,index,text,sender,source,now,arrived=None):
     today=dt.datetime.fromtimestamp(now,dav.zone).date()
     day,clock=cancel_when(w,text,today)
     if not days_in_text(own_text(text),today):day,clock=journal_appointment(db,sender,now,dav.zone) or (day,clock)
-    found,sure=locate(dav,day,clock,name_parts(w,sender),now)
+    found,sure=locate(dav,day,clock,name_parts(w,sender),now,sender_address(sender))
     found=[r for r in found if r["start"]>now-LATE_GRACE]
     if sure not in found:sure=None
     out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
@@ -1333,6 +1343,8 @@ def search(ctx,days=None,override=None,double=None):
         phrases["salutation"]=wording.salutation(info["lang"],ctx.get("to",""))
         phrases["intro"]=wording.addressed(phrases["intro"],info["lang"],ctx.get("to",""))
         phrases["deadline"]=phrases["deadline"].format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
+        # J66, J71: no question for a phone number the practice has or the mail gives.
+        if phone_known(ctx):phrases["contact"]=""
         # J69: a medical question is never answered; the draft gets the sentence of the practice.
         if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"],info["pregnancy"]!="none")
     callback=callback_of(ctx,dav,facts,int(today.timestamp()))
@@ -1780,19 +1792,20 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
     if alternatives:intro+=" "+(words["alternatives"] if tagged else words["one"])
     # Prefill what is known. The SMS reminder defaults to the "no" word of the label, consent stays an active choice.
     option=re.search(r"\(([^/()]+)/([^/()]+)\)",words["f_sms"])
-    form=lambda name:"\n\n"+words["f_name"]+": "+name+"\n"+words["f_phone"]+": \n"+words["f_sms"]+": "+(option.group(2).strip() if option else "")+"\n"
+    # J71: a phone number the patient gave in her request is filled in too; she can change it before sending.
+    form=lambda name,phone="":"\n\n"+words["f_name"]+": "+name+"\n"+words["f_phone"]+": "+phone+"\n"+words["f_sms"]+": "+(option.group(2).strip() if option else "")+"\n"
     out=["<p>"+e(intro)+"</p>","<ul>"]
     for r in rows:
         slot=json.loads(r["slot"])
         when=slot_when(slot,zone,words)
         tag=f"[{groups.index(slot.get('wish_index',r['code']))+1}] " if tagged else ""
         line=words["line"].format(code=r["code"],purpose=slot.get("purpose",r["label"]),when=when,clinic=slot.get("doctor",slot["label"])).lstrip("• ")
-        link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
+        link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient,slot.get("phone_mail","")))
         extra=""
         if slot.get("nr") and not slot.get("pair"):
             # J51: one click gives both consents, the booking and offers of an earlier slot by mail.
             # Letters and spaces only: mail programs turn a "+" in a mailto subject into a space (seen 2026-12-01).
-            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
+            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient,slot.get("phone_mail","")))
             extra='<br><a href="'+e(nr,quote=True)+'">'+e(dict(wording.DE,**words)["ok_nr_link"])+"</a>"
         out.append("<li>"+e(tag+line)+'<br><a href="'+e(link,quote=True)+'">'+e(words["ok_link"])+"</a>"+extra+"</li>")
     out.append("</ul>")
@@ -1974,7 +1987,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                     if second.get("cal")!=s.get("cal") or second["start"]!=s["end"]:raise ValueError("Doppeltermin nicht mehr zusammenhängend. Bitte Termine neu suchen.")
                     s=dict(s,pair=second)
                 s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],note=notes[p["index"]],
-                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_known","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],phone_mail=mail_phone(ctx.get("original","")),fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_known","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 # J64: both halves carry the note; VisitPlan shows which half it is.
                 if s.get("pair"):s["note"]=" · ".join(x for x in (s["note"],"Doppeltermin 1/2") if x)
                 code=secrets.token_hex(5).upper()
@@ -2258,10 +2271,17 @@ def known_phone(dav,db,address,name,now):
     _phones[key]=(time.monotonic()+600,out)
     return out
 
+def mail_phone(text):
+    """J71: the phone number the writer gave in this mail herself, exactly one, written so that it can be dialled."""
+    found=phones_in(own_text(str(text or "")))
+    return mobile_number(found[0])[0] if len(found)==1 else ""
+
 def phone_known(ctx):
-    """J66: whether the reply to this mail can leave out the question for a phone number. Never raises."""
+    """J66: whether the reply to this mail can leave out the question for a phone number. Never raises. J71: also when
+    the mail gives the number itself."""
     from email.utils import parseaddr
     try:
+        if mail_phone(ctx.get("original","")):return True
         if not enabled():return False
         name,address=parseaddr(str(ctx.get("to","") or ctx.get("sender","")))
         with contextlib.closing(journal()) as db:
@@ -3657,11 +3677,17 @@ def maintain(mailbox):
                             handled.add(code)
                             took=None
                             if cmd[0]=="book" and not cmd[2]:
-                                # J66: the number the practice already has goes into the new appointment; "SMS ja" only as before.
-                                try:took=known_phone(dav,db,r0["recipient"],cmd[1],now)
-                                except Exception as error:print("Bekannte Telefonnummer:",type(error).__name__,flush=True)
+                                # J71: the number the patient wrote in her request comes first (decided 2026-12-01: staff find it
+                                # faster in the appointment than in the practice system), also when she deleted it in the link.
+                                # J66: otherwise the number the practice already has; "SMS ja" only as before.
+                                if json.loads(r["slot"]).get("phone_mail"):
+                                    took={"phone":json.loads(r["slot"])["phone_mail"],"sms":False,"source":"mail"}
+                                else:
+                                    try:took=known_phone(dav,db,r0["recipient"],cmd[1],now)
+                                    except Exception as error:print("Bekannte Telefonnummer:",type(error).__name__,flush=True)
                                 number,mobile=mobile_number(took["phone"]) if took else ("",False)
-                                if number:cmd=("book",cmd[1],number,"ja" if took["sms"] and mobile else "offen")
+                                # An explicit "nein" in the answer stays "nein".
+                                if number:cmd=("book",cmd[1],number,"nein" if cmd[3]=="nein" else "ja" if took["sms"] and mobile else "offen")
                                 else:took=None
                             if cmd[0]=="release":
                                 release(db,r,dav)
@@ -3682,10 +3708,10 @@ def maintain(mailbox):
                                 db.execute("UPDATE offer SET state='confirming' WHERE code=?",(code,))
                                 db.executemany("UPDATE offer SET state='manual' WHERE code=?",[(alt["code"],) for alt in siblings])
                             handled.update(alt["code"] for alt in siblings)
-                            dav.change(s,code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"],note=s.get("note",""))
+                            dav.change(s,code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"],note=s.get("note",""),email=r0["recipient"])
                             if s.get("pair"):
                                 # J64: the second half is booked under the same name; a failure goes to staff at once.
-                                try:dav.change(s["pair"],code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=s["pair"].get("fingerprint",""),note="Doppeltermin 2/2")
+                                try:dav.change(s["pair"],code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=s["pair"].get("fingerprint",""),note="Doppeltermin 2/2",email=r0["recipient"])
                                 except Exception as error:
                                     print("Doppeltermin:",type(error).__name__,flush=True)
                                     trouble=True
@@ -3707,7 +3733,7 @@ def maintain(mailbox):
                                 with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+" gebucht. In der Antwort stand kein Name; John hat den Namen aus der Reservierung übernommen. Bitte Namen prüfen."))
                             if took:
                                 lines.append(dict(wording.DE,**words)["phone_known"].format(last=re.sub(r"\D","",cmd[2])[-3:]))
-                                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+": Telefon aus einem früheren Termin übernommen"+(", SMS-Erinnerung ja." if cmd[3]=="ja" else ".")))
+                                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+": Telefon "+("aus der Anfrage" if took.get("source")=="mail" else "aus einem früheren Termin")+" übernommen"+(", SMS-Erinnerung ja." if cmd[3]=="ja" else ".")))
                             if not cmd[2]:lines.append(words["missing"])
                             elif cmd[3]=="offen":lines.append(dict(wording.DE,**words)["sms_ask"])
                             # J38: this confirmation says what a phone number is used for; a later number needs no extra mail.
