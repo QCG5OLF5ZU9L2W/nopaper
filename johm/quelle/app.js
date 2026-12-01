@@ -323,7 +323,14 @@ function cancelView(w,index,source){
     offen:"Termin nicht sicher gefunden. Bitte den richtigen freigeben:"};
   line.textContent=texts[c.state]||texts.fehler;box.append(line);
   if(c.state==="offen"||c.state==="gescheitert"){
-    for(const o of c.options||[]){
+    const weak=(c.options||[]).filter(o=>o.weak);
+    if(weak.length){
+      const hint=document.createElement("p");hint.className="hint";
+      hint.textContent="Nur ein Teil des Namens passt – vermutlich andere Patientinnen, daher ohne Knopf. Bitte im Kalender prüfen: "+weak.map(o=>o.label).join("; ");
+      box.append(hint);
+      if(weak.length===(c.options||[]).length)line.textContent="Termin nicht gefunden. Im Kalender stehen nur Einträge, bei denen ein Teil des Namens passt.";
+    }
+    for(const o of (c.options||[]).filter(o=>!o.weak)){
       const row=document.createElement("p"),b=document.createElement("button");
       b.type="button";b.textContent="Freigeben";
       b.onclick=async()=>{
