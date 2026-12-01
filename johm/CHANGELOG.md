@@ -1,6 +1,6 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J61 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J62 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
@@ -9,9 +9,12 @@ Neueste Fassung zuerst. Die Nummern J1–J61 verweisen auf die Entscheidungen in
 
 ## 0.10.7 (2026-12-01)
 
-Auf Anweisung des Verantwortlichen („j58 ist zu bauen“). Nur offline geprüft.
+Auf Anweisung des Verantwortlichen („j58 ist zu bauen“; zu J62: „das muss sicher funktionieren. und auch jetzt, nachgebucht werden.“). Nur offline geprüft.
 
 - **Freie Antworten auf Johns Mails** (J58): Schreibt die Patientin statt des Links frei zurück („den früheren nehme ich gern“, „bitte nehmen Sie mich von der Liste“, „gern per Mail“), liest das Modell die Antwort und nennt genau eine Handlung mit wörtlichem Beleg aus ihrem eigenen Text. Ausgeführt wird wie beim Link, mit denselben Prüfungen und derselben Antwort. Gilt für Angebote an Nachrücker (annehmen, behalten, austragen), Mails zur Nachrückliste (Zustimmung per Mail oder SMS, austragen) und Antworten auf die Buchungsbestätigung (neu: verlegen, und austragen bei einem Nachrückwunsch). Unklares, mehrere Anliegen oder ein „ja gerne“ ohne Bezug auf Mail oder SMS: keine Handlung, Hinweis und Statuszeile für die MFA.
+- **Zusage per Link scheitert nie am Namen** (J62): Fehlt der Name in Formular, Angebot und Absender, bucht John mit dem Namen, unter dem er reserviert hat, bittet in der Bestätigung um den Namen und sagt es der MFA. Bisher gingen solche Zusagen auf „unklar“, und der Platz blieb reserviert.
+- **Hängengebliebene Zusagen werden nachgebucht** (J62): Ein Angebot auf „manuell“ mit rechtzeitiger, eindeutiger Zusage per Link und unveränderter Reservierung nimmt John einmal wieder auf und bucht es.
+- **Statuszeile nennt den Grund**, wenn John nicht bucht (Kalendereintrag geändert, zwei Termine bestätigt, Antwort unklar).
 - John merkt sich dafür die Kennungen seiner Mails zur Nachrückliste und an Nachrücker (`john_mail`, ohne Inhalt); eine Antwort auf den Nachtrag mit den Links (J54) gilt wie eine auf die Buchungsbestätigung.
 
 ## 0.10.6 (2026-12-01)

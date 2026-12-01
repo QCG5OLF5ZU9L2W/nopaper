@@ -855,6 +855,7 @@ class Antworten(unittest.TestCase):
         self.markiert, self.abgelegt, self.verweise, self.vermerke = [], [], [], []
         self.uids, self.gehalten, self.altfrei, self.kontakt = {}, True, True, "ok"
         self.freigebbar = True
+        self.unveraendert, self.reserviert = True, "Erika Beispiel"
         MODEL.update(reply=None, fail=False, calls=0)
         test = self
 
@@ -863,7 +864,10 @@ class Antworten(unittest.TestCase):
             cfg = {"reply_folders": ["INBOX"]}
 
             def held_available(self, slot, code, fingerprint):
-                return True
+                return test.unveraendert
+
+            def held_person(self, slot, code):
+                return test.reserviert
 
             def change(self, slot, code, action, **werte):
                 test.kalender.append((code, action, werte.get("name"), werte.get("phone"), werte.get("sms")))
@@ -949,7 +953,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -1039,9 +1043,59 @@ class Antworten(unittest.TestCase):
         self.assertEqual(self.stand(), {self.M: "released", self.T: "booked"})
         self.assertEqual((self.kalender[0], MODEL["calls"]), ((self.T, "book", "Erika Beispiel", "030 23125 117", "ja"), 0))
 
-    def test_mail_link_ohne_namen_geht_an_die_mfa(self):
+    def test_mail_link_ohne_namen_bucht_mit_dem_namen_der_reservierung(self):
+        # J62: eine Zusage per Link scheitert nie am fehlenden Namen.
+        self.angebot((self.M, 0), (self.T, 1))
+        self.antwort("Ich bestätige den Termin am Freitag, 04.12.2026, 12:30 Uhr.\n\nVor- und Nachname:\nTelefon:\nSMS-Erinnerung (ja/nein): nein",
+                     absender="patientin@example.org", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.stand(), {self.M: "booked", self.T: "released"})
+        self.assertEqual(self.kalender[0], (self.M, "book", "Erika Beispiel", "", "nein"))
+        self.assertIn(wording.DE["name_ask"], self.bestaetigungen[0])
+        self.assertIn("kein Name", " ".join(self.hinweise()))
+        self.tearDown(); self.setUp()
+        self.reserviert = ""                                              # nicht einmal in der Reservierung: die Adresse
         self.angebot((self.M, 0))
         self.antwort("Ich bestätige den Termin.", absender="patientin@example.org", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.kalender[0][2]), ({self.M: "booked"}, "patientin@example.org"))
+
+    def test_kalender_geaendert_nennt_den_grund(self):
+        self.unveraendert = False
+        self.angebot((self.M, 0), (self.T, 1))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.stand(), {self.M: "manual", self.T: "manual"})
+        self.assertEqual(A.mail_status("", "<antwort@example.org>"), "John: Antwort auf Angebot: 2 nicht gebucht (Kalendereintrag seit der Reservierung geändert) – bitte prüfen")
+        self.assertIn("von Hand buchen", self.hinweise()[-1])
+
+    def test_haengengebliebene_zusage_wird_nachgebucht(self):
+        # Bis 0.10.6 ging eine Zusage per Link ohne Namen auf „manuell“; John holt sie einmal nach.
+        self.angebot((self.M, 0), (self.T, 1))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname:", absender="patientin@example.org", betreff=f"Terminbestätigung [OK {self.M}]")
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("UPDATE offer SET state='manual', deadline=?", (int(time.time()) - 60,))
+            db.execute("INSERT INTO reply_done VALUES('x', 0)")
+        self.post[1][b"INTERNALDATE"] = dt.datetime.now() - dt.timedelta(seconds=90)     # kam vor Fristende
+        A.maintain(self.postfach)
+        self.assertEqual(self.stand(), {self.M: "booked", self.T: "released"})
+        self.assertEqual(self.kalender[0][:3], (self.M, "book", "Erika Beispiel"))
+        A.maintain(self.postfach)                                       # nur einmal
+        self.assertEqual(len(self.bestaetigungen), 1)
+
+    def test_nachholen_nur_bei_unveraenderter_reservierung_und_eindeutiger_zusage(self):
+        self.angebot((self.M, 0), (self.T, 0))                            # zwei Alternativen für denselben Wunsch
+        self.antwort("Ich bestätige.", betreff=f"Terminbestätigung [OK {self.M}] [OK {self.T}]")
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("UPDATE offer SET state='manual', deadline=?", (int(time.time()) - 60,))
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.kalender), ({self.M: "manual", self.T: "manual"}, []))
+        self.tearDown(); self.setUp()
+        self.unveraendert = False                                         # die MFA hat schon von Hand gebucht
+        self.angebot((self.M, 0))
+        self.antwort("Ich bestätige.", absender="patientin@example.org", betreff=f"Terminbestätigung [OK {self.M}]")
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("UPDATE offer SET state='manual', deadline=?", (int(time.time()) - 60,))
         A.maintain(self.postfach)
         self.assertEqual((self.stand(), self.kalender), ({self.M: "manual"}, []))
 
