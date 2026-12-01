@@ -109,6 +109,9 @@ def ssw(days):return f"{days//7}+{days%7}"
 
 MEDICAL_DE="Ihre Fragen besprechen wir gern mit Ihnen persönlich, beim Rückruf oder beim Termin."
 MEDICAL_EN="We will be glad to discuss your questions with you personally, when we call you back or at your appointment."
+# J70: with a pregnancy, a link the practice set in /admin; John never chooses a link himself.
+INFO_DE="Allgemeine Informationen zu Ernährung und Bewegung in der Schwangerschaft finden Sie beim Netzwerk Gesund ins Leben: {link}. Ihre persönlichen Fragen besprechen wir gern mit Ihnen beim Termin."
+INFO_EN="You will find general information on nutrition and exercise in pregnancy (in German) at the network Gesund ins Leben: {link}. We will be glad to discuss your personal questions with you at your appointment."
 
 def pregnancy_facts(cfg,facts,today):
     """J69: week today, due date (Naegele, first day + 280 days, no cycle correction) and the window for a first
@@ -1331,11 +1334,16 @@ def search(ctx,days=None,override=None,double=None):
         phrases["intro"]=wording.addressed(phrases["intro"],info["lang"],ctx.get("to",""))
         phrases["deadline"]=phrases["deadline"].format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
         # J69: a medical question is never answered; the draft gets the sentence of the practice.
-        if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"])
+        if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"],info["pregnancy"]!="none")
     callback=callback_of(ctx,dav,facts,int(today.timestamp()))
     return {"pregnancyInfo":preg["line"] if preg else "","callback":callback,"medical":facts.get("medical",""),"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
 
-def medical_sentence(cfg,lang):
+def medical_sentence(cfg,lang,pregnant=False):
+    link=str(cfg.get("pregnancy_info_url") or "").strip()
+    if pregnant and re.fullmatch(r"https://[^\s<>\"']{1,300}",link):
+        if lang.split("-")[0]!="de":return INFO_EN.format(link=link)
+        own=" ".join(str(cfg.get("pregnancy_info_text") or "").split())
+        return (own if "{link}" in own else INFO_DE).replace("{link}",link)
     if lang.split("-")[0]!="de":return MEDICAL_EN
     return " ".join(str(cfg.get("medical_reply") or "").split()) or MEDICAL_DE
 
@@ -1683,7 +1691,7 @@ def medical_rule(result):
     """J69: John never answers a medical question; the draft says the sentence of the practice instead."""
     if not result.get("medical"):return ""
     return (" Die Mail stellt eine medizinische Frage. Beantworte sie nie, gib keine Hinweise zu Verhalten, Beschwerden oder Medikamenten."
-            " Schreibe dazu stattdessen genau diesen Satz: "+medical_sentence(settings(),result.get("lang","de")))
+            " Schreibe dazu stattdessen genau diesen Satz: "+medical_sentence(settings(),result.get("lang","de"),result.get("pregnancy","none")!="none"))
 
 def reply_rule(ctx,days=None,override=None,lookup=None):
     """Checked calendar facts for a drafted reply. The model never states appointments on its own."""

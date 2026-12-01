@@ -12,7 +12,7 @@ them.
 
 All examples are invented. They contain no data of real people, practices or emails.
 
-**Status:** 1 December 2026, version 0.10.17. Built within a few days at a reference installation in a
+**Status:** 1 December 2026, version 0.10.18. Built within a few days at a reference installation in a
 medical practice. Only what is marked below has been confirmed on the real system; everything else has
 been checked with offline tests and simulated data.
 
@@ -187,7 +187,7 @@ and the window for the first examination, each with the passage from the mail. J
 of the type the practice has set aside for pregnant patients, never before the earliest week, and
 preselects a double appointment. The call-back request is shown at the top with the phone number. John
 does not answer the question about sport; the draft only says that the practice will discuss the
-questions in person. Week and due date never appear in a mail to the patient (J69).
+questions in person and, if the practice has set one, gives a link to general information (J70). Week and due date never appear in a mail to the patient (J69).
 
 ### 13. John on the phone – designed, nothing built
 

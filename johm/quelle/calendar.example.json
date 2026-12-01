@@ -13,6 +13,8 @@
   "pregnancy_from": "6+1",
   "pregnancy_to": "8+0",
   "medical_reply": "",
+  "pregnancy_info_url": "",
+  "pregnancy_info_text": "",
   "mailboxes": [
     "praxis@example.org"
   ],
