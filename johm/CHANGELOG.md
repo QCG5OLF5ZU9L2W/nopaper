@@ -7,7 +7,11 @@ Neueste Fassung zuerst. Die Nummern J1–J54 verweisen auf die Entscheidungen in
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Nachgereichte Nummer ablegen** (Teil 3 von J39): kommt mit J38.
 - **Nachgereichte Mobilnummer auf die Buchungsbestätigung** wird ohne Sprachmodell in den gebuchten Termin eingetragen, mit „SMS-Erinnerung: ja“ für jede Nummer außer deutschem Festnetz. Die Patientin erfährt per Mail, wofür die Nummer verwendet wird, und kann mit „keine SMS“ abbestellen (J38, 2026-11-30). Bis zum Bau landen solche Antworten weiterhin bei der MFA.
-- **Mehrere Zeitfenster in einem Terminwunsch** und Hinweis auf einen angehängten Zusatztermin (J36, 2026-11-30). Bis zum Bau gehen solche Anfragen weiterhin auf „manuell“.
+- **Hinweis auf einen angehängten Zusatztermin** (Teil 2 von J36, 2026-11-30).
+
+## 0.10.1 (2026-12-01)
+
+- **Mehrere Zeitfenster und Ausnahmetage in einem Terminwunsch** (J36, Teil 1): „Mo 8.45–18 h, Di 13.30–18 h …, am 8.1. nicht, am 27.1. erst ab 11 Uhr“ ergibt Vorschläge statt „manuell“. Jedes Fenster und jeder Ausnahmetag wird im Code geprüft; Ausnahmetage gelten auch für die Ausweichtermine.
 
 ## 0.10.0 (2026-12-01)
 

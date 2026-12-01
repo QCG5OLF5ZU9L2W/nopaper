@@ -134,13 +134,15 @@ def first_wished(w,today):
         return d
     return today
 WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
-    "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","zeit_sonstig","alt_datum","alt_uhrzeit"],
+    "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zeit_sonstig","alt_datum","alt_uhrzeit"],
     "properties":{"person":{"type":"string"},"art":{"type":"string"},
         "aktion":{"type":"string","enum":["neu","verschieben","absagen"]},"jahr":{"type":"integer"},
         "schwanger":{"type":"string","enum":["ja","nein","unklar"]},"arzt":{"type":"array","items":{"type":"string"}},
         "wochentage":{"type":"array","items":{"type":"integer"}},"wochentage_fest":{"type":"boolean"},
         "tag":{"type":"integer"},"monat":{"type":"integer"},"datum_von":{"type":"string"},"datum_bis":{"type":"string"},
         "von":{"type":"string"},"bis":{"type":"string"},"zeit_sonstig":{"type":"boolean"},
+        "fenster":{"type":"array","items":{"type":"object","required":["wochentage","von","bis"],"properties":{"wochentage":{"type":"array","items":{"type":"integer"}},"von":{"type":"string"},"bis":{"type":"string"}}}},
+        "ausnahmen":{"type":"array","items":{"type":"object","required":["datum","gar_nicht","ab","bis"],"properties":{"datum":{"type":"string"},"gar_nicht":{"type":"boolean"},"ab":{"type":"string"},"bis":{"type":"string"}}}},
         "alt_datum":{"type":"string"},"alt_uhrzeit":{"type":"string"}}}}}}
 
 _wishes={}
@@ -185,6 +187,10 @@ der folgenden Kalenderwoche, „diese Woche“ heute bis Sonntag. „Oder danach
 Mitte der 11. bis 20., Ende der 21. bis Monatsletzte. „Ende Dezember oder Anfang Januar“ ist der 21.12. bis 10.01.
 von und bis als HH:MM für ein Uhrzeitfenster (sonst leer). „Vormittags“ ist 08:00 bis 12:00, „nachmittags“ 12:00 bis 18:00.
 Passt beides oder ist die Person flexibel, bleiben von und bis leer.
+fenster: Nennt die Person für verschiedene Wochentage verschiedene Uhrzeiten (Beispiel: „Mo 8.45–18 h, Di 13.30–18 h“), je Angabe ein
+Eintrag mit wochentage, von und bis; dann bleiben von und bis oben leer, wochentage oben leer, und datum_von/datum_bis gelten für alle Fenster.
+Sonst ist fenster leer. ausnahmen: einzelne Tage, die davon abweichen, mit datum als JJJJ-MM-TT; gar_nicht true, wenn die Person an dem Tag nicht
+kann, sonst ab und/oder bis als HH:MM. Was sich mit fenster und ausnahmen abbilden lässt, ist kein zeit_sonstig.
 zeit_sonstig ist nur true, wenn eine konkrete Vorgabe mit diesen Feldern nicht abbildbar ist. Allgemeine Flexibilität ist keine Vorgabe.
 Bei aktion verschieben oder absagen: alt_datum als JJJJ-MM-TT und alt_uhrzeit als HH:MM des bestehenden Termins, soweit genannt, sonst leer.
 Jahr als Zahl nur wenn ausdrücklich dieser Anfrage zugeordnet, sonst 0. Mutter und Absenderin getrennt.
@@ -241,6 +247,24 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
                and first is not None and last is not None and not (first and last and first>last)
                and isinstance(calendars,list) and all(c in names for c in calendars))
         if not valid:days,day,month,start,end,first,last,calendars,other=[],0,0,"","","","",[],True
+        # J36: several time windows, one per group of weekdays, and single days that differ. Checked like a single window.
+        windows,exceptions=[],{}
+        raw_windows,raw_exceptions=row.get("fenster") or [],row.get("ausnahmen") or []
+        def clock_ok(v):return isinstance(v,str) and (not v or re.fullmatch(clock,v))
+        if raw_windows or raw_exceptions:
+            ok=(isinstance(raw_windows,list) and len(raw_windows)<=7 and isinstance(raw_exceptions,list) and len(raw_exceptions)<=10
+                and all(isinstance(x,dict) and isinstance(x.get("wochentage"),list) and all(type(d) is int and 1<=d<=7 for d in x["wochentage"])
+                        and clock_ok(x.get("von","")) and clock_ok(x.get("bis","")) and not (x.get("von") and x.get("bis") and x["von"]>=x["bis"]) for x in raw_windows)
+                and all(isinstance(x,dict) and iso(x.get("datum")) and clock_ok(x.get("ab","")) and clock_ok(x.get("bis","")) for x in raw_exceptions))
+            if not ok:days,start,end,other=[],"","",True
+            else:
+                windows=[{"weekdays":sorted(set(x["wochentage"])),"from":x.get("von",""),"to":x.get("bis","")} for x in raw_windows]
+                exceptions={iso(x["datum"]):(None if x.get("gar_nicht") is True else [x.get("ab",""),x.get("bis","")]) for x in raw_exceptions}
+                if windows:
+                    days=sorted({d for x in windows for d in x["weekdays"]}) if all(x["weekdays"] for x in windows) else []
+                    start=end=""
+                # The windows say what the free text could not; staff still see the original (hint).
+                other=False
         if other:kind="manuell"
         if days and day and month:
             # The weekday is what the patient wrote. Drop a calculated date that contradicts it.
@@ -267,10 +291,13 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
         if month:parts.append(f"{day:02d}.{month:02d}." if day else f"Monat {month}")
         if first or last:parts.append((short(first) if first else "…")+"–"+(short(last) if last else "…"))
         if start or end:parts.append((start or "…")+"–"+(end or "…"))
+        if windows:parts=[x for x in parts if not x.startswith(("bevorzugt ","Mo","Di","Mi","Do","Fr","Sa","So"))]+["; ".join("/".join(WEEKDAYS[d-1] for d in x["weekdays"])+" "+(x["from"] or "…")+"–"+(x["to"] or "…") for x in windows)]
+        for date,limit in sorted(exceptions.items()):
+            parts.append(("nicht am " if limit is None else "")+short(date)+("" if limit is None else (" ab "+limit[0] if limit[0] else "")+(" bis "+limit[1] if limit[1] else "")))
         if other:parts.append("Zeitangabe im Original prüfen")
         result.append({"person":person,"kind":kind,"year":y,"action":action,"weekdays":days,"weekdays_soft":soft,"day":day,"month":month,
                        "from":start,"to":end,"date_from":first,"date_to":last,"doctors":sorted(set(calendars)),
-                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,
+                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""}})
     return result
@@ -809,6 +836,11 @@ def search(ctx,days=None,override=None):
                 if weekday and w["weekdays"] and start.isoweekday() not in w["weekdays"]:continue
                 if period and w["month"] and (start.month!=w["month"] or (w["day"] and start.day!=w["day"])):continue
                 if clock and ((w["from"] and start.strftime("%H:%M")<w["from"]) or (w["to"] and start.strftime("%H:%M")>=w["to"])):continue
+                hm=start.strftime("%H:%M")
+                # J36: a slot fits one of the windows; a day the person named as different is binding in every round.
+                if clock and w.get("windows") and not any((not x["weekdays"] or start.isoweekday() in x["weekdays"]) and (not x["from"] or hm>=x["from"]) and (not x["to"] or hm<x["to"]) for x in w["windows"]):continue
+                limit=(w.get("exceptions") or {}).get(start.date().isoformat(),False)
+                if limit is None or (limit and ((limit[0] and hm<limit[0]) or (limit[1] and hm>=limit[1]))):continue
                 if not period and start.date()<floor:continue
                 if s["start"]<=today.timestamp()+lead_hours(dav.cfg,w["kind"])*3600:continue
                 if s["title"] not in titles:continue
