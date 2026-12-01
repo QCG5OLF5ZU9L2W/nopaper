@@ -293,6 +293,7 @@ function waitlistView(w,index,source,version,days){
     const urgent=document.createElement("input");urgent.type="checkbox";urgent.checked=!!o.preset.urgent;
     const vorname=document.createElement("input");vorname.value=o.preset.vorname;vorname.placeholder="Vorname";
     const name=document.createElement("input");name.value=o.preset.name;name.placeholder="Name";
+    const extra=document.createElement("input");extra.value=o.preset.note||"";extra.maxLength=120;extra.placeholder="Anmerkung (z. B. Zusatzleistung)";
     const keep=document.createElement("button");keep.type="button";keep.textContent="Für die Antwort vormerken";
     const drop=document.createElement("button");drop.type="button";drop.textContent="Nicht vormerken";
     const state=document.createElement("p");state.className="hint";
@@ -300,12 +301,12 @@ function waitlistView(w,index,source,version,days){
     keep.onclick=()=>{
       if(!type.value||!doctor.value||!first.value||!last.value||!name.value.trim()){state.textContent="Bitte Terminart, Behandler, beide Daten und den Namen angeben.";return;}
       if(first.value>last.value){state.textContent="Das früheste Datum liegt nach dem spätesten.";return;}
-      waitPick={index,days,override:calOverride,type:type.value,practitioner:doctor.value,first:first.value,last:last.value,urgent:urgent.checked,name:name.value.trim(),vorname:vorname.value.trim(),label:(type.selectedOptions[0]||{}).text+" · "+(doctor.selectedOptions[0]||{}).text+" · "+first.value+" bis "+last.value};
+      waitPick={index,days,override:calOverride,type:type.value,practitioner:doctor.value,first:first.value,last:last.value,urgent:urgent.checked,name:name.value.trim(),vorname:vorname.value.trim(),note:extra.value.trim(),label:(type.selectedOptions[0]||{}).text+" · "+(doctor.selectedOptions[0]||{}).text+" · "+first.value+" bis "+last.value};
       show();
     };
     drop.onclick=()=>{if(waitPick&&waitPick.index===index)waitPick=null;show();};
     const problems=document.createElement("p");problems.className="hint";problems.textContent=(o.problems||[]).length?"Nicht alle Listen lesbar: "+o.problems.join(" "):"";
-    form.append(field("Terminart",type),field("Behandler",doctor),field("frühestens",first),field("spätestens",last),field("dringend",urgent),vorname,name,keep,drop,state,problems);
+    form.append(field("Terminart",type),field("Behandler",doctor),field("frühestens",first),field("spätestens",last),field("dringend",urgent),vorname,name,field("Anmerkung",extra),keep,drop,state,problems);
     show();
     // From the chat: marked at once when everything is clear, otherwise the form says what is missing.
     if(prefs){keep.onclick();box.scrollIntoView({block:"center"});}
@@ -365,7 +366,7 @@ async function loadCalendar(source,days,override){
     result.wishes.forEach((w,index)=>{
       const section=document.createElement("div");
       const heading=document.createElement("h4");
-      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"?" · ":" · Wunsch: ")+w.hint:"");
+      heading.textContent=w.person+" · "+w.label+(w.hint?(w.hint.startsWith("Vorgabe")||w.action==="absagen"?" · ":" · Wunsch: ")+w.hint:"")+((w.extras||[]).length?" · Zusatz: "+w.extras.map(x=>x.what).join("; "):"");
       section.append(heading);
       if(w.action==="absagen"){section.append(cancelView(w,index,source));el("wishes").append(section);return;}
       let oldChoice=w.old_pick||"";
@@ -391,14 +392,24 @@ async function loadCalendar(source,days,override){
       }
       if(!w.options.length){
         const message=document.createElement("p");
-        message.textContent=w.kind==="manuell"?"Bearbeitung durch die MFA.":"Kein passender Platz im Zeitraum.";
+        const cover=w.coverage||{};
+        message.textContent=w.kind==="manuell"?"Bearbeitung durch die MFA.":["beyond","empty"].includes(cover.state)?cover.text+".":"Kein passender Platz im Zeitraum."+(cover.state==="partial"?" "+cover.text+".":"");
+        if(cover.state==="beyond")message.textContent+=" Obergrenze unter Verwaltung → Suchzeitraum (max_days_mfa) anheben oder die Mail später erneut öffnen.";
         section.append(message);
       }else{
+        if((w.coverage||{}).state==="partial"){
+          const note=document.createElement("p");note.className="hint";note.textContent=w.coverage.text+".";section.append(note);
+        }
         if(w.fallback){
           const note=document.createElement("p");
           note.textContent="Im Wunschzeitraum ist nichts frei. Nächste freie Termine danach, die zum Wunsch passenden zuerst:";
           section.append(note);
         }
+        // J36 part 2: what the mail asks for in addition; it goes into the calendar entry, staff may change or clear it.
+        const extra=document.createElement("input");extra.value=w.note||"";extra.maxLength=120;extra.className="extra";
+        extra.placeholder="Vermerk im Termin (z. B. Zusatzleistung)";extra.setAttribute("aria-label","Vermerk im Termin");
+        extra.title=(w.extras||[]).length?"Aus der Mail: "+w.extras.map(x=>"„"+x.quote+"“").join(", "):"";
+        extra.oninput=()=>{for(const pick of picks.values())if(pick.index===index)pick.note=extra.value.trim();};
         // J51: the offer asks "and gladly earlier" next to each appointment; staff can switch it off.
         const nrBox=document.createElement("input");nrBox.type="checkbox";nrBox.checked=true;
         const nrLabel=document.createElement("label");nrLabel.className="hint";nrLabel.append(nrBox," Im Angebot fragen: „und gern früher, falls etwas frei wird“");
@@ -417,7 +428,7 @@ async function loadCalendar(source,days,override){
           if(selected && picks.size>=10){el("calstatus").textContent="Maximal zehn Plätze pro Angebot.";return;}
           let base;
           try{base=editableBase();}catch(e){notice(e.message);return;}
-          if(selected)picks.set(option.id,{id:option.id,index,days:result.days,deadline:result.deadline,deadlineLabel:result.draftPhrases.deadline,name:name.value.trim(),label:option.label,start:option.start,person:w.person,kind:w.kind,year:w.year,old:oldChoice,preview:!result.live,override:calOverride,nr:nrBox.checked&&!nrLabel.hidden});
+          if(selected)picks.set(option.id,{id:option.id,index,days:result.days,deadline:result.deadline,deadlineLabel:result.draftPhrases.deadline,name:name.value.trim(),label:option.label,start:option.start,person:w.person,kind:w.kind,year:w.year,old:oldChoice,preview:!result.live,override:calOverride,nr:nrBox.checked&&!nrLabel.hidden,note:extra.value.trim()});
           else picks.delete(option.id);
           applySlots(base,result.draftPhrases);
           for(const b of buttons.get(option.id))b.setAttribute("aria-pressed",String(selected));
@@ -528,7 +539,8 @@ async function loadCalendar(source,days,override){
         if(result.live){
           name.hidden=true;
           name.oninput=()=>{for(const pick of picks.values())if(pick.index===index)pick.name=name.value.trim();};
-          section.append(name,nrLabel);
+          const extraLabel=document.createElement("label");extraLabel.className="hint";extraLabel.append("Vermerk im Termin ",extra);
+          section.append(name,extraLabel,nrLabel);
         }
       }
       if(w.waitlist)section.append(waitlistView(w,index,source,version,result.days));

@@ -81,7 +81,7 @@ gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „
 | `doctors` | Je Ärztin oder Arzt: `name`, `rasters` (deren Rastertitel), `calendars` (Kürzel, falls kein Raster zugeordnet ist). |
 | `appointment_types` | Terminarten mit `label` und `free_titles`. Optional `urgent: true` für die Akut-Terminart und `hold_hours` für eine kürzere Bestätigungsfrist. |
 | `hold_hours` | Bestätigungsfrist in Stunden. Plätze, die früher beginnen, werden nicht angeboten. |
-| `default_days`, `max_days_mfa` | Suchzeitraum und seine Obergrenze. |
+| `default_days`, `max_days_mfa` | Suchzeitraum und seine Obergrenze. Ein Wunschzeitraum nach der Obergrenze wird nicht durchsucht; John sagt das ausdrücklich (J61). Für Anfragen ein halbes Jahr im Voraus mindestens 200 Tage. |
 | `global_blocks` | Muster für Sperrhinweise in Titel oder Beschreibung. |
 | `extra_holidays` | Zusätzliche freie Tage, `JJJJ-MM-TT` oder jährlich `MM-TT`. |
 | `request_pattern` | Stichwörter als zweites Netz der Erkennung. |
