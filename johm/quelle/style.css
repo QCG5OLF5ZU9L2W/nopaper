@@ -40,3 +40,4 @@
 #status[data-kind=error]{color:#9b1c1c;font-weight:600}#status[data-kind=ok]{color:#1b6156}#status[data-kind=warn]{color:#7a4d00}
 .waitlist{border:1px dashed #c9d6d3;border-radius:6px;margin:.6em 0;padding:.4em .8em}.waitlist.highlight{border:2px solid #b8860b;background:#fff8e6}.waitlist label{display:inline-block;margin:.3em .8em .3em 0}.waitlist input,.waitlist select{margin-left:.3em}.waitlist button[aria-pressed=true]{background:#e0f0ea;font-weight:600}
 .waitlist.off{border-style:dotted;color:#5b6b68}
+.johnstatus{background:#e7f1fb;border-left:4px solid #2f6f9f;padding:.4em .7em;margin:.4em 0;font-weight:600}

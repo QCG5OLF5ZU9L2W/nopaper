@@ -66,6 +66,7 @@ function bindRow(b,row){
       el("faxpanel").hidden=!(data.fax||(data.pdfs||[]).length);el("faxtext").textContent=(data.fax||"")+(data.fax?.length>22000?"\n\nFür den Chat werden die ersten 22.000 Zeichen verwendet.":"");el("send").hidden=data.faxBlocked;
       el("subject").textContent=data.subject;el("original").textContent=data.original;
       el("address").textContent="Von "+data.sender+(data.received?" · "+data.received:"")+" · Antwort an "+data.to;
+      el("johnstatus").textContent=data.johnStatus||"";el("johnstatus").hidden=!data.johnStatus;
       el("revise").textContent=row.kind==="review"?"Antwort vorschlagen":"Entwurf überarbeiten";
       el("save").textContent=row.kind==="review"?"Ersten Entwurf speichern":"Entwurf übernehmen";
       el("draft").value=data.draft;el("work").hidden=false;

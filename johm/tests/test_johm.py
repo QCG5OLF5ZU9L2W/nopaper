@@ -850,7 +850,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -2064,7 +2064,7 @@ class Absagen(unittest.TestCase):
         A.time = types.SimpleNamespace(time=JETZT.timestamp, monotonic=time.monotonic)
         A.offered_before = lambda ctx: set()
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt"):
+            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt", "cancel_ack"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -2131,6 +2131,9 @@ class Absagen(unittest.TestCase):
         self.assertNotIn("Erika", " ".join(self.hinweise()))
         self.suche("Hallo,\nden Termin heute um 14:20 Uhr sage ich ab, es geht nicht.")
         self.assertEqual(len(self.freigaben), 1)                        # nur einmal
+        # J59: auch beim Öffnen freigegeben ⇒ Bestätigung kommt in die Warteschlange und geht im Hintergrund hinaus.
+        with contextlib.closing(A.journal()) as db:
+            self.assertEqual(tuple(db.execute("SELECT address, state FROM cancel_ack").fetchone()), ("e@example.org", "pending"))
 
     def test_ohne_uhrzeit_reicht_ein_einziger_termin_am_tag(self):
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 11, 0)
@@ -2271,14 +2274,38 @@ class Absagen(unittest.TestCase):
         postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab. Und wäre ein Überweisungsschein möglich?")
         self.modellantwort(weitere=True)
         self.hintergrund(postfach)
-        self.assertEqual((len(self.freigaben), self.bestaetigungen, self.ablage), (1, [], []))
+        # J59: Die Absage wird auch dann bestätigt (mit „Weitere Anliegen … Team der Praxis“); abgelegt wird nicht.
+        self.assertEqual((len(self.freigaben), len(self.bestaetigungen), self.ablage), (1, 1, []))
+        self.assertIn("Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet.", self.bestaetigungen[0][1][0])
+        self.assertEqual(A.mail_status("7-5"), "John: Termin 27.11.2026 14:20 abgesagt und im Kalender freigegeben · Absage bestätigt · weitere Anliegen offen")
 
         self.setUp()
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
         postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab.", anhang=True)
         self.modellantwort()
         self.hintergrund(postfach)
-        self.assertEqual((len(self.freigaben), self.bestaetigungen, self.ablage), (1, [], []))
+        self.assertEqual((len(self.freigaben), len(self.bestaetigungen), self.ablage), (1, 1, []))
+
+    def test_verhinderung_ist_absage_plus_neuer_wunsch(self):
+        # J59: „ist mir … dazwischengekommen“ – die Verlegung wird zur Absage, die sofort gilt, und zu einem neuen Wunsch.
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        postfach = self.eingang("Guten Tag,\nich habe heute um 14:20 Uhr einen Termin zur Kontrolle, nun ist mir aber ein Arbeitstermin dazwischen gekommen.\nGruß")
+        self.modellantwort(aktion="verschieben", art="allgemein", von="14:00", bis="15:00")
+        self.hintergrund(postfach)
+        self.assertEqual(len(self.freigaben), 1)
+        self.assertEqual(len(self.bestaetigungen), 1)
+        self.assertEqual(self.ablage, [])                                   # der neue Wunsch bleibt bei der MFA
+        self.assertIn("weitere Anliegen offen", A.mail_status("7-5"))
+
+    def test_verlegung_mit_vorbehalt_bleibt_verlegung(self):
+        w = dict(A.blank_wish("Absenderin"), action="verschieben", old_date="2026-12-15", old_time="11:00", day=15, month=12, hint="Verlegung 15.12.")
+        aufteilen = lambda text: [x["action"] for x in A.split_cannot([dict(w)], text)]
+        self.assertEqual(aufteilen("Mir ist etwas dazwischen gekommen. Können wir verschieben? Falls nicht, komme ich."), ["verschieben"])
+        self.assertEqual(aufteilen("Können wir den Termin verschieben?"), ["verschieben"])
+        geteilt = A.split_cannot([dict(w)], "Ich kann am 15.12. leider nicht kommen, ich muss arbeiten.")
+        self.assertEqual([x["action"] for x in geteilt], ["absagen", "neu"])
+        self.assertEqual((geteilt[0]["said"], geteilt[1]["day"], geteilt[1]["month"], geteilt[1]["hint"]),
+                         ({"day": 15, "month": 12, "from": "11:00", "to": ""}, 0, 0, ""))   # der alte Tag ist nie der Wunsch
 
     def test_ohne_absagewort_kein_modellaufruf_nicht_sicher_nur_hinweis(self):
         postfach = self.eingang("Können Sie mir einen Termin nächste Woche geben?")
