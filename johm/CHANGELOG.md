@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J75 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J76 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Freie Absagemail absichern** (J76, 2026-12-01): sofort frei nur, wenn Absenderadresse und Name zum Termin passen (Termine ohne Adresse wie bisher); sonst Bestätigungslink an die hinterlegte Adresse, gültig bis Terminbeginn. Termindaten gehen nur an die hinterlegte Adresse.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
