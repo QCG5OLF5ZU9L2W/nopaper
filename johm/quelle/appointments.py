@@ -1782,19 +1782,20 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
     if alternatives:intro+=" "+(words["alternatives"] if tagged else words["one"])
     # Prefill what is known. The SMS reminder defaults to the "no" word of the label, consent stays an active choice.
     option=re.search(r"\(([^/()]+)/([^/()]+)\)",words["f_sms"])
-    form=lambda name:"\n\n"+words["f_name"]+": "+name+"\n"+words["f_phone"]+": \n"+words["f_sms"]+": "+(option.group(2).strip() if option else "")+"\n"
+    # J71: a phone number the patient gave in her request is filled in too; she can change it before sending.
+    form=lambda name,phone="":"\n\n"+words["f_name"]+": "+name+"\n"+words["f_phone"]+": "+phone+"\n"+words["f_sms"]+": "+(option.group(2).strip() if option else "")+"\n"
     out=["<p>"+e(intro)+"</p>","<ul>"]
     for r in rows:
         slot=json.loads(r["slot"])
         when=slot_when(slot,zone,words)
         tag=f"[{groups.index(slot.get('wish_index',r['code']))+1}] " if tagged else ""
         line=words["line"].format(code=r["code"],purpose=slot.get("purpose",r["label"]),when=when,clinic=slot.get("doctor",slot["label"])).lstrip("• ")
-        link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
+        link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient,slot.get("phone_mail","")))
         extra=""
         if slot.get("nr") and not slot.get("pair"):
             # J51: one click gives both consents, the booking and offers of an earlier slot by mail.
             # Letters and spaces only: mail programs turn a "+" in a mailto subject into a space (seen 2026-12-01).
-            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
+            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient,slot.get("phone_mail","")))
             extra='<br><a href="'+e(nr,quote=True)+'">'+e(dict(wording.DE,**words)["ok_nr_link"])+"</a>"
         out.append("<li>"+e(tag+line)+'<br><a href="'+e(link,quote=True)+'">'+e(words["ok_link"])+"</a>"+extra+"</li>")
     out.append("</ul>")

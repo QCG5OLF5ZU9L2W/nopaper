@@ -12,6 +12,7 @@ Neueste Fassung zuerst. Die Nummern J1–J71 verweisen auf die Entscheidungen in
 Auf Befund des Verantwortlichen (Telefonnummer stand in der Mail, der Entwurf fragte trotzdem). Nur offline geprüft.
 
 - **Nummer in der Anfrage** (J71): Steht genau eine Telefonnummer in der Mail, fragt kein Entwurf mehr danach. Bei der Buchung kommt sie in den Termin, wenn die Antwort keine nennt und keine aus dem Kalender bekannt ist; SMS bleibt offen und wird in der Bestätigung erfragt.
+- In der vorbereiteten Antwortmail der Angebotslinks steht die Nummer aus der Anfrage schon in der Zeile „Telefon:“ (änderbar); „SMS-Erinnerung“ bleibt auf „nein“ vorbelegt.
 - **Infolink** (J70): Der Link steht am Ende auf einer eigenen Zeile, ohne Punkt dahinter.
 
 ## 0.10.18 (2026-12-01)

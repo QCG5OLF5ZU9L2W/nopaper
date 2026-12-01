@@ -1727,6 +1727,15 @@ class Antworten(unittest.TestCase):
         for betreff in ("Terminbestätigung [OK NR ABCDEF0123]", "Terminbestätigung [OKNR ABCDEF0123]", "Terminbestätigung [OK+NR ABCDEF0123]"):
             self.assertEqual((A.subject_commands(betreff), A.nr_codes(betreff)), ({"ABCDEF0123": "OK"}, {"ABCDEF0123"}))
 
+    def test_link_mit_nummer_aus_der_anfrage(self):
+        # J71: die Nummer aus der Anfrage steht schon im Formular der vorbereiteten Antwort; SMS bleibt beim „nein“.
+        zeile = {"code": "ABCDEF0123", "label": "A", "name": "Erika Beispiel", "deadline": int(time.time()) + 3600,
+                 "slot": json.dumps({"start": stempel(2027, 1, 11, 9, 0), "label": "A", "phone_mail": "0173 1234567"})}
+        html = A.offer_html([zeile], ZONE, dict(wording.DE), False, "praxis@example.org")
+        self.assertIn("Telefon%3A%200173%201234567%0D%0ASMS-Erinnerung%20%28ja%2Fnein%29%3A%20nein", html)
+        ohne = A.offer_html([dict(zeile, slot=json.dumps({"start": stempel(2027, 1, 11, 9, 0), "label": "A"}))], ZONE, dict(wording.DE), False, "praxis@example.org")
+        self.assertIn("Telefon%3A%20%0D%0A", ohne)
+
     def nachruecker_angebot(self, halten=True, anmerkung=""):
         erstellt, geaendert = self.nachrueck_attrappen()
         start = stempel(2027, 1, 12, 10, 30)
