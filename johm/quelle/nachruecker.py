@@ -233,28 +233,29 @@ def stamp(when=None):
     return (when or dt.datetime.now(dt.timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
 
 
-def new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone=""):
+def new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone="", consent=None, extra=None):
     """A waiting-list entry in VisitPlan's format, with consent for offers by mail and SMS still "nein"."""
     uid = "johm-" + secrets.token_hex(12)
-    desc = "\n".join(f + ": " + v for f, v in zip(FIELDS, (name, vorname, phone, email, "nein", "nein", "")))
+    mail, sms = consent or ("nein", "nein")
+    desc = "\n".join(f + ": " + v for f, v in zip(FIELDS, (name, vorname, phone, email, mail, sms, "")))
     now = stamp()
     props = []
     for n, p, v in (("UID", "", uid), ("DTSTAMP", "", now), ("CREATED", "", now), ("SUMMARY", "", kind + ": " + " ".join(x for x in (vorname, name) if x)),
                     ("DTSTART", "VALUE=DATE", first.replace("-", "")), ("DUE", "VALUE=DATE", last.replace("-", "")),
                     ("PRIORITY", "", "1" if urgent else "5"), ("STATUS", "", "NEEDS-ACTION"), ("DESCRIPTION", "", desc),
                     ("X-VISITPLAN-KIND", "", "waiter"), ("X-VISITPLAN-TYPE", "", kind), ("X-VISITPLAN-PRACTITIONER", "", pid),
-                    ("X-VISITPLAN-BY", "", "johm"), ("X-JOHM-CODE", "", code)):
+                    ("X-VISITPLAN-BY", "", "johm"), ("X-JOHM-CODE", "", code), *(((k, "", v) for k, v in (extra or {}).items()))):
         put(props, n, v, p)
     return uid, render(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//johm//Nachrueckliste//DE", "BEGIN:VTODO"], props, ["END:VTODO", "END:VCALENDAR"])
 
 
 # ---------------------------------------------------------------- Lesen und Schreiben
 
-def create(dav, plan, code, kind, pid, first, last, urgent, name, vorname, email, phone=""):
+def create(dav, plan, code, kind, pid, first, last, urgent, name, vorname, email, phone="", consent=None, extra=None):
     """Write the entry into the list of the year of its latest date. Returns its address."""
     who = (practitioner(plan, pid) or {}).get("name", "")
     url = waitlist_for(dav, plan, pid, int(last[:4]))
-    uid, body = new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone)
+    uid, body = new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone, consent, extra)
     target = url + uid + ".ics"
     call(dav, "PUT", target, body, {"Content-Type": "text/calendar; charset=utf-8", "If-None-Match": "*"}, "Eintrag in die Nachrückliste",
          {403: f"Die Nachrückliste von {who} ist dem Konto „{dav.cfg.get('username', '')}“ nur lesend freigegeben (403). In Nextcloud Bearbeitungsrecht geben.",
@@ -266,7 +267,7 @@ def remove(dav, url):
     call(dav, "DELETE", url, None, None, "Eintrag aus der Nachrückliste entfernen")
 
 
-def change(dav, url, fields=None, status=None, due=None):
+def change(dav, url, fields=None, status=None, due=None, extra=None, drop=()):
     """Change an entry the way VisitPlan describes: read, change template, status or latest date, write with If-Match."""
     raw, headers = call(dav, "GET", url, None, None, "Eintrag der Nachrückliste lesen",
                         {404: "Eintrag der Nachrückliste nicht mehr vorhanden (404). In VisitPlan gelöscht?"})
@@ -280,6 +281,10 @@ def change(dav, url, fields=None, status=None, due=None):
         put(props, "STATUS", status)
     if due:
         put(props, "DUE", due.replace("-", ""), "VALUE=DATE")
+    for name in drop:
+        put(props, name, None)
+    for name, value in (extra or {}).items():
+        put(props, name, value)
     put(props, "DTSTAMP", stamp())
     put(props, "LAST-MODIFIED", stamp())
     call(dav, "PUT", url, render(before, props, after), {"Content-Type": "text/calendar; charset=utf-8", "If-Match": tag}, "Eintrag der Nachrückliste ändern")

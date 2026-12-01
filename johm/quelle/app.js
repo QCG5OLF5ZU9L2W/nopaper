@@ -391,6 +391,11 @@ async function loadCalendar(source,days,override){
           note.textContent="Im Wunschzeitraum ist nichts frei. Nächste freie Termine danach, die zum Wunsch passenden zuerst:";
           section.append(note);
         }
+        // J51: the offer asks "and gladly earlier" next to each appointment; staff can switch it off.
+        const nrBox=document.createElement("input");nrBox.type="checkbox";nrBox.checked=true;
+        const nrLabel=document.createElement("label");nrLabel.className="hint";nrLabel.append(nrBox," Im Angebot fragen: „und gern früher, falls etwas frei wird“");
+        nrLabel.hidden=!(result.live&&w.waitlist&&w.waitlist.offer&&!(w.waitlist.on_list||[]).length);
+        nrBox.onchange=()=>{for(const pick of picks.values())if(pick.index===index)pick.nr=nrBox.checked&&!nrLabel.hidden;};
         const name=document.createElement("input");
         name.placeholder="Patientenname, falls bekannt";
         name.setAttribute("aria-label",name.placeholder);
@@ -404,7 +409,7 @@ async function loadCalendar(source,days,override){
           if(selected && picks.size>=10){el("calstatus").textContent="Maximal zehn Plätze pro Angebot.";return;}
           let base;
           try{base=editableBase();}catch(e){notice(e.message);return;}
-          if(selected)picks.set(option.id,{id:option.id,index,days:result.days,deadline:result.deadline,deadlineLabel:result.draftPhrases.deadline,name:name.value.trim(),label:option.label,start:option.start,person:w.person,kind:w.kind,year:w.year,old:oldChoice,preview:!result.live,override:calOverride});
+          if(selected)picks.set(option.id,{id:option.id,index,days:result.days,deadline:result.deadline,deadlineLabel:result.draftPhrases.deadline,name:name.value.trim(),label:option.label,start:option.start,person:w.person,kind:w.kind,year:w.year,old:oldChoice,preview:!result.live,override:calOverride,nr:nrBox.checked&&!nrLabel.hidden});
           else picks.delete(option.id);
           applySlots(base,result.draftPhrases);
           for(const b of buttons.get(option.id))b.setAttribute("aria-pressed",String(selected));
@@ -515,7 +520,7 @@ async function loadCalendar(source,days,override){
         if(result.live){
           name.hidden=true;
           name.oninput=()=>{for(const pick of picks.values())if(pick.index===index)pick.name=name.value.trim();};
-          section.append(name);
+          section.append(name,nrLabel);
         }
       }
       if(w.waitlist)section.append(waitlistView(w,index,source,version,result.days));

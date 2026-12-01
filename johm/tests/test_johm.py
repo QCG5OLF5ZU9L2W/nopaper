@@ -700,6 +700,7 @@ class Antworten(unittest.TestCase):
     def setUp(self):
         self.kalender, self.bestaetigungen, self.post = [], [], {}
         self.markiert, self.abgelegt, self.verweise = [], [], []
+        self.uids, self.gehalten, self.altfrei = {}, True, True
         self.freigebbar = True
         MODEL.update(reply=None, fail=False, calls=0)
         test = self
@@ -722,6 +723,17 @@ class Antworten(unittest.TestCase):
             def free_entry(self, verweis):
                 test.kalender.append(("ALT", verweis["title"]))
                 return test.freigebbar
+
+            def find_uid(self, uid):
+                return test.uids.get(uid)
+
+            def held_slot(self, cal, href, action, start, by=""):
+                test.kalender.append(("GEHALTEN", action, start))
+                return test.gehalten
+
+            def release_uid(self, uid, start, name, by):
+                test.kalender.append(("ALT FREI", uid, name))
+                return test.altfrei
 
         class Postfach:
             def select_folder(self, *args, **kw):
@@ -777,7 +789,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -967,8 +979,8 @@ class Antworten(unittest.TestCase):
         A._waitseen["next"] = 0
         with contextlib.closing(A.journal()) as db, db:
             db.execute("DELETE FROM waiter")
-            db.execute("INSERT INTO waiter VALUES(?,?,?,?,?,?,?,?,?)", (code, "1-1", "https://cloud.example.org/w/1.ics", "patientin@example.org", erster, letzter,
-                                                                   int(time.time()), "sent", json.dumps({k: wording.DE[k] for k in ("wl_subject", "wl_ok", "wl_ok_sms", "wl_off", "wl_end", "wl_f_mail", "wl_f_sms", "wl_f_mobile", "hello", "bye", "ai_note")})))
+            db.execute("INSERT INTO waiter VALUES(?,?,?,?,?,?,?,?,?,?)", (code, "1-1", "https://cloud.example.org/w/1.ics", "patientin@example.org", erster, letzter,
+                                                                   int(time.time()), "sent", json.dumps({k: wording.DE[k] for k in ("wl_subject", "wl_ok", "wl_ok_sms", "wl_off", "wl_end", "wl_f_mail", "wl_f_sms", "wl_f_mobile", "hello", "bye", "ai_note")}), ""))
         return geaendert
 
     def zustand(self, code="ABCDEF0123"):
@@ -1154,6 +1166,157 @@ class Antworten(unittest.TestCase):
         A._follow["next"] = 0
         A.maintain(self.postfach)
         self.assertEqual(len(self.bestaetigungen), 1)                     # einmal je Termin
+
+    # --- J51: Zusage und Nachrückwunsch mit einem Klick; J53: Angebot an Nachrücker
+
+    def nachrueck_attrappen(self):
+        erstellt, geaendert = [], []
+        plan = NachrueckDav().plan
+        alt = {n: getattr(N, n) for n in ("planning", "create", "change", "list_url", "entries", "call")}
+        self.addCleanup(lambda: [setattr(N, n, v) for n, v in alt.items()])
+        N.planning = lambda dav, fresh=False: plan
+        N.create = lambda *a: erstellt.append(a) or "https://cloud.example.org/w/neu.ics"
+        N.change = lambda dav, url, fields=None, status=None, due=None, extra=None, drop=(): geaendert.append((status, due, extra, tuple(drop))) or {}
+        return erstellt, geaendert
+
+    def test_zusage_mit_nachrueckwunsch(self):
+        erstellt, geaendert = self.nachrueck_attrappen()
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+            slot.update(nr=True, kind="vorsorge", doctor="Dr. Erika Muster", uid="vp-55", title="kv:")
+            db.execute("UPDATE offer SET slot=?", (json.dumps(slot),))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel\nTelefon: 0151 2345 6789\nSMS-Erinnerung (ja/nein): ja",
+                     betreff=f"Terminbestätigung [OK+NR {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.stand(), {self.M: "booked"})
+        a = erstellt[0]
+        self.assertEqual(a[3:13], ("KV", "p1", dt.date.today().isoformat(), "2027-01-10", False, "Beispiel", "Erika", "patientin@example.org", "0151 2345 6789", ("ja", "ja")))
+        self.assertEqual(a[13]["X-VISITPLAN-HOLDS"], "vp-55")
+        self.assertIn(wording.DE["wl_booked"], self.bestaetigungen[0])
+        with contextlib.closing(A.journal()) as db:
+            self.assertEqual(tuple(db.execute("SELECT state, holds FROM waiter").fetchone()), ("consented", self.M))
+        # J54: Absage des gebuchten Termins beendet den Eintrag.
+        self.post.clear(); A._links["next"] = 0
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "Erika Beispiel <patientin@example.org>", "praxis@example.org", "<x@example.org>"
+        nachricht["Subject"] = "Terminabsage [ABSAGE " + self.M + "]"
+        nachricht.set_content("Ich sage ab.")
+        roh = nachricht.as_bytes()
+        self.post[4] = {b"INTERNALDATE": dt.datetime.now(), b"RFC822.SIZE": len(roh), b"BODY[]": roh}
+        A.maintain(self.postfach)
+        self.assertEqual(geaendert[-1][0], "CANCELLED")
+
+    def test_link_fuer_nachrueckwunsch_im_angebot(self):
+        self.assertEqual(A.subject_commands("Terminbestätigung [OK+NR ABCDEF0123]"), {"ABCDEF0123": "OK"})
+        self.assertEqual(A.nr_codes("Terminbestätigung [OK+NR ABCDEF0123]"), {"ABCDEF0123"})
+        zeile = {"code": "ABCDEF0123", "label": "A", "name": "", "deadline": int(time.time()) + 3600,
+                 "slot": json.dumps({"start": stempel(2027, 1, 11, 9, 0), "label": "A", "nr": True})}
+        html = A.offer_html([zeile], ZONE, dict(wording.DE), False, "praxis@example.org")
+        self.assertIn("und gern früher, falls etwas frei wird", html)
+        self.assertIn("%5BOK%2BNR%20ABCDEF0123%5D", html)
+
+    def nachruecker_angebot(self, halten=True):
+        erstellt, geaendert = self.nachrueck_attrappen()
+        start = stempel(2027, 1, 12, 10, 30)
+        bisher = stempel(2027, 1, 22, 9, 0)
+        props = []
+        for n, v in (("STATUS", "IN-PROCESS"), ("X-VISITPLAN-OFFER", "vp-frei"), ("X-VISITPLAN-OFFER-UNTIL", "20270111T170000Z"),
+                     ("X-VISITPLAN-HOLDS", "vp-alt" if halten else ""), ("X-VISITPLAN-HOLDS-AT", "20270122T080000Z" if halten else ""),
+                     ("DESCRIPTION", "Name: Beispiel\nVorname: Erika\nE-Mail: patientin@example.org\nAngebot per Mail: ja")):
+            N.put(props, n, v)
+        N.list_url = lambda dav, key, who: "https://cloud.example.org/liste/"
+        N.entries = lambda dav, url: [("/liste/w1.ics", props)]
+        N.call = lambda *a, **k: (b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nX-VISITPLAN-DECLINED:vp-0\r\nEND:VTODO\r\nEND:VCALENDAR\r\n", {})
+        self.uids["vp-frei"] = ("termine_a", "/frei.ics", start, start + 900)
+        dav = A.client()
+        dav.base = "https://cloud.example.org"
+        A.client = lambda: dav
+        A._nr.update(next=0, answers=0)
+        with contextlib.closing(A.journal()) as db:
+            A.nr_offers(db, self.postfach, stempel(2027, 1, 11, 9, 0))
+        return geaendert
+
+    def nr_antwort(self, verb, code, jetzt):
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "Erika Beispiel <patientin@example.org>", "praxis@example.org", "<nr-" + verb + str(jetzt) + "@example.org>"
+        nachricht["Subject"] = "Früherer Termin frei [NR-" + verb + " " + code + "]"
+        nachricht.set_content("Ich nehme den angebotenen Termin am Dienstag, 12. Januar, um 10:30 Uhr an." if verb == "OK" else "Ich nehme den angebotenen Termin nicht an.")
+        roh = nachricht.as_bytes()
+        self.post.clear()
+        self.post[5] = {b"INTERNALDATE": dt.datetime.now(), b"RFC822.SIZE": len(roh), b"BODY[]": roh}
+        A._nr["answers"] = 0
+        with contextlib.closing(A.journal()) as db:
+            A.nr_answers(db, self.postfach, jetzt)
+
+    def angebotscode(self):
+        with contextlib.closing(A.journal()) as db:
+            return db.execute("SELECT code, state FROM nr_offer").fetchone()
+
+    def test_angebot_an_nachruecker_text(self):
+        self.nachruecker_angebot()
+        zeilen = self.bestaetigungen[0]
+        self.assertEqual(zeilen[:3], ["Möchten Sie früher kommen? Wir können Ihnen Dienstag, 12. Januar, um 10:30 Uhr anbieten.",
+                                      "Ihr bisheriger Termin ist Freitag, 22. Januar, um 09:00 Uhr.",
+                                      "Sie können bis Montag, 11. Januar, um 18:00 Uhr entscheiden. Wenn Sie nichts tun, behalten Sie Ihren bisherigen Termin."])
+        self.assertEqual([p[0] for p in self.verweise[0][0][1]], ["Früheren Termin annehmen", "Bisherigen Termin behalten"])
+        self.assertEqual(self.angebotscode()[1], "sent")
+        with contextlib.closing(A.journal()) as db:                      # nur einmal je Platz und Eintrag
+            A._nr["next"] = 0
+            A.nr_offers(db, self.postfach, stempel(2027, 1, 11, 9, 5))
+        self.assertEqual(len(self.bestaetigungen), 1)
+
+    def test_nachruecker_nimmt_an_dann_nochmal(self):
+        geaendert = self.nachruecker_angebot()
+        code = self.angebotscode()[0]
+        self.bestaetigungen.clear()
+        self.nr_antwort("OK", code, stempel(2027, 1, 11, 10, 0))
+        self.assertEqual(self.bestaetigungen[0], ["Ihr Termin ist jetzt Dienstag, 12. Januar, um 10:30 Uhr.",
+                                                  "Ihren Termin Freitag, 22. Januar, um 09:00 Uhr haben wir freigegeben.",
+                                                  "Für Sie gilt jetzt: Dienstag, 12. Januar, um 10:30 Uhr."])
+        self.assertIn(("GEHALTEN", "confirm", stempel(2027, 1, 12, 10, 30)), self.kalender)
+        self.assertEqual(self.kalender[-1], ("ALT FREI", "vp-alt", "Erika Beispiel"))
+        self.assertEqual(geaendert[-1][0], "COMPLETED")
+        self.assertEqual(self.angebotscode()[1], "accepted")
+        self.assertIn((5, "Erledigt"), self.abgelegt)
+        self.bestaetigungen.clear()
+        self.nr_antwort("NO", code, stempel(2027, 1, 11, 10, 5))           # zweiter Klick: erste Entscheidung gilt
+        self.assertEqual(self.bestaetigungen[0], ["Sie haben auf dieses Angebot bereits geantwortet.", "Für Sie gilt jetzt: Dienstag, 12. Januar, um 10:30 Uhr."])
+
+    def test_nachruecker_behaelt_zu_spaet_und_alter_termin_geaendert(self):
+        geaendert = self.nachruecker_angebot()
+        code = self.angebotscode()[0]
+        self.bestaetigungen.clear()
+        self.nr_antwort("NO", code, stempel(2027, 1, 11, 10, 0))
+        self.assertEqual(self.bestaetigungen[0][-1], "Für Sie gilt jetzt: Freitag, 22. Januar, um 09:00 Uhr.")
+        self.assertEqual((geaendert[-1][0], geaendert[-1][2]), ("NEEDS-ACTION", {"X-VISITPLAN-DECLINED": "vp-0 vp-frei"}))
+        # zu spät
+        self.tearDown(); self.setUp()
+        self.nachruecker_angebot()
+        code = self.angebotscode()[0]
+        self.bestaetigungen.clear()
+        self.nr_antwort("OK", code, stempel(2027, 1, 11, 19, 0))
+        self.assertEqual(self.angebotscode()[1], "lapsed")                 # Frist abgelaufen: Platz zurück, ohne eigene Mail
+        self.assertEqual(self.bestaetigungen[0], ["Das Angebot ist leider abgelaufen oder der Termin schon vergeben.", "Für Sie gilt jetzt: Freitag, 22. Januar, um 09:00 Uhr."])
+        self.assertIn(("GEHALTEN", "release", stempel(2027, 1, 12, 10, 30)), self.kalender)
+        # bisheriger Termin geändert
+        self.tearDown(); self.setUp()
+        self.nachruecker_angebot()
+        self.altfrei = False
+        code = self.angebotscode()[0]
+        self.bestaetigungen.clear()
+        self.nr_antwort("OK", code, stempel(2027, 1, 11, 10, 0))
+        self.assertIn("Ihren Termin Freitag, 22. Januar, um 09:00 Uhr klären wir mit Ihnen.", self.bestaetigungen[0])
+        self.assertIn("sieht anders aus", self.hinweise()[-1])
+
+    def test_nachruecker_ohne_termin(self):
+        self.nachruecker_angebot(halten=False)
+        self.assertTrue(self.bestaetigungen[0][0].startswith("Sie stehen auf unserer Nachrückliste. Wir können Ihnen Dienstag, 12. Januar, um 10:30 Uhr anbieten."))
+        self.assertEqual([p[0] for p in self.verweise[0][0][1]], ["Termin annehmen", "Nein, danke"])
+        code = self.angebotscode()[0]
+        self.bestaetigungen.clear()
+        self.nr_antwort("NO", code, stempel(2027, 1, 11, 10, 0))
+        self.assertEqual(self.bestaetigungen[0][-1], "Sie haben derzeit keinen Termin bei uns.")
 
     # --- Absage als Antwort auf die Buchungsbestätigung
 
