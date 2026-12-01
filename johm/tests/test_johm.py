@@ -2304,7 +2304,7 @@ class Antworten(unittest.TestCase):
         dav.scan = lambda a, b: [dict(id="s1", cal="termine_a", label="A", start=start, end=start + 900, title="sschw:", href="/s.ics", uid="s1", rid=start, etag='"e"')] \
             if "sschw:" in {t.casefold() for t in dav.cfg["free_titles"]} else []
         A.client = lambda: dav
-        wunsch = dict(A.blank_wish("Absenderin"), kind=A.ALL, label="Alle freien Plätze", options=[{"id": "s1", "start": start}], extras=[], note="")
+        wunsch = dict(A.blank_wish("Absenderin"), kind=A.ALL, label="Alle freien Plätze", options=[{"id": "s1", "start": start, "raster": "sSchw:"}], extras=[], note="")
         alt_suche, A.search = A.search, lambda ctx, days, override, double=None, **kw: {"wishes": [wunsch], "lang": "de"}
         alt_wechsel = type(dav).change
         type(dav).change = lambda self, slot, code, action, **w: test.kalender.append((code, action, slot["id"])) or "fp"
@@ -2317,6 +2317,10 @@ class Antworten(unittest.TestCase):
             with A.prepare(wahl, {"source": "9-9", "sender": "Erika Beispiel <patientin@example.org>"}, nachricht, "patientin@example.org") as angenommen:
                 angenommen()
             self.assertEqual([k[1:] for k in self.kalender], [("hold", "s1")])
+            # J74: „Alle freien Plätze“ ist ein Wort für die MFA; die Patientin liest „Termin“ (Raster ohne Terminart).
+            with contextlib.closing(A.journal()) as db:
+                self.assertEqual(json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])["purpose"], "Termin")
+            self.assertNotIn("Alle freien", nachricht.get_body(("html", "plain")).get_content())
         finally:
             A.search, type(dav).change = alt_suche, alt_wechsel
 

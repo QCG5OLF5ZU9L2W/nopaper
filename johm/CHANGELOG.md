@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J73 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J74 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.23 (2026-12-01)
+
+Auf Befund des Verantwortlichen. Nur offline geprüft.
+
+- **Anlass im Angebot** (J74): Nach einer Suche über alle Raster stand „Alle freien Plätze“ in der Terminzeile der Mail an die Patientin. Jetzt steht dort die Terminart des Rasters, sonst „Termin“.
 
 ## 0.10.22 (2026-12-01)
 

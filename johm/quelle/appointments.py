@@ -1961,7 +1961,14 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     lang=fresh["lang"]
     words=wording.template(lang)
     several=len({w["person"] for _,w in selected})>1
-    purposes={str(i):(w["person"]+" – "+w["label"] if several else w["label"]) for i,(_,w) in enumerate(selected)}
+    # J74: "Alle freien Plätze" is a word for staff, not an occasion: the patient reads the type whose raster the slot
+    # has, or just "Termin" when no single type holds that raster.
+    def purpose(p,w):
+        if w["kind"]!=ALL:return w["label"]
+        raster=" ".join(str(next((o.get("raster","") for o in w["options"] if o["id"]==p["id"]),"")).casefold().split())
+        labels={v["label"] for v in kinds(cfg).values() if raster and raster in {" ".join(str(t).casefold().split()) for t in v.get("free_titles",[])}}
+        return next(iter(labels)) if len(labels)==1 else "Termin"
+    purposes={str(i):(w["person"]+" – " if several else "")+purpose(p,w) for i,(p,w) in enumerate(selected)}
     try:purposes=wording.translated(lang,purposes)
     except ValueError:pass  # keep the German wording of the occasion
     times=[next(o["start"] for o in w["options"] if o["id"]==p["id"]) for p,w in selected]
@@ -2018,7 +2025,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                     (code,ctx["source"],json.dumps(s),label,name,recipient,msg["Message-ID"],now,deadline,"preparing",""))
                 # The calendar entry names a person staff can recognise: entered name, sender name, else the mail address.
                 from email.utils import parseaddr
-                shown=(name or wording.full_name(parseaddr(str(msg["To"]))[0]) or recipient)+" · "+w["label"]
+                shown=(name or wording.full_name(parseaddr(str(msg["To"]))[0]) or recipient)+" · "+purpose(p,w)
                 try:digest=dav.change(s,code,"hold",name=shown,until=when,until_ts=deadline,email=recipient,note=s["note"])
                 except Exception:
                     mark(db,code,"manual")
