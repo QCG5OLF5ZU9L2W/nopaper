@@ -4,6 +4,7 @@ Neueste Fassung zuerst. Die Nummern J1–J68 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
+- **Schwangerschaft** (J69, 2026-12-01): Suche nur im Raster einer Terminart für Schwangere, auch auf Anweisung der MFA; Schwangerschaftswoche und errechneter Termin aus der letzten Periode für die MFA; Termine frühestens SSW 6+1, Zeitfenster in `/admin`; Doppeltermin vorbelegt bei Feststellung der Schwangerschaft; „Rückruf erbeten“ und nie medizinisch beraten. Ändert J4.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
