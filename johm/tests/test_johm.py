@@ -944,11 +944,12 @@ class Antworten(unittest.TestCase):
         A.ack = bestaetigung
         A._retry.clear()
         A._cancel.update(next=0, seen=set())
+        A._free.update(next=0, seen=set())
         ausgang = sys.modules["outbound"]
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -1336,6 +1337,8 @@ class Antworten(unittest.TestCase):
         A._follow["next"] = 0
         A.maintain(self.postfach)
         self.assertEqual(len(self.bestaetigungen), 1)                     # einmal je Termin
+        with contextlib.closing(A.journal()) as db:                       # J58: eine Antwort auf den Nachtrag gilt wie eine auf die Bestätigung
+            self.assertEqual(db.execute("SELECT count(*) FROM receipt WHERE code=?", (self.M,)).fetchone()[0], 2)
 
     # --- J51: Zusage und Nachrückwunsch mit einem Klick; J53: Angebot an Nachrücker
 
@@ -1509,6 +1512,153 @@ class Antworten(unittest.TestCase):
         self.bestaetigungen.clear()
         self.nr_antwort("NO", code, stempel(2027, 1, 11, 10, 0))
         self.assertEqual(self.bestaetigungen[0][-1], "Sie haben derzeit keinen Termin bei uns.")
+
+    # --- J58: freie Antworten auf Johns Mails, Modell mit wörtlichem Beleg
+
+    def frei(self, text, bezug="<quittung@example.org>", jetzt=None, betreff="Re: Früherer Termin frei", absender="Erika Beispiel <patientin@example.org>"):
+        nachricht = EmailMessage(policy=policy.default)
+        self.nr = getattr(self, "nr", 5) + 1                              # jede Antwort eine eigene Mail
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"], nachricht["In-Reply-To"] = absender, "praxis@example.org", f"<frei{self.nr}@example.org>", bezug
+        nachricht["Subject"] = betreff
+        nachricht.set_content(text + "\n\n> Möchten Sie früher kommen? Bitte nehmen Sie mich von der Liste.")
+        roh = nachricht.as_bytes()
+        self.post.clear()
+        self.post[self.nr] = {b"INTERNALDATE": dt.datetime.now(), b"RFC822.SIZE": len(roh), b"BODY[]": roh}
+        MODEL["calls"] = 0
+        A._free["next"] = 0
+        with contextlib.closing(A.journal()) as db:
+            A.free_answers(db, self.postfach, jetzt or stempel(2027, 1, 11, 10, 0))
+
+    def test_frei_nachruecker_nimmt_an(self):
+        geaendert = self.nachruecker_angebot()
+        self.bestaetigungen.clear()
+        MODEL["reply"] = {"handlung": "annehmen", "beleg": "den früheren nehme ich gern", "mehrere_anliegen": False}
+        self.frei("Hallo, den früheren nehme ich gern!\nViele Grüße\nErika Beispiel")
+        self.assertEqual((MODEL["calls"], self.angebotscode()[1], geaendert[-1][0]), (1, "accepted", "COMPLETED"))
+        self.assertIn(("GEHALTEN", "confirm", stempel(2027, 1, 12, 10, 30)), self.kalender)
+        self.assertEqual(self.bestaetigungen[0][-1], "Für Sie gilt jetzt: Dienstag, 12. Januar, um 10:30 Uhr.")
+        self.assertIn((self.nr, "Erledigt"), self.abgelegt)
+        self.assertIn("freie Antwort", self.hinweise()[-1])
+        self.assertEqual(A.mail_status("", f"<frei{self.nr}@example.org>"), "John: Freie Antwort auf Angebot an Nachrücker: früheren Termin angenommen")
+        with contextlib.closing(A.journal()) as db:                       # nur einmal gelesen
+            A._free["next"] = 0
+            A.free_answers(db, self.postfach, stempel(2027, 1, 11, 10, 5))
+        self.assertEqual((MODEL["calls"], len(self.bestaetigungen)), (1, 1))
+
+    def test_frei_nachruecker_traegt_sich_aus_und_behaelt(self):
+        geaendert = self.nachruecker_angebot()
+        self.bestaetigungen.clear()
+        MODEL["reply"] = {"handlung": "austragen", "beleg": "Bitte nehmen Sie mich von der Liste", "mehrere_anliegen": False}
+        self.frei("Bitte nehmen Sie mich von der Liste, ich brauche keinen früheren Termin.")
+        self.assertEqual((self.angebotscode()[1], geaendert[-1][0]), ("left", "CANCELLED"))
+        self.assertEqual(self.bestaetigungen[0][0], "Wir haben Sie wie gewünscht von unserer Nachrückliste genommen.")
+        self.tearDown(); self.setUp()
+        self.nachruecker_angebot()
+        MODEL["reply"] = {"handlung": "behalten", "beleg": "ich bleibe bei meinem Termin", "mehrere_anliegen": False}
+        self.frei("Danke, ich bleibe bei meinem Termin.")
+        self.assertEqual(self.angebotscode()[1], "declined")
+
+    def test_frei_ohne_beleg_unklar_oder_mehreres_bleibt_bei_der_mfa(self):
+        for antwort in ({"handlung": "annehmen", "beleg": "ja den nehme ich", "mehrere_anliegen": False},     # Beleg steht nicht im Text
+                        {"handlung": "annehmen", "beleg": "den früheren nehme ich gern", "mehrere_anliegen": True},
+                        {"handlung": "unklar", "beleg": "vielleicht", "mehrere_anliegen": False},
+                        {"handlung": "annehmen", "beleg": "Bitte nehmen Sie mich von der Liste", "mehrere_anliegen": False}):   # nur im Zitat
+            self.tearDown(); self.setUp()
+            self.nachruecker_angebot()
+            self.bestaetigungen.clear()
+            MODEL["reply"] = antwort
+            self.frei("Vielleicht, den früheren nehme ich gern, aber brauche ich ein Rezept?")
+            self.assertEqual((self.angebotscode()[1], self.bestaetigungen, self.abgelegt), ("sent", [], []), antwort)
+            self.assertIn("nicht eindeutig", self.hinweise()[-1])
+            self.assertIn("bitte lesen", A.mail_status("", f"<frei{self.nr}@example.org>"))
+
+    def test_frei_link_fremde_adresse_und_modell_weg(self):
+        self.nachruecker_angebot()
+        self.bestaetigungen.clear()
+        MODEL["reply"] = {"handlung": "annehmen", "beleg": "den früheren nehme ich gern", "mehrere_anliegen": False}
+        code = self.angebotscode()[0]
+        self.frei("den früheren nehme ich gern", betreff="Früherer Termin frei [NR-OK " + code + "]")    # Link: eigener Weg, kein Modell
+        self.frei("den früheren nehme ich gern", absender="Fremd <fremd@example.org>")
+        self.assertEqual((MODEL["calls"], self.angebotscode()[1]), (0, "sent"))
+        MODEL["fail"] = True
+        self.frei("den früheren nehme ich gern")
+        self.assertEqual((MODEL["calls"], self.angebotscode()[1]), (1, "sent"))
+        MODEL["fail"] = False
+        self.frei("den früheren nehme ich gern")                            # später erneut gelesen
+        self.assertEqual(self.angebotscode()[1], "accepted")
+
+    def test_frei_zustimmung_zur_nachrueckliste(self):
+        geaendert = self.nachrueckeintrag()
+        with contextlib.closing(A.journal()) as db:
+            A.remember_mail(db, {"Message-ID": "<mfa@example.org>"}, "waiter", "ABCDEF0123", int(time.time()))
+        MODEL["reply"] = {"handlung": "zustimmen_mail", "beleg": "Sie dürfen mir freie Termine gern per E-Mail anbieten", "mehrere_anliegen": False}
+        self.frei("Sie dürfen mir freie Termine gern per E-Mail anbieten. Danke!", bezug="<mfa@example.org>", jetzt=int(time.time()))
+        self.assertEqual((geaendert[0][1], self.zustand()), ({"Angebot per Mail": "ja"}, "consented"))
+        self.assertIn((self.nr, "Erledigt"), self.abgelegt)
+        self.assertEqual(self.verweise[0][0][1][0][0], "Nicht mehr auf die Nachrückliste")
+        # „ja gerne“ ist keine Zustimmung zu Angeboten per Mail (J58 (4)).
+        geaendert = self.nachrueckeintrag()
+        with contextlib.closing(A.journal()) as db:
+            A.remember_mail(db, {"Message-ID": "<mfa@example.org>"}, "waiter", "ABCDEF0123", int(time.time()))
+        MODEL["reply"] = {"handlung": "zustimmen_mail", "beleg": "Ja gerne", "mehrere_anliegen": False}
+        self.frei("Ja gerne.", bezug="<mfa@example.org>", jetzt=int(time.time()))
+        self.assertEqual((geaendert, self.zustand()), ([], "sent"))
+        self.assertIn("nicht eindeutig", self.hinweise()[-1])
+
+    def test_frei_zustimmung_per_sms_nur_mit_mobilnummer(self):
+        for nummer, erwartet in (("0151 2345 6789", {"Angebot per Mail": "nein", "Telefon": "0151 2345 6789", "Angebot per SMS": "ja"}), ("030 1234567", None)):
+            self.tearDown(); self.setUp()
+            geaendert = self.nachrueckeintrag()
+            with contextlib.closing(A.journal()) as db:
+                A.remember_mail(db, {"Message-ID": "<mfa@example.org>"}, "waiter", "ABCDEF0123", int(time.time()))
+            MODEL["reply"] = {"handlung": "zustimmen_sms", "beleg": "gern per SMS an " + nummer, "mehrere_anliegen": False}
+            self.frei("Bitte gern per SMS an " + nummer, bezug="<mfa@example.org>", jetzt=int(time.time()))
+            self.assertEqual(geaendert[0][1] if geaendert else None, erwartet)
+
+    def test_frei_mit_angebot_zuerst_die_termine(self):
+        geaendert = self.nachrueckeintrag()
+        self.angebot((self.M, 0))                                        # dieselbe Mail bot auch Termine an
+        with contextlib.closing(A.journal()) as db:
+            A.remember_mail(db, {"Message-ID": self.ANGEBOT}, "waiter", "ABCDEF0123", int(time.time()))
+        MODEL["reply"] = {"handlung": "austragen", "beleg": "nicht mehr auf die Liste", "mehrere_anliegen": False}
+        self.frei("Bitte nicht mehr auf die Liste.", bezug=self.ANGEBOT, jetzt=int(time.time()))
+        self.assertEqual((MODEL["calls"], geaendert), (0, []))            # Angebot offen: erst J12
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("UPDATE offer SET state='booked'")
+        self.frei("Der Termin passt, danke.", bezug=self.ANGEBOT, jetzt=int(time.time()))
+        self.assertEqual(MODEL["calls"], 0)                               # kein Wort zur Nachrückliste: kein Modell
+        self.frei("Bitte nicht mehr auf die Liste.", bezug=self.ANGEBOT, jetzt=int(time.time()))
+        self.assertEqual((geaendert[0][2], self.zustand()), ("CANCELLED", "cancelled"))
+
+    def test_frei_auf_buchungsbestaetigung_austragen_und_verlegen(self):
+        erstellt, geaendert = self.nachrueck_attrappen()
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+            slot.update(nr=True, kind="vorsorge", doctor="Dr. Erika Muster", uid="vp-55", title="kv:")
+            db.execute("UPDATE offer SET slot=?", (json.dumps(slot),))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel\nTelefon: 0151 2345 6789\nSMS-Erinnerung (ja/nein): ja",
+                     betreff=f"Terminbestätigung [OK NR {self.M}]")
+        A.maintain(self.postfach)
+        self.bestaetigungen.clear(); self.post.clear()
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"], nachricht["In-Reply-To"] = "Erika Beispiel <patientin@example.org>", "praxis@example.org", "<aus@example.org>", "<quittung@example.org>"
+        nachricht.set_content("Den Termin behalte ich, aber bitte nehmen Sie mich von der Nachrückliste.")
+        roh = nachricht.as_bytes()
+        self.post[2] = {b"INTERNALDATE": dt.datetime.now(), b"RFC822.SIZE": len(roh), b"BODY[]": roh}
+        MODEL["reply"] = {"anliegen": "austragen", "beleg": "bitte nehmen Sie mich von der Nachrückliste"}
+        A._cancel["next"] = 0
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), geaendert[-1][0]), ({self.M: "booked"}, "CANCELLED"))
+        with contextlib.closing(A.journal()) as db:
+            self.assertEqual(db.execute("SELECT state FROM waiter").fetchone()[0], "cancelled")
+        self.assertEqual(self.bestaetigungen[0], [wording.DE["wl_off"]])
+        # Verlegungswunsch als Antwort: Termin bleibt, Hinweis und Statuszeile wie beim Link.
+        self.tearDown(); self.setUp()
+        self.gebucht_und_absage(text="Können wir den Termin auf Freitag verschieben?", modell={"anliegen": "verschieben", "beleg": "Können wir den Termin auf Freitag verschieben?"})
+        self.assertEqual((self.stand(), self.bestaetigungen), ({self.M: "booked"}, []))
+        self.assertIn("Verlegungswunsch als Antwort", self.hinweise()[-1])
+        self.assertTrue(A.mail_status("", "<absage@example.org>").startswith("John: Verlegungswunsch: Termin Montag, 11.01.2027"))
 
     # --- J38: nachgereichte Telefonnummer
 

@@ -4,9 +4,15 @@ Neueste Fassung zuerst. Die Nummern J1–J61 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **Freie Antworten auf Johns Mails über das Modell mit Beleg** (J58, 2026-12-01): wo kein Link greift, liest das Modell die Antwort auf eine Mail von John und liefert eine Handlung mit wörtlichem Beleg; ausgeführt wird wie beim Link, Unklares bleibt bei der MFA.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.7 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („j58 ist zu bauen“). Nur offline geprüft.
+
+- **Freie Antworten auf Johns Mails** (J58): Schreibt die Patientin statt des Links frei zurück („den früheren nehme ich gern“, „bitte nehmen Sie mich von der Liste“, „gern per Mail“), liest das Modell die Antwort und nennt genau eine Handlung mit wörtlichem Beleg aus ihrem eigenen Text. Ausgeführt wird wie beim Link, mit denselben Prüfungen und derselben Antwort. Gilt für Angebote an Nachrücker (annehmen, behalten, austragen), Mails zur Nachrückliste (Zustimmung per Mail oder SMS, austragen) und Antworten auf die Buchungsbestätigung (neu: verlegen, und austragen bei einem Nachrückwunsch). Unklares, mehrere Anliegen oder ein „ja gerne“ ohne Bezug auf Mail oder SMS: keine Handlung, Hinweis und Statuszeile für die MFA.
+- John merkt sich dafür die Kennungen seiner Mails zur Nachrückliste und an Nachrücker (`john_mail`, ohne Inhalt); eine Antwort auf den Nachtrag mit den Links (J54) gilt wie eine auf die Buchungsbestätigung.
 
 ## 0.10.6 (2026-12-01)
 
