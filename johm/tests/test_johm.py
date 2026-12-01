@@ -2345,7 +2345,7 @@ class KiHinweis(unittest.TestCase):
         text = self.senden(dict(wording.DE, hello="Guten Tag Erika Beispiel,"))
         self.assertEqual(text.strip(), "Guten Tag Erika Beispiel,\n\nWir haben Ihren Termin am 03.12.2026 10:40 wie gewünscht abgesagt.\n\n"
                          "Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben. John verarbeitet Ihre Daten ausschließlich lokal auf den Rechnern "
-                         "der Praxis, ohne Cloud-Dienst. Bei Fragen erreichen Sie unser Team wie gewohnt.\n\n"
+                         "der Praxis, ohne Cloud-Dienst. Bei Fragen erreichen Sie unser Team wie gewohnt.\n" + wording.DE["ai_basis"] + "\n\n"
                          "Freundliche Grüße\nIhr Praxisteam")
 
     def test_link_zu_den_datenschutzhinweisen(self):
@@ -2356,7 +2356,7 @@ class KiHinweis(unittest.TestCase):
             text = self.senden(dict(wording.DE))
         finally:
             A.settings = alt
-        self.assertIn("Bei Fragen erreichen Sie unser Team wie gewohnt.\nUnsere Datenschutzhinweise: https://praxis.example.org/datenschutz\n\nFreundliche Grüße", text)
+        self.assertIn("lit. a DSGVO.\nUnsere Datenschutzhinweise: https://praxis.example.org/datenschutz\n\nFreundliche Grüße", text)
 
     def test_angebote_von_vor_0_7_bekommen_den_hinweis_trotzdem(self):
         alt = {k: v for k, v in wording.DE.items() if k not in ("ai_note", "staff_more")}

@@ -2322,7 +2322,7 @@ def ai_block(words):
     note=ai_text(words,"ai_note")
     note=note.replace(" Bei Fragen"," "+ai_text(words,"ai_local")+" Bei Fragen",1) if " Bei Fragen" in note else note.replace(" If you have"," "+ai_text(words,"ai_local")+" If you have",1) if " If you have" in note else note+" "+ai_text(words,"ai_local")
     url=str(settings().get("privacy_url","") or "").strip()
-    return note+("\n"+ai_text(words,"ai_privacy").format(url=url) if url else ""),url
+    return note+"\n"+ai_text(words,"ai_basis")+("\n"+ai_text(words,"ai_privacy").format(url=url) if url else ""),url
 
 def ack(cfg,password,recipient,mid,lines,words,links=None):
     """A mail John sends without a click of staff. It always ends with the AI note before the closing (J43).
