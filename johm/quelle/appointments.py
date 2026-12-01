@@ -115,10 +115,11 @@ def pregnancy_facts(cfg,facts,today):
     appointment, computed here from the first day the model read with its quote. For staff only."""
     low,high=week_days(cfg.get("pregnancy_from","6+1"),43),week_days(cfg.get("pregnancy_to","8+0"),56)
     label=kinds(cfg).get(pregnancy_kind(cfg),{}).get("label","")
+    where=(" im Raster „"+label+"“") if label else " · keine Terminart für Schwangere eingestellt – Vorschläge nur auf Anweisung der MFA"
     out={"period":"","floor":"","end":"","line":"","low":low,"high":high,"confirm":bool((facts or {}).get("confirm"))}
     first=(facts or {}).get("period") or ""
     if not first:
-        out["line"]="Schwangerschaft · letzte Periode nicht angegeben – keine eigenen Vorschläge; auf Anweisung sucht John im Raster „"+label+"“, frühestens SSW "+ssw(low)+" bitte prüfen"
+        out["line"]="Schwangerschaft · letzte Periode nicht angegeben – keine eigenen Vorschläge; auf Anweisung sucht John"+(" im Raster „"+label+"“" if label else "")+", frühestens SSW "+ssw(low)+" bitte prüfen"
         return out
     lmp=dt.date.fromisoformat(first)
     day=lambda d:d.strftime("%d.%m.%Y")
@@ -127,7 +128,7 @@ def pregnancy_facts(cfg,facts,today):
     out.update(period=first,floor=floor.isoformat(),end=end.isoformat() if end>=floor else "")
     out["line"]=("Schwangerschaft · letzte Periode ab "+day(lmp)+" („"+facts.get("period_quote","")+"“) · heute SSW "+ssw((today-lmp).days)
                  +" · errechneter Termin "+day(lmp+dt.timedelta(days=280))+" · Termine ab "+day(floor)+" (SSW "+ssw((floor-lmp).days)+")"
-                 +(" bis "+day(end)+" (SSW "+ssw(high)+")" if out["end"] else " · Zeitfenster bis SSW "+ssw(high)+" überschritten")+" im Raster „"+label+"“")
+                 +(" bis "+day(end)+" (SSW "+ssw(high)+")" if out["end"] else " · Zeitfenster bis SSW "+ssw(high)+" überschritten")+where)
     return out
 
 def pregnancy_floor(w,preg):
@@ -1105,10 +1106,10 @@ def search(ctx,days=None,override=None,double=None):
     preg_kind=pregnancy_kind(dav.cfg)
     preg=None
     # A pregnancy blocks every proposal (J4). A cancellation is still a cancellation (J41).
-    if info["pregnancy"]!="none" and not preg_kind:wants=[w for w in wants if w["action"] in NOSEARCH]
-    elif info["pregnancy"]!="none":
+    if info["pregnancy"]!="none":
         # J69: only in the raster for pregnant patients, by itself only with a known last period, never before the
-        # earliest week. Other wishes of the mail stay manual (indices stay as read).
+        # earliest week. Other wishes of the mail stay manual (indices stay as read). Without such a type John proposes
+        # nothing by itself (J4), but searches on request of staff, with the same earliest week.
         preg=pregnancy_facts(dav.cfg,facts,today.date())
         movable=[w for w in wants if w["action"] in ("neu","verschieben")]
         if not movable and not any(w["action"] in NOSEARCH for w in wants):
@@ -1119,7 +1120,7 @@ def search(ctx,days=None,override=None,double=None):
         for w in movable:
             if w not in targets:w["kind"]="manuell";continue
             w["preg"]=True
-            w["kind"]=preg_kind if preg["period"] else "manuell"
+            w["kind"]=preg_kind if preg["period"] and preg_kind else "manuell"
             w["hint"]="Schwangerschaft – Zeitpunkt prüfen"+(" · "+w["hint"] if w["hint"] else "")
             if preg["period"]:
                 pregnancy_floor(w,preg)
@@ -1146,7 +1147,7 @@ def search(ctx,days=None,override=None,double=None):
         wants=[dict(blank_wish("Patientin"),action="auskunft",kind="manuell",period=period,windows=[],exceptions={},extras=[],waitlist_quote="",more=True)]
         settle_wishes(ctx,dav,wants,int(today.timestamp()))
         override=None
-    if override is not None and (info["pregnancy"]=="none" or preg_kind):
+    if override is not None:
         # A cancellation stays what it is; the search of staff applies to a new request (J41).
         if not any(w["action"] not in NOSEARCH for w in wants):
             wants.append(blank_wish("Patientin"))
@@ -1160,7 +1161,7 @@ def search(ctx,days=None,override=None,double=None):
             w.update(doctors=override["doctors"],date_from=override["date_from"],date_to=override["date_to"],hint=staff_hint(override))
             if w.get("preg"):
                 # J69: the request of staff stays in the raster for pregnant patients, never before the earliest week.
-                w["kind"]=preg_kind
+                w["kind"]=preg_kind or w["kind"]
                 w["hint"]="Schwangerschaft – Zeitpunkt prüfen"+(" · "+w["hint"] if w["hint"] else "")
                 pregnancy_floor(w,preg)
     # J64: a double appointment, from an extra in the mail (setting double_extras), from the chat or the switch of staff.
@@ -3213,7 +3214,8 @@ def phones_in(text):
     out=[]
     for m in PHONE.findall(text):
         v=m.strip()
-        if len(re.sub(r"\D","",v))<6 or re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{0,4}",v) or ":" in v:continue
+        # A date or a range of dates ("02.11.26-08.11.26") is no number (J69, Anlass 2026-12-01).
+        if len(re.sub(r"\D","",v))<6 or re.search(r"(?<!\d)\d{1,2}\.\d{1,2}\.",v) or ":" in v:continue
         out.append(v)
     return out
 

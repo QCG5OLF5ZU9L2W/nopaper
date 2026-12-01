@@ -7,6 +7,13 @@ Neueste Fassung zuerst. Die Nummern J1–J69 verweisen auf die Entscheidungen in
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.17 (2026-12-01)
+
+Auf Befund des Verantwortlichen („nicht wirklich optimal oder?“). Nur offline geprüft.
+
+- **Schwangerschaft ohne Terminart für Schwangere** (J69): Die Zeile mit Woche, errechnetem Termin und frühester Woche steht jetzt immer. John schlägt nichts von sich aus vor, sucht aber auf Anweisung der MFA, nie vor der frühesten Woche (Vorgabe SSW 6+1).
+- **Rückruf:** Eine Periodenangabe wie „02.11.26-08.11.26“ galt als Telefonnummer; daneben ging die Nummer der Signatur verloren. Zahlen mit einem Datum darin zählen nicht mehr als Nummer (auch für J38 und J67).
+
 ## 0.10.16 (2026-12-01)
 
 Auf Befund und Anweisung des Verantwortlichen („das geht bestimmt besser“, „dann bau bitte“). Nur offline geprüft.

@@ -180,12 +180,19 @@ class Suche(unittest.TestCase):
         wunsch = self.suche()["wishes"][0]
         self.assertEqual([(o["time"], o["doctor"]) for o in wunsch["options"]], [("09:00", "Dr. Muster")])
 
-    def test_schwangerschaft_sperrt_jeden_vorschlag_auch_bei_suche_der_mfa(self):
+    def test_schwangerschaft_ohne_terminart_nur_auf_anweisung_der_mfa(self):
+        # J4 mit J69: ohne Terminart für Schwangere keine eigenen Vorschläge; die MFA darf suchen lassen, nie vor SSW 6+1.
         self.schwanger = "reported"
+        self.fakten = {"period": "2026-10-20", "period_quote": "letzte Periode ab 20.10.26"}
         self.wuensche = [self.wunsch()]
-        self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0)]
-        self.assertEqual(self.suche()["wishes"], [])
-        self.assertEqual(self.suche({"doctors": ["Dr. Beispiel"]})["wishes"], [])
+        self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0), platz("termin:", 2026, 12, 2, 9, 0)]
+        ergebnis = self.suche()
+        self.assertEqual((ergebnis["wishes"][0]["kind"], ergebnis["wishes"][0]["options"]), ("manuell", []))
+        self.assertIn("heute SSW 5+3", ergebnis["pregnancyInfo"])
+        self.assertIn("keine Terminart für Schwangere eingestellt", ergebnis["pregnancyInfo"])
+        wunsch = self.suche({"doctors": []})["wishes"][0]
+        self.assertEqual([o["day"] for o in wunsch["options"]], ["Mi 02.12."])
+        self.assertTrue(wunsch["hint"].startswith("Schwangerschaft – Zeitpunkt prüfen"))
 
     SCHW = dict(CFG, free_titles=CFG["free_titles"] + ["Schw:"],
                 appointment_types=dict(CFG["appointment_types"], schwanger={"label": "Schwangerschaft", "free_titles": ["Schw:"], "pregnancy": True}))
@@ -257,9 +264,17 @@ class Suche(unittest.TestCase):
         self.assertIn("Beantworte sie nie", regel)
         self.assertIn(A.MEDICAL_DE, regel)
         self.assertIn("Nenne keine Schwangerschaftswoche", regel)
-        # Ohne Terminart für Schwangere: wie bisher (J4).
+        # Ohne Terminart für Schwangere: Suche auf Anweisung, mit der Zeile zur Schwangerschaft.
         self.cfg = CFG
-        self.assertEqual(A.availability_answer(ctx, 90, {"doctors": []}), "Schwangerschaft angegeben oder noch zu prüfen. Die MFA vergibt den Termin manuell.")
+        self.plaetze = [platz("termin:", 2026, 12, 2, 9, 0)]
+        antwort = A.availability_answer(ctx, 90, {"doctors": []})
+        self.assertIn("keine Terminart für Schwangere eingestellt", antwort)
+        self.assertIn("Mi 02.12.2026 09:00", antwort)
+
+    def test_rueckruf_nummer_neben_einer_periodenangabe(self):
+        # Anlass 2026-12-01: „02.11.26-08.11.26“ galt als zweite Nummer, die Nummer der Signatur ging verloren.
+        self.assertEqual(A.phones_in("Periode vom 02.11.26-08.11.26.\nTelefonnummer: 0173 1234567"), ["0173 1234567"])
+        self.assertEqual(A.phones_in("am 3.12. um 9 Uhr, Tel. 030 23125 117"), ["030 23125 117"])
 
     def test_rueckruf_und_medizinische_frage(self):
         self.cfg = dict(CFG, medical_reply="Fragen beantwortet die Ärztin persönlich.")
