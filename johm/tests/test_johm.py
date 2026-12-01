@@ -287,6 +287,18 @@ class Kalender(unittest.TestCase):
     def gelesen(self):
         return [(e.get("SUMMARY"), e.get("DESCRIPTION")) for e in C.Calendar.from_ical(self.ablage[self.url]).walk("VEVENT")]
 
+    def test_telefon_nachtragen_im_kalender(self):
+        start = C.instant(dt.datetime(2027, 2, 4, 10, 15), self.dav.zone)
+        termin = {"cal": "termine_a", "href": self.href, "start": start, "end": start + 900, "title": "termin:"}
+        self.eintrag("UID:t1", "DTSTART:20270204T101500", "DTEND:20270204T103000", "SUMMARY:Termin: Erika Beispiel",
+                     "DESCRIPTION:Notiz der Praxis\\nTelefon: bitte nachreichen\\nSMS-Erinnerung: offen")
+        self.assertEqual(self.dav.set_contact(termin, "Erika Beispiel", "030 1234567", "festnetz"), "ok")
+        self.assertEqual(self.gelesen()[0][1], "Notiz der Praxis\nTelefon: 030 1234567\nSMS-Erinnerung: offen – Festnetznummer, keine SMS möglich")
+        self.assertEqual(self.dav.set_contact(termin, "Erika Beispiel", "0151 2345 6789", "ja"), "other")   # nie überschreiben
+        self.assertEqual(self.dav.set_contact(termin, "Erika Beispiel", "", "nein"), "ok")
+        self.assertTrue(self.gelesen()[0][1].endswith("SMS-Erinnerung: nein"))
+        self.assertEqual(self.dav.set_contact(termin, "Max Muster", "0151 2345 6789", "ja"), "changed")
+
     def test_feiertage(self):
         self.assertIn(dt.date(2027, 1, 1), C.holidays(2027))
         self.assertIn(dt.date(2027, 3, 26), C.holidays(2027))  # Karfreitag
@@ -745,7 +757,7 @@ class Antworten(unittest.TestCase):
     def setUp(self):
         self.kalender, self.bestaetigungen, self.post = [], [], {}
         self.markiert, self.abgelegt, self.verweise = [], [], []
-        self.uids, self.gehalten, self.altfrei = {}, True, True
+        self.uids, self.gehalten, self.altfrei, self.kontakt = {}, True, True, "ok"
         self.freigebbar = True
         MODEL.update(reply=None, fail=False, calls=0)
         test = self
@@ -768,6 +780,10 @@ class Antworten(unittest.TestCase):
             def free_entry(self, verweis):
                 test.kalender.append(("ALT", verweis["title"]))
                 return test.freigebbar
+
+            def set_contact(self, slot, name, phone="", sms=""):
+                test.kalender.append(("KONTAKT", phone, sms))
+                return test.kontakt
 
             def find_uid(self, uid):
                 return test.uids.get(uid)
@@ -1362,6 +1378,58 @@ class Antworten(unittest.TestCase):
         self.bestaetigungen.clear()
         self.nr_antwort("NO", code, stempel(2027, 1, 11, 10, 0))
         self.assertEqual(self.bestaetigungen[0][-1], "Sie haben derzeit keinen Termin bei uns.")
+
+    # --- J38: nachgereichte Telefonnummer
+
+    def nachreichen(self, text, alt=False):
+        self.angebot((self.M, 0))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel\nTelefon:\n", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertIn(wording.DE["missing"], self.bestaetigungen[0])
+        if alt:
+            with contextlib.closing(A.journal()) as db, db:
+                db.execute("DELETE FROM asked")
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"], nachricht["In-Reply-To"] = "Erika Beispiel <patientin@example.org>", "praxis@example.org", "<tel@example.org>", "<quittung@example.org>"
+        nachricht.set_content(text + "\n\n> Wir bestätigen den Termin für Erika Beispiel am 11.01.2027 09:00.")
+        roh = nachricht.as_bytes()
+        self.post.clear(); self.abgelegt.clear(); self.bestaetigungen.clear()
+        self.post[2] = {b"INTERNALDATE": dt.datetime.now(), b"RFC822.SIZE": len(roh), b"BODY[]": roh}
+        MODEL.update(reply={"anliegen": "anderes", "beleg": "x"}, calls=0)
+        A._cancel["next"] = 0
+        A.maintain(self.postfach)
+
+    def test_mobilnummer_wird_eingetragen_ohne_modell(self):
+        self.nachreichen("Gerne, hier meine Nummer: 0151 2345 6789\nViele Grüße")
+        self.assertEqual((self.kalender[-1], MODEL["calls"]), (("KONTAKT", "0151 2345 6789", "ja"), 0))
+        self.assertEqual(self.bestaetigungen, [])                         # die Bestätigung hatte die Verwendung schon genannt
+        self.assertEqual(self.abgelegt, [(2, "Erledigt")])
+        self.assertIn("Telefon nachgetragen, SMS-Erinnerung ja.", self.hinweise()[-1])
+
+    def test_alte_bestaetigung_festnetz_und_keine_sms(self):
+        self.nachreichen("Meine Nummer ist 030 1234567.", alt=True)
+        self.assertEqual(self.kalender[-1], ("KONTAKT", "030 1234567", "festnetz"))
+        self.assertTrue(self.bestaetigungen[0][0].startswith("Vielen Dank, wir haben Ihre Telefonnummer"))
+        self.assertEqual(len(self.bestaetigungen[0]), 1)                     # keine SMS versprochen
+        self.assertNotIn("Festnetz", self.hinweise()[-1])                    # nur im Kalender
+        self.tearDown(); self.setUp()
+        self.nachreichen("Bitte keine SMS.")
+        self.assertEqual(self.kalender[-1], ("KONTAKT", "", "nein"))
+        self.assertIn("abbestellt", self.bestaetigungen[0][0])
+
+    def test_andere_nummer_oder_mehr_text_bleibt_bei_der_mfa(self):
+        self.kontakt = "other"
+        self.nachreichen("0151 2345 6789")
+        self.assertEqual((self.bestaetigungen, self.abgelegt), ([], []))
+        self.assertIn("schon eine andere Nummer", self.hinweise()[-1])
+        self.tearDown(); self.setUp()
+        self.nachreichen("Ich muss leider absagen, Nummer 0151 2345 6789")  # Absagewort: kein J38, das Modell entscheidet (J31)
+        self.assertEqual((MODEL["calls"], [k for k in self.kalender if k[0] == "KONTAKT"]), (1, []))
+
+    def test_nummern_im_text(self):
+        self.assertEqual(A.phones_in("Meine Nummer: 0151 2345 6789, am 12.01.2027 um 10:00"), ["0151 2345 6789"])
+        self.assertEqual(A.phones_in("+49 (0)30 1234567"), ["+49 (0)30 1234567"])
+        self.assertEqual(A.phones_in("Termin 12.01. passt"), [])
 
     # --- Absage als Antwort auf die Buchungsbestätigung
 

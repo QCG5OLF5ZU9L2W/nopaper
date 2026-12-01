@@ -378,6 +378,43 @@ class DAV:
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
+    def set_contact(self,slot,name,phone="",sms=""):
+        """J38: phone and SMS line of an appointment John booked, only if it still looks as booked (raster, name, time).
+        phone="" leaves the number; sms "ja", "nein" or "festnetz". Returns "ok", "other" (another number is there) or
+        "changed"."""
+        url=self.url(slot["cal"],slot["href"])
+        raw,headers=self.request("GET",url)
+        tag=headers.get("ETag","")
+        if not tag.startswith('"'):return "changed"
+        cal=Calendar.from_ical(raw)
+        expected=norm(slot["title"]+" "+name)
+        digits=lambda v:re.sub(r"\D","",str(v or ""))
+        for ev in cal.walk("VEVENT"):
+            if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE"):continue
+            if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY",""))!=expected:continue
+            if is_vp(ev):
+                f=vp_fields(ev.get("DESCRIPTION",""))
+                if phone and digits(f.get("telefon")) and digits(f.get("telefon"))!=digits(phone):return "other"
+                values={}
+                if phone:values["telefon"]=phone
+                if sms in ("ja","nein"):values["sms"]=sms
+                desc=vp_set(ev.get("DESCRIPTION",""),values)
+                for k in ("DESCRIPTION",)+(("X-VISITPLAN-PHONE",) if phone else ())+(("X-VISITPLAN-SMS",) if sms in ("ja","nein") else ()):ev.pop(k,None)
+                ev.add("DESCRIPTION",desc)
+                if phone:ev.add("X-VISITPLAN-PHONE",phone)
+                if sms in ("ja","nein"):ev.add("X-VISITPLAN-SMS","1" if sms=="ja" else "0")
+            else:
+                lines=str(ev.get("DESCRIPTION","")).splitlines()
+                old=next((l.split(":",1)[1].strip() for l in lines if re.match(r"\s*Telefon:",l)),"")
+                if phone and digits(old) and digits(old)!=digits(phone):return "other"
+                text={"ja":"ja","nein":"nein","festnetz":"offen – Festnetznummer, keine SMS möglich"}.get(sms,"")
+                lines=[l for l in lines if not (phone and re.match(r"\s*Telefon:",l)) and not (text and re.match(r"\s*SMS-Erinnerung:",l))]
+                lines+=(["Telefon: "+phone] if phone else [])+(["SMS-Erinnerung: "+text] if text else [])
+                ev.pop("DESCRIPTION",None);ev.add("DESCRIPTION","\n".join(lines))
+            ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
+            self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
+            return "ok"
+        return "changed"
     def reset_cancelled(self,name,href):
         """Staff wrote the word Absage into a title: reset that entry to its free raster title. Never touches a whole series."""
         url=self.url(name,href)
