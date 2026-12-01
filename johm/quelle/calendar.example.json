@@ -6,6 +6,7 @@
   "fachgebiet": "",
   "freed_color": "lightskyblue",
   "visitplan_types": {},
+  "followup_links": false,
   "mailboxes": [
     "praxis@example.org"
   ],

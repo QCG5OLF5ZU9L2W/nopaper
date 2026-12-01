@@ -158,6 +158,7 @@ async function chat(mode){
   }else if(draftBlock){r.text=r.text.replaceAll(slotToken,draftBlock);}
   thread.push({role:"user",content:question},{role:"assistant",content:r.text});renderThread();el("question").value="";
   if("calendar" in r && item.calendarEnabled)loadCalendar(item,Number(el("caldays").value)||undefined,r.calendar);
+  if(r.waitlist){const go=waitOpeners.get(r.waitlist.index);if(go)await go(r.waitlist.prefs);else notice("Bitte zuerst „Passende Termine“ laden, dann erneut „auf die Nachrückliste“.");}
   if(mode==="revise" || r.patientReply){el("draft").value=r.text;dirty=true;saveKey=null;notice(!picks.size && el("wishes").querySelector(".slots button")?"Vorschlag aktualisiert. Termine bitte unter „Passende Termine“ anklicken, sie werden in den Text eingefügt.":"Vorschlag aktualisiert. Bitte vor dem Speichern prüfen.");}
   else notice("");
 }
@@ -246,7 +247,7 @@ function applySlots(base,phrases){
 }
 let calRequest=0, calOverride=null, calShown=null;
 function clearCalendar(){
-  ++calRequest;picks.clear();waitPick=null;draftBlock="";calOverride=null;calShown=null;
+  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;
   el("caldays").value="";el("calendar").hidden=true;el("offerpreview").hidden=true;el("wishes").replaceChildren();
 }
 function previewOffer(){
@@ -257,20 +258,28 @@ function previewOffer(){
 }
 // J48: "Auf die Nachrückliste". Staff confirm type, practitioner, dates and name; written into VisitPlan when the reply is sent.
 let waitPick=null;
+const waitOpeners=new Map();
+// J52: one status line per wish, always visible; the button only where the list is possible.
 function waitlistView(w,index,source,version,days){
-  const box=document.createElement("div");box.className="waitlist"+(w.waitlist.highlight?" highlight":"");
+  const m=w.waitlist;
+  const box=document.createElement("div");box.className="waitlist"+(m.highlight?" highlight":"")+(m.offer?"":" off");
+  const status=document.createElement("strong");
+  const on=(m.on_list||[]).map(h=>h.summary+" · "+h.practitioner+(h.to?" · bis "+h.to.slice(6,8)+"."+h.to.slice(4,6)+".":"")).join("; ");
+  status.textContent="Nachrückliste: "+(on?"steht schon drauf ("+on+")":m.offer?(m.highlight?"empfohlen – "+m.why:"möglich"):"nicht möglich – "+(m.why||""));
+  box.append(status);
+  if(!m.offer)return box;
   const button=document.createElement("button");button.type="button";button.textContent="Auf die Nachrückliste";
-  const why=document.createElement("span");why.className="hint";why.textContent=w.waitlist.why?" "+w.waitlist.why:"";
+  const why=document.createElement("span");why.className="hint";
   const form=document.createElement("div");form.hidden=true;
-  box.append(button,why,form);
+  box.append(" ",button,why,form);
   const field=(label,input)=>{const l=document.createElement("label");l.append(label+" ",input);return l;};
-  button.onclick=()=>task(async()=>{
+  const open=async(prefs)=>{
     if(item!==source||version!==calRequest)return;
-    if(!form.hidden){form.hidden=true;return;}
+    if(!form.hidden&&!prefs){form.hidden=true;return;}
     form.replaceChildren();form.hidden=false;
     const info=document.createElement("p");info.textContent="Nachrückliste wird aus VisitPlan geladen …";form.append(info);
     let o;
-    try{o=await api("waitlist",{id:source.id,revision:source.revision,index,days,override:calOverride});}
+    try{o=await api("waitlist",{id:source.id,revision:source.revision,index,days,override:calOverride,prefs:prefs||null});}
     catch(e){info.textContent="Nachrückliste nicht verfügbar: "+e.message;return;}
     if(item!==source||version!==calRequest)return;
     info.textContent=o.existing.length?"Steht schon auf der Nachrückliste: "+o.existing.map(e=>e.summary+" · "+e.practitioner).join("; ")+". Ein zweiter Eintrag ist meist nicht nötig.":"";
@@ -297,7 +306,11 @@ function waitlistView(w,index,source,version,days){
     const problems=document.createElement("p");problems.className="hint";problems.textContent=(o.problems||[]).length?"Nicht alle Listen lesbar: "+o.problems.join(" "):"";
     form.append(field("Terminart",type),field("Behandler",doctor),field("frühestens",first),field("spätestens",last),field("dringend",urgent),vorname,name,keep,drop,state,problems);
     show();
-  });
+    // From the chat: marked at once when everything is clear, otherwise the form says what is missing.
+    if(prefs){keep.onclick();box.scrollIntoView({block:"center"});}
+  };
+  button.onclick=()=>task(()=>open(null));
+  waitOpeners.set(index,prefs=>open(prefs||{}));
   return box;
 }
 // A cancellation (J41): what John did with it, or the entries staff can free with one click.
@@ -328,7 +341,7 @@ function cancelView(w,index,source){
 async function loadCalendar(source,days,override){
   calOverride=override||null;
   if(draftBlock){try{el("draft").value=editableBase().replace(slotToken,"").trim();}catch(e){notice(e.message);return;}}
-  const version=++calRequest;picks.clear();waitPick=null;draftBlock="";previewOffer();
+  const version=++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";previewOffer();
   el("calendar").hidden=false;el("wishes").replaceChildren();el("more").hidden=true;
   el("calstatus").textContent="Terminanfrage wird geprüft …";
   try{
@@ -505,7 +518,7 @@ async function loadCalendar(source,days,override){
           section.append(name);
         }
       }
-      if(w.waitlist&&w.waitlist.offer)section.append(waitlistView(w,index,source,version,result.days));
+      if(w.waitlist)section.append(waitlistView(w,index,source,version,result.days));
       el("wishes").append(section);
     });
   }catch(e){if(version===calRequest){el("calstatus").textContent="Kalendersuche nicht verfügbar. "+e.message;}}

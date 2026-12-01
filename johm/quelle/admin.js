@@ -67,6 +67,8 @@ function renderOperation() {
       el("textarea", {rows: 2, on: {input: e => { s.mailboxes = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.mailboxes || []).join("\n"))]),
     el("label", {}, ["Fachgebiet der Praxis (hilft John, Dringlichkeit einzuordnen, z. B. „Gynäkologie und Geburtshilfe“) ",
       el("input", {type: "text", maxlength: 80, value: s.fachgebiet || "", on: {input: e => { s.fachgebiet = e.target.value; changed(); }}}), source("fachgebiet")]),
+    el("label", {}, [el("input", {type: "checkbox", checked: !!s.followup_links, on: {change: e => { s.followup_links = e.target.checked; changed(); }}}),
+      " Nachtrag mit Absage- und Verlegungslink an Patientinnen, deren Buchungsbestätigung die Links noch nicht hatte (höchstens 20 je Durchlauf, einmal je Termin) ", source("followup_links")]),
     el("label", {}, ["Terminarten für die Nachrückliste von VisitPlan (je Zeile „terminart=Kürzel“, z. B. vorsorge=KV; ohne Zeile nimmt John das Kürzel, das als freies Raster der Terminart eingetragen ist) ", source("visitplan_types"),
       el("textarea", {rows: 3, on: {input: e => { const m = {}; for (const line of e.target.value.split("\n")) { const [k, v] = line.split("=").map(x => (x || "").trim()); if (k && v) m[k] = v; } s.visitplan_types = m; changed(); }}},
         Object.entries(s.visitplan_types || {}).map(([k, v]) => k + "=" + v).join("\n"))]),

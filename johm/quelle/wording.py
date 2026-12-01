@@ -36,7 +36,14 @@ DE = {
  "wl_ok_sms":"Vielen Dank. Wird ein früherer Termin frei, bieten wir ihn Ihnen per E-Mail und per SMS an.",
  "wl_ok_only_sms":"Vielen Dank. Wird ein früherer Termin frei, bieten wir ihn Ihnen per SMS an.",
  "wl_off":"Wir haben Sie wie gewünscht von unserer Nachrückliste genommen.",
- "wl_end":"Möchten Sie nicht mehr auf der Nachrückliste stehen, genügt eine kurze Nachricht an uns."
+ "wl_end":"Möchten Sie nicht mehr auf der Nachrückliste stehen, genügt eine kurze Nachricht an uns.",
+ # J54: cancel or move a booked appointment with one click.
+ "cx_link":"Termin absagen", "mv_link":"Anderen Termin wünschen",
+ "cx_subject":"Terminabsage", "mv_subject":"Terminverlegung",
+ "cx_body":"Ich sage den Termin am {when} ab.", "mv_body":"Ich möchte den Termin am {when} verlegen. Besser passen würde mir:",
+ "change_hint":"Wenn Sie den Termin absagen oder verlegen möchten, genügt eine kurze Antwort auf diese Mail.",
+ "fu_subject":"Ihr Termin am {when}: absagen oder verlegen per Klick",
+ "fu_intro":"für Ihren Termin am {when} ({clinic}) können Sie jetzt mit einem Klick absagen oder um einen anderen Termin bitten. Der Termin gilt unverändert, solange Sie nichts tun."
 }
 EN = {
  "alternatives":"Please choose exactly one appointment per group.",
@@ -68,7 +75,13 @@ EN = {
  "wl_ok_sms":"Thank you. If an earlier appointment becomes available, we will offer it to you by email and text message.",
  "wl_ok_only_sms":"Thank you. If an earlier appointment becomes available, we will offer it to you by text message.",
  "wl_off":"As requested, we have removed you from our waiting list.",
- "wl_end":"If you no longer wish to be on the waiting list, a short message to us is enough."
+ "wl_end":"If you no longer wish to be on the waiting list, a short message to us is enough.",
+ "cx_link":"Cancel this appointment", "mv_link":"Ask for a different appointment",
+ "cx_subject":"Appointment cancellation", "mv_subject":"Appointment change",
+ "cx_body":"I cancel the appointment on {when}.", "mv_body":"I would like to move the appointment on {when}. A better time for me would be:",
+ "change_hint":"If you want to cancel or move the appointment, a short reply to this email is enough.",
+ "fu_subject":"Your appointment on {when}: cancel or move with one click",
+ "fu_intro":"for your appointment on {when} ({clinic}) you can now cancel or ask for a different appointment with one click. The appointment stays as it is unless you do something."
 }
 
 def translated(lang, values):

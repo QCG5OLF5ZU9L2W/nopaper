@@ -567,7 +567,9 @@ class Nachrueckliste(unittest.TestCase):
         self.assertEqual(m(self.wunsch(options=[{"date": "2027-03-30"}]))["why"], "erster freier Platz erst am 30.03.2027")
         for w, cfg, i in ((self.wunsch(pregnant=True), live, info), (self.wunsch(action="absagen"), live, info), (self.wunsch(kind="manuell"), live, info),
                           (self.wunsch(kind=A.ALL), live, info), (self.wunsch(), {"mode": "preview"}, info), (self.wunsch(), live, {"pregnancy": "reported"})):
-            self.assertEqual(m(w, cfg, i), {"offer": False})
+            self.assertFalse(m(w, cfg, i)["offer"])
+        self.assertEqual(m(self.wunsch(pregnant=True))["why"], "Schwangerschaft, Termin vergibt die MFA")
+        self.assertEqual(m(self.wunsch(), {"mode": "preview"})["why"], "nur im Livebetrieb")
 
     def test_eintrag_im_format_von_visitplan(self):
         dav = NachrueckDav()
@@ -663,6 +665,26 @@ class Nachrueckliste(unittest.TestCase):
         _, erstellt, entfernt, zeilen = self.nur_nachrueckliste(senden=False)
         self.assertEqual((len(erstellt), entfernt, zeilen), (1, ["https://cloud.example.org/w/neu.ics"], []))
 
+    def test_chat_anweisung_und_fakten(self):
+        ja = ["auf die Nachrückliste", "Bitte auf die Warteliste setzen", "Nachrücker", "nachrücker eintragen, Vorsorge bis Ende Januar", "Nachrückliste bitte"]
+        nein = ["Geht die Warteliste?", "Was ist die Nachrückliste?", "find alle Termine"]
+        self.assertEqual([bool(A.WAIT_COMMAND.search(s)) for s in ja + nein], [True] * len(ja) + [False] * len(nein))
+        self.assertTrue(A.WAIT_WORDS.search("Geht die Warteliste?"))
+        alt = (A.search, A.enabled)
+        A.enabled = lambda: True
+        A.search = lambda ctx, days=None, override=None: {"wishes": [
+            {"person": "Absenderin", "label": "Vorsorge", "waitlist": {"offer": True, "highlight": True, "why": "möchte nachrücken: „Falls kurzfristig etwas frei wird“"}},
+            {"person": "Mutter", "label": "Termin", "waitlist": {"offer": False, "why": "Schwangerschaft, Termin vergibt die MFA"}}]}
+        try:
+            fakten = A.waitlist_facts({})
+            antwort = A.waitlist_chat({}, None, "auf die Nachrückliste, dringend")
+        finally:
+            A.search, A.enabled = alt
+        self.assertIn("Wunsch 1 (Absenderin · Vorsorge): Nachrückliste empfohlen – möchte nachrücken", fakten)
+        self.assertIn("Wunsch 2 (Mutter · Termin): Nachrückliste nicht möglich – Schwangerschaft", fakten)
+        self.assertIn("„Warteliste“ meint hier die Nachrückliste", fakten)
+        self.assertEqual((antwort["waitlist"]["index"], antwort["waitlist"]["prefs"]["urgent"]), (0, True))
+
     def test_mobilnummer(self):
         self.assertEqual(A.mobile_number("0151 2345 6789"), ("0151 2345 6789", True))
         self.assertEqual(A.mobile_number("+49 30 1234567"), ("+49 30 1234567", False))  # Festnetz: keine SMS (J38)
@@ -677,7 +699,7 @@ class Antworten(unittest.TestCase):
 
     def setUp(self):
         self.kalender, self.bestaetigungen, self.post = [], [], {}
-        self.markiert, self.abgelegt = [], []
+        self.markiert, self.abgelegt, self.verweise = [], [], []
         self.freigebbar = True
         MODEL.update(reply=None, fail=False, calls=0)
         test = self
@@ -692,8 +714,9 @@ class Antworten(unittest.TestCase):
             def change(self, slot, code, action, **werte):
                 test.kalender.append((code, action, werte.get("name"), werte.get("phone"), werte.get("sms")))
 
-            def cancel_entry(self, slot, name):
-                test.kalender.append(("ABSAGE", name))
+            def cancel_entry(self, slot, name, freed=False, dry=False, note=""):
+                if not dry:
+                    test.kalender.append(("ABSAGE", name) if not freed else ("ABSAGE", name, "frei geworden"))
                 return test.freigebbar
 
             def free_entry(self, verweis):
@@ -740,8 +763,9 @@ class Antworten(unittest.TestCase):
         self.alt = (A.client, A.ack)
         A.client = lambda: Dav()
 
-        def bestaetigung(cfg, password, recipient, mid, lines, words):
+        def bestaetigung(cfg, password, recipient, mid, lines, words, links=None):
             test.bestaetigungen.append(lines)
+            test.verweise.append(links)
             nachricht = EmailMessage()
             nachricht["Message-ID"] = "<quittung@example.org>"
             nachricht.set_content("x")
@@ -1042,6 +1066,94 @@ class Antworten(unittest.TestCase):
         self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.T}]")
         A.maintain(self.postfach)
         self.assertEqual((geaendert[-1][2], self.zustand()), ("CANCELLED", "cancelled"))
+
+    # --- J54: absagen oder verlegen per Klick
+
+    def gebucht(self, beginn=None):
+        self.angebot((self.M, 0))
+        if beginn:
+            with contextlib.closing(A.journal()) as db, db:
+                slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+                slot["start"] = beginn
+                db.execute("UPDATE offer SET slot=?", (json.dumps(slot),))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.stand(), {self.M: "booked"})
+        self.post.clear(); self.bestaetigungen.clear(); self.abgelegt.clear(); A._links["next"] = 0
+
+    def link(self, verb, absender="Erika Beispiel <patientin@example.org>", text="Ich sage den Termin am Montag, 11.01.2027, 09:00 Uhr ab."):
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"] = absender, "praxis@example.org", "<link@example.org>"
+        nachricht["Subject"] = ("Terminabsage [ABSAGE " if verb == "ABSAGE" else "Terminverlegung [VERLEGEN ") + self.M + "]"
+        nachricht.set_content(text + "\n\nGesendet von meinem iPhone")
+        roh = nachricht.as_bytes()
+        self.post[3] = {b"INTERNALDATE": dt.datetime.now(), b"RFC822.SIZE": len(roh), b"BODY[]": roh}
+        A.maintain(self.postfach)
+
+    def test_bestaetigung_traegt_absage_und_verlegungslink(self):
+        self.angebot((self.M, 0))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        zeile, paare = self.verweise[0][0]
+        self.assertTrue(zeile.startswith("Wir bestätigen den Termin für Erika Beispiel"))
+        self.assertEqual([p[0] for p in paare], ["Termin absagen", "Anderen Termin wünschen"])
+        self.assertIn("%5BABSAGE%20" + self.M + "%5D", paare[0][1])
+        self.assertIn("%5BVERLEGEN%20" + self.M + "%5D", paare[1][1])
+        self.assertEqual(self.bestaetigungen[0][-1], wording.DE["change_hint"])
+        with contextlib.closing(A.journal()) as db:
+            self.assertEqual(db.execute("SELECT code FROM linked").fetchall()[0][0], self.M)
+
+    def test_absage_per_link_gibt_sofort_frei(self):
+        self.gebucht()
+        self.link("ABSAGE")
+        self.assertEqual((self.stand(), self.kalender[-1]), ({self.M: "cancelled"}, ("ABSAGE", "Erika Beispiel", "frei geworden")))
+        self.assertIn("wie gewünscht abgesagt", self.bestaetigungen[0][0])
+        self.assertTrue(self.hinweise()[-1].startswith("Absage per Link: Termin am Montag, 11.01.2027, 09:00 Uhr"))
+        self.assertIn((3, "Erledigt"), self.abgelegt)
+        A._links["next"] = 0
+        A.maintain(self.postfach)                                       # nur einmal
+        self.assertEqual(len(self.bestaetigungen), 1)
+
+    def test_absage_per_link_kurzfristig_vorbei_fremd(self):
+        jetzt = int(time.time())
+        self.gebucht(beginn=jetzt + 5 * 3600)
+        self.link("ABSAGE", text="Ich sage ab.")
+        self.assertTrue(self.hinweise()[-1].startswith("KURZFRISTIG FREI: "))
+        self.tearDown(); self.setUp()
+        self.gebucht(beginn=jetzt + 3 * 86400)
+        self.link("ABSAGE", absender="Fremd <fremd@example.org>")
+        self.assertEqual((self.stand(), self.bestaetigungen), ({self.M: "booked"}, []))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0]); slot["start"] = jetzt - 60
+            db.execute("UPDATE offer SET slot=?", (json.dumps(slot),))
+        self.post.clear(); A._links["next"] = 0
+        self.link("ABSAGE")
+        self.assertIn("nach Terminbeginn", self.hinweise()[-1])
+        self.assertEqual(self.stand(), {self.M: "booked"})
+
+    def test_verlegen_per_link_bleibt_bei_der_mfa(self):
+        self.gebucht()
+        self.link("VERLEGEN", text="Ich möchte den Termin am Montag, 11.01.2027, 09:00 Uhr verlegen. Besser passen würde mir: freitags")
+        self.assertEqual((self.stand(), self.bestaetigungen, self.abgelegt), ({self.M: "booked"}, [], []))
+        self.assertIn("Verlegungswunsch per Link", self.hinweise()[-1])
+
+    def test_nachtrag_fuer_alte_bestaetigungen(self):
+        self.gebucht()
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("DELETE FROM linked")
+        alt = A.settings
+        self.addCleanup(setattr, A, "settings", alt)
+        A._follow["next"] = 0
+        A.maintain(self.postfach)
+        self.assertEqual(self.bestaetigungen, [])                        # ab Werk aus
+        A.settings = lambda: dict(alt(), followup_links=True)
+        A._follow["next"] = 0
+        A.maintain(self.postfach)
+        self.assertTrue(self.bestaetigungen[0][0].startswith("für Ihren Termin am Montag, 11.01.2027, 09:00 Uhr"))
+        self.assertEqual([p[0] for p in self.verweise[-1][0][1]], ["Termin absagen", "Anderen Termin wünschen"])
+        A._follow["next"] = 0
+        A.maintain(self.postfach)
+        self.assertEqual(len(self.bestaetigungen), 1)                     # einmal je Termin
 
     # --- Absage als Antwort auf die Buchungsbestätigung
 

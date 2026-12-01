@@ -105,7 +105,8 @@ def vp_fill(ev,name,first,extra,note):
     values=dict(extra,name=name,vorname=first,anmerkung=note)
     ev_desc=vp_set(ev.get("DESCRIPTION",""),values)
     code=vp_code(ev)
-    for k in ("DESCRIPTION","SUMMARY","X-VISITPLAN-STATE","X-VISITPLAN-FREED","X-VISITPLAN-FREED-BY")+VP_PERSON:ev.pop(k,None)
+    # FREED and FREED-BY stay: VisitPlan clears them when it saves the booking and keeps the refill time (Abstimmung 30.11.2026).
+    for k in ("DESCRIPTION","SUMMARY","X-VISITPLAN-STATE")+VP_PERSON:ev.pop(k,None)
     ev.add("DESCRIPTION",ev_desc)
     ev.add("X-VISITPLAN-STATE","booked")
     ev.add("SUMMARY",(code+": "+" ".join(v for v in (first,name) if v)).strip()+("; "+note if note else ""))
@@ -350,8 +351,9 @@ class DAV:
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
-    def cancel_entry(self,slot,name):
-        """The patient cancels an appointment John booked: back to its raster, only if the entry still looks as it was booked."""
+    def cancel_entry(self,slot,name,freed=False,dry=False,note=""):
+        """The patient cancels an appointment John booked: back to its raster, only if the entry still looks as it was booked.
+        freed: visible as freed (J45, J54); dry: only check that it still looks so."""
         url=self.url(slot["cal"],slot["href"])
         raw,headers=self.request("GET",url)
         tag=headers.get("ETag","")
@@ -361,11 +363,18 @@ class DAV:
         for ev in cal.walk("VEVENT"):
             if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE"):continue
             if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY",""))!=expected:continue
+            if dry:return True
             if is_vp(ev):vp_clear(ev,(name+", " if name else "")+"Absage per Mail")
             else:
                 raster=re.match(r"\s*([^\s:]{1,12}:)",str(ev.get("SUMMARY","")))
                 if not raster:return False
-                self.clear_entry(ev,raster.group(1))
+                before=str(ev.get("COLOR",""))
+                self.clear_entry(ev,raster.group(1),note)
+                if freed:
+                    for k in ("COLOR","X-JOHM-RELEASED","X-JOHM-COLOR-BEFORE"):ev.pop(k,None)
+                    if self.cfg.get("freed_color"):ev.add("COLOR",self.cfg["freed_color"])
+                    ev.add("X-JOHM-RELEASED",datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+                    if before:ev.add("X-JOHM-COLOR-BEFORE",before)
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
