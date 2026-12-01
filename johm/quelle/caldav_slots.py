@@ -100,6 +100,12 @@ def vp_split(person):
     words=str(person or "").split()
     return (words[-1],(" ".join(words[:-1]))) if words else ("","")
 
+def keep_note(text,add=""):
+    """J36: the note of a slot without VisitPlan's "Reserviert bis …", plus a note that is not in it yet."""
+    parts=[p.strip() for p in str(text or "").split("·") if p.strip() and not p.strip().casefold().startswith("reserviert bis")]
+    if add and add.strip() and add.strip() not in parts:parts.append(add.strip())
+    return " · ".join(parts)
+
 def vp_fill(ev,name,first,extra,note):
     """Booked or reserved: template, state, hidden fields and title, as VisitPlan describes for a full write."""
     values=dict(extra,name=name,vorname=first,anmerkung=note)
@@ -201,6 +207,8 @@ class DAV:
         limits=f'start="{stamp(start)}" end="{stamp(end)}"'
         xml=f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><d:getetag/><c:calendar-data><c:expand {limits}/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range {limits}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>'
         blocked=[]; busy={}; slots=[]
+        # J61: every appointment-like entry by day, raster and calendar, free or booked. Tells "nothing planned yet" from "full".
+        self.planned=set()
         for name,entry in self.calendars.items():
             busy[name]=[]
             raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
@@ -220,6 +228,10 @@ class DAV:
                         blocked.append((a,b));continue
                     if entry.get("blocks_only"):continue
                     if any(k in ev for k in ("RRULE","RDATE")):raise ValueError("Server hat Serie nicht expandiert.")
+                    if 300<=b-a<=14400:
+                        lead=re.match(r"\s*([^\s:]{1,15}:)",norm(vp_code(ev)+":") if is_vp(ev) else title)
+                        raster=title if title in {norm(k) for k in self.cfg["free_titles"]} else lead.group(1) if lead else ""
+                        self.planned.add((datetime.fromtimestamp(a,self.zone).date().isoformat(),raster,entry["label"]))
                     owned=held and str(ev.get("X-JOHM-CODE",""))==held
                     if (not owned and title not in {norm(k) for k in self.cfg["free_titles"]}) or not 300<=b-a<=14400 or ev.get("ATTENDEE") or ev.get("ORGANIZER"):
                         busy[name].append((a,b));continue
@@ -456,9 +468,10 @@ class DAV:
                         a,b=interval(ev,self.zone)
                         hits.append((name,row.findtext(D+"href"),a,b))
         return hits[0] if len(hits)==1 else None
-    def held_slot(self,cal,href,action,start,by=""):
+    def held_slot(self,cal,href,action,start,by="",note=""):
         """VisitPlan holds the slot for a waiter (name in the template, Anmerkung "Reserviert bis …").
-        confirm: the note goes, the booking stays. release: the template is emptied, the slot is free again."""
+        confirm: "Reserviert bis …" goes, the booking and other notes stay, note joins them (J36). release: the template is
+        emptied, the slot is free again."""
         url=self.url(cal,href)
         raw,headers=self.request("GET",url)
         tag=headers.get("ETag","")
@@ -467,11 +480,13 @@ class DAV:
         ev=next((e for e in cal_.walk("VEVENT") if is_vp(e) and interval(e,self.zone)[0]==start),None)
         if ev is None or vp_free(ev):return False
         if action=="confirm":
-            desc=vp_set(ev.get("DESCRIPTION",""),{"anmerkung":""})
+            # J36: only the line "Reserviert bis …" goes; what else stands in the note stays, and the note of the entry joins it.
+            desc=vp_set(ev.get("DESCRIPTION",""),{"anmerkung":keep_note(vp_fields(ev.get("DESCRIPTION","")).get("anmerkung",""),note)})
             for k in ("DESCRIPTION","X-VISITPLAN-NOTE"):ev.pop(k,None)
             ev.add("DESCRIPTION",desc)
             ev.pop("SUMMARY",None);f=vp_fields(desc)
-            ev.add("SUMMARY",vp_code(ev)+": "+" ".join(v for v in (f.get("vorname",""),f.get("name","")) if v))
+            if f.get("anmerkung"):ev.add("X-VISITPLAN-NOTE",f["anmerkung"])
+            ev.add("SUMMARY",vp_code(ev)+": "+" ".join(v for v in (f.get("vorname",""),f.get("name","")) if v)+("; "+f["anmerkung"] if f.get("anmerkung") else ""))
         else:vp_clear(ev,by)
         ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
         self.request("PUT",url,cal_.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
@@ -567,7 +582,8 @@ class DAV:
                 stamp=datetime.fromtimestamp(until_ts,self.zone).strftime("Reserviert bis %d.%m.%Y %H:%M") if until_ts else ""
                 ev.add("X-JOHM-ORIGINAL",vp_code(ev)+":")
                 ev.add("X-JOHM-CODE",code)
-                vp_fill(ev,last,first,{"email":email or (person if "@" in person else "")},stamp)
+                # J36: the note from the mail is visible while the slot is held; the booking writes it alone.
+                vp_fill(ev,last,first,{"email":email or (person if "@" in person else "")}," · ".join(x for x in (stamp,note) if x))
             else:
                 if str(ev.get("X-JOHM-CODE",""))!=code or fingerprint()!=expected:
                     raise ValueError("Reservierung manuell geändert. Bitte prüfen.")

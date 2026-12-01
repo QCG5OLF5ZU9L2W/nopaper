@@ -234,11 +234,12 @@ def stamp(when=None):
     return (when or dt.datetime.now(dt.timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
 
 
-def new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone="", consent=None, extra=None):
-    """A waiting-list entry in VisitPlan's format, with consent for offers by mail and SMS still "nein"."""
+def new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone="", consent=None, extra=None, note=""):
+    """A waiting-list entry in VisitPlan's format, with consent for offers by mail and SMS still "nein".
+    note: the Anmerkung, one line (J36: "Zusatz: …")."""
     uid = "johm-" + secrets.token_hex(12)
     mail, sms = consent or ("nein", "nein")
-    desc = "\n".join(f + ": " + v for f, v in zip(FIELDS, (name, vorname, phone, email, mail, sms, "")))
+    desc = "\n".join(f + ": " + v for f, v in zip(FIELDS, (name, vorname, phone, email, mail, sms, " ".join(str(note or "").split())[:200])))
     now = stamp()
     props = []
     for n, p, v in (("UID", "", uid), ("DTSTAMP", "", now), ("CREATED", "", now), ("SUMMARY", "", kind + ": " + " ".join(x for x in (vorname, name) if x)),
@@ -252,11 +253,11 @@ def new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone=
 
 # ---------------------------------------------------------------- Lesen und Schreiben
 
-def create(dav, plan, code, kind, pid, first, last, urgent, name, vorname, email, phone="", consent=None, extra=None):
+def create(dav, plan, code, kind, pid, first, last, urgent, name, vorname, email, phone="", consent=None, extra=None, note=""):
     """Write the entry into the list of the year of its latest date. Returns its address."""
     who = (practitioner(plan, pid) or {}).get("name", "")
     url = waitlist_for(dav, plan, pid, int(last[:4]))
-    uid, body = new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone, consent, extra)
+    uid, body = new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone, consent, extra, note)
     target = url + uid + ".ics"
     call(dav, "PUT", target, body, {"Content-Type": "text/calendar; charset=utf-8", "If-None-Match": "*"}, "Eintrag in die Nachrückliste",
          {403: f"Die Nachrückliste von {who} ist dem Konto „{dav.cfg.get('username', '')}“ nur lesend freigegeben (403). In Nextcloud Bearbeitungsrecht geben.",

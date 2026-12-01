@@ -1,12 +1,20 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J60 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J61 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Freie Antworten auf Johns Mails über das Modell mit Beleg** (J58, 2026-12-01): wo kein Link greift, liest das Modell die Antwort auf eine Mail von John und liefert eine Handlung mit wörtlichem Beleg; ausgeführt wird wie beim Link, Unklares bleibt bei der MFA.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
-- **Hinweis auf einen angehängten Zusatztermin** (Teil 2 von J36, 2026-11-30).
+- **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.6 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („bau mal bitte“). Nur offline geprüft.
+
+- **Zusatzleistung als Vermerk im Termin** (J36 Teil 2): „inklusive Ultraschall“ und Ähnliches erkennt John nur mit wörtlichem Beleg aus der Mail. Die MFA sieht den Zusatz und ein vorbelegtes Feld „Vermerk im Termin“; der Vermerk steht in der Reservierung, nach der Buchung in der Anmerkung, auf der Nachrückliste und beim Nachrücken im neuen Termin. Die Patientin liest „Ihren Wunsch „…“ haben wir im Termin vermerkt.“, ohne Kostenhinweis.
+- **Nachrückliste nur, wo sie passt** (J61): Ein Wunschzeitraum nach der Suchgrenze heißt jetzt „nicht durchsucht“ statt „kein passender Platz“, und die Nachrückliste wird nicht empfohlen; ebenso, wenn im Zeitraum noch keine Sprechzeiten angelegt sind. Liegt der Wunsch später, beginnt die Suche dort.
+- Beim Ja eines Nachrückers entfernt John aus der Anmerkung des Platzes nur „Reserviert bis …“.
 
 ## 0.10.5 (2026-12-01)
 

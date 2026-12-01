@@ -91,9 +91,10 @@ class Suche(unittest.TestCase):
         self.plaetze, self.merkmale, self.schwanger, self.wuensche = [], [], "none", []
         self.alt_dt, A.dt = A.dt, types.SimpleNamespace(datetime=FesteZeit, timedelta=dt.timedelta, date=dt.date, time=dt.time)
         self.alt = {name: getattr(A, name) for name in ("client", "wishes", "reading", "wording", "offered_before", "time")}
+        self.cfg, self.geplant, self.gesucht = CFG, None, []
         A.client = lambda: types.SimpleNamespace(
-            zone=ZONE, cfg=CFG, agenda=lambda a, b: [],
-            scan=lambda a, b: sorted((dict(p) for p in self.plaetze if a <= p["start"] < b), key=lambda p: p["start"]))
+            zone=ZONE, cfg=self.cfg, agenda=lambda a, b: [], planned=self.geplant,
+            scan=lambda a, b: self.gesucht.append((a, b)) or sorted((dict(p) for p in self.plaetze if a <= p["start"] < b), key=lambda p: p["start"]))
         A.wishes = lambda *args: [dict(w) for w in self.wuensche]
         A.reading = types.SimpleNamespace(analyse=lambda ctx: {
             "pregnancy": self.schwanger, "translation": "", "lang": "de", "appointment": "new", "hits": self.merkmale})
@@ -174,6 +175,57 @@ class Suche(unittest.TestCase):
         self.plaetze = [platz("termin:", 2027, 2, 4, 8, 0), platz("termin:", 2027, 2, 4, 8, 15), platz("termin:", 2027, 2, 5, 8, 0)]
         wunsch = self.suche({"date_from": "2027-02-04", "date_to": "2027-02-04"}, tage=30)["wishes"][0]
         self.assertEqual([o["time"] for o in wunsch["options"]], ["08:00", "08:15"])
+
+    # --- J61: Suchgrenze und noch nicht geplante Zeiträume
+
+    def test_wunsch_hinter_der_suchgrenze_ist_nicht_durchsucht_und_keine_nachrueckliste(self):
+        self.cfg = dict(CFG, max_days_mfa=60)
+        self.wuensche = [self.wunsch(date_from="2027-05-21", date_to="2027-06-10", doctors=["Dr. Beispiel"])]
+        self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0)]
+        wunsch = self.suche(tage=60)["wishes"][0]
+        self.assertEqual(wunsch["options"], [])
+        self.assertEqual(wunsch["coverage"]["state"], "beyond")
+        self.assertIn("nach der Suchgrenze (Obergrenze 60 Tage, gesucht bis 26.01.2027)", wunsch["coverage"]["text"])
+        self.assertFalse(wunsch["waitlist"]["offer"])
+        self.assertIn("nicht durchsucht", wunsch["waitlist"]["why"])
+        self.assertIn("Wunschzeitraum nicht durchsucht", A.availability_answer({"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org"}, 60))
+
+    def test_suche_beginnt_am_wunschzeitraum_auch_hinter_drei_monaten(self):
+        # Vorher begann die Suche heute und endete nach drei Monaten, vor dem Wunschzeitraum.
+        self.wuensche = [self.wunsch(date_from="2027-05-21", date_to="2027-06-10")]
+        self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0), platz("termin:", 2027, 5, 25, 8, 0)]
+        wunsch = self.suche(tage=60)["wishes"][0]
+        self.assertEqual([o["date"] for o in wunsch["options"]], ["2027-05-25"])
+        self.assertEqual(wunsch["coverage"], {})
+        self.assertEqual(min(a for a, b in self.gesucht), stempel(2027, 5, 21, 0, 0))
+        # Nur „ab …“: gesucht wird ab dem Tag über die übliche Zahl von Tagen.
+        self.gesucht.clear()
+        self.wuensche = [self.wunsch(date_from="2027-05-21")]
+        self.assertEqual([o["date"] for o in self.suche(tage=60)["wishes"][0]["options"]], ["2027-05-25"])
+        self.assertEqual(self.gesucht[0][1], stempel(2027, 7, 20, 0, 0))
+
+    def test_wunsch_teilweise_hinter_der_grenze(self):
+        self.cfg = dict(CFG, max_days_mfa=60)
+        self.wuensche = [self.wunsch(date_from="2027-01-20", date_to="2027-02-10")]
+        self.plaetze = []
+        wunsch = self.suche(tage=60)["wishes"][0]
+        self.assertEqual(wunsch["coverage"]["state"], "partial")
+        self.assertIn("nur bis 26.01.2027 durchsucht", wunsch["coverage"]["text"])
+        self.assertEqual((wunsch["waitlist"]["offer"], wunsch["waitlist"]["highlight"]), (True, False))
+
+    def test_noch_keine_sprechzeiten_angelegt_ist_kein_fall_fuer_die_nachrueckliste(self):
+        self.wuensche = [self.wunsch(date_from="2027-03-01", date_to="2027-03-10", doctors=["Dr. Beispiel"])]
+        # Im Zeitraum nur Plätze von Dr. Muster: für Dr. Beispiel nichts angelegt.
+        self.geplant = {("2027-03-02", "stermin:", "B"), ("2027-02-26", "termin:", "A")}
+        wunsch = self.suche()["wishes"][0]
+        self.assertEqual(wunsch["coverage"]["state"], "empty")
+        self.assertEqual(wunsch["coverage"]["text"], "Im Wunschzeitraum sind noch keine Sprechzeiten angelegt für Dr. Beispiel")
+        self.assertFalse(wunsch["waitlist"]["offer"])
+        # Angelegt, aber belegt: dann ist die Nachrückliste das Richtige.
+        self.geplant.add(("2027-03-05", "termin:", "A"))
+        wunsch = self.suche()["wishes"][0]
+        self.assertEqual(wunsch["coverage"], {})
+        self.assertEqual(wunsch["waitlist"]["why"], "im Wunschzeitraum nichts frei")
 
     def test_dringend_waehlt_die_akutplaetze_mit_eigener_frist(self):
         self.merkmale = [{"id": "urgent", "state": "reported", "label": "Dringend", "evidence": "starke Schmerzen"}]
@@ -448,6 +500,35 @@ class Kalender(unittest.TestCase):
         self.assertNotIn("Abgesagt per Mail", ev["DESCRIPTION"])
         self.assertNotIn("X-VISITPLAN-PERSON", ev)
 
+    def test_visitplan_vermerk_zusatz_in_reservierung_und_buchung(self):
+        # J36 Teil 2: Reservierung zeigt Frist und Zusatz, die Buchung nur noch den Zusatz.
+        platz_vp = self.visitplan()
+        frist = C.instant(dt.datetime(2027, 2, 2, 9, 0), self.dav.zone)
+        self.dav.change(platz_vp, "C0DE000002", "hold", name="Erika Beispiel · Vorsorge", until="02.02. 09:00", until_ts=frist,
+                        email="erika@example.org", note="Zusatz: Ultraschall (laut Mail)")
+        ev = self.ereignis()
+        self.assertEqual(C.vp_fields(ev["DESCRIPTION"])["anmerkung"], "Reserviert bis 02.02.2027 09:00 · Zusatz: Ultraschall (laut Mail)")
+        self.dav.change(platz_vp, "C0DE000002", "book", name="Erika Beispiel", phone="0151 000000", sms="ja", expected=C.vp_fingerprint(ev),
+                        note="Zusatz: Ultraschall (laut Mail)")
+        ev = self.ereignis()
+        self.assertEqual((ev["SUMMARY"], C.vp_fields(ev["DESCRIPTION"])["anmerkung"], str(ev["X-VISITPLAN-NOTE"])),
+                         ("KV: Erika Beispiel; Zusatz: Ultraschall (laut Mail)", "Zusatz: Ultraschall (laut Mail)", "Zusatz: Ultraschall (laut Mail)"))
+
+    def test_scan_merkt_sich_angelegte_sprechzeiten(self):
+        # J61: freie und belegte Plätze zählen als angelegt, mit Raster und Kalender.
+        platz_vp = self.visitplan()
+        self.eintrag("UID:t2", "DTSTART:20270205T090000", "DTEND:20270205T091500", "SUMMARY:Termin: Erika Beispiel")
+        belegt = self.ablage[self.url]
+        self.visitplan()
+        frei = self.ablage[self.url]
+        antwort = lambda daten: ("<d:response><d:href>" + self.href + "</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><c:calendar-data>"
+                                 + daten.decode().replace("&", "&amp;").replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>")
+        self.dav.request = lambda methode, url, body=None, headers=None: (
+            ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + (antwort(frei) + antwort(belegt) if url.endswith("termine_a/") else "")
+             + "</d:multistatus>").encode(), {})
+        self.dav.scan(platz_vp["start"] - 86400, platz_vp["start"] + 3 * 86400)
+        self.assertEqual(self.dav.planned, {("2027-02-04", "kv:", "A"), ("2027-02-05", "termin:", "A")})
+
     def test_visitplan_eintraege_setzt_die_absage_im_titel_nie_zurueck(self):
         self.eintrag("SUMMARY:ABSAGEN · KV: Erika Muster", "X-VISITPLAN-KIND:slot", "X-VISITPLAN-STATE:cancel")
         self.assertEqual(self.dav.reset_cancelled("termine_a", self.href), [])
@@ -517,6 +598,21 @@ class Wochen(unittest.TestCase):
         self.assertEqual((w["kind"], w["weekdays"], w["from"], w["exceptions"]), ("allgemein", [1, 2], "", {"2027-03-08": None, "2027-03-16": ["11:00", ""]}))
         self.assertEqual(w["hint"], "01.03.2027–31.03.2027 Mo 08:45–18:00; Di 13:30–18:00 nicht am 08.03.2027 16.03.2027 ab 11:00")
         self.assertEqual(falsch["kind"], "manuell")                         # ungültiges Fenster: wie bisher manuell
+
+    def test_zusatz_lesen(self):
+        # J36 Teil 2: Das Modell nennt den Zusatz mit Beleg; ein erfundener Beleg fällt weg.
+        alt = A.HTTP
+        zeile = {"person": "Absenderin", "art": "vorsorge", "aktion": "neu", "jahr": 0, "schwanger": "nein", "arzt": [], "wochentage": [],
+                 "wochentage_fest": False, "tag": 0, "monat": 0, "datum_von": "", "datum_bis": "", "von": "", "bis": "", "zeit_sonstig": False,
+                 "alt_datum": "", "alt_uhrzeit": "", "zusatz": [{"was": "Ultraschall", "beleg": "gern mit Ultraschall"}, {"was": "Impfung", "beleg": "und eine Impfung"}]}
+        antwort = json.dumps({"done": True, "message": {"content": json.dumps({"termine": [zeile], "weitere_anliegen": False, "nachruecken": ""})}}).encode()
+        A.HTTP = types.SimpleNamespace(open=lambda *a, **k: contextlib.closing(io.BytesIO(antwort)))
+        try:
+            w = A.read_wishes("Bitte einen Vorsorgetermin, gern mit Ultraschall.", self.MONTAG, CFG, True)[0]
+        finally:
+            A.HTTP = alt
+        self.assertEqual(w["extras"], [{"what": "Ultraschall", "quote": "gern mit Ultraschall"}])
+        self.assertIn("zusatz", A.WISH_SCHEMA["properties"]["termine"]["items"]["required"])
 
     def test_lesen_ersetzt_die_falsch_gezaehlte_woche(self):
         alt = A.HTTP
@@ -668,7 +764,7 @@ class Nachrueckliste(unittest.TestCase):
         altn = {n: getattr(N, n) for n in ("create", "remove")}
         A.search, A.client, A.enabled = (lambda ctx, days=None, override=None: fresh), (lambda: dav), (lambda: True)
         A.mailbox_sender = lambda: "Praxis <praxis@example.org>"
-        N.create = lambda *a: erstellt.append(a) or "https://cloud.example.org/w/neu.ics"
+        N.create = lambda *a, **k: erstellt.append(a + ((k["note"],) if k.get("note") else ())) or "https://cloud.example.org/w/neu.ics"
         N.remove = lambda d, url: entfernt.append(url)
         try:
             msg = EmailMessage()
@@ -756,7 +852,7 @@ class Antworten(unittest.TestCase):
 
     def setUp(self):
         self.kalender, self.bestaetigungen, self.post = [], [], {}
-        self.markiert, self.abgelegt, self.verweise = [], [], []
+        self.markiert, self.abgelegt, self.verweise, self.vermerke = [], [], [], []
         self.uids, self.gehalten, self.altfrei, self.kontakt = {}, True, True, "ok"
         self.freigebbar = True
         MODEL.update(reply=None, fail=False, calls=0)
@@ -771,6 +867,7 @@ class Antworten(unittest.TestCase):
 
             def change(self, slot, code, action, **werte):
                 test.kalender.append((code, action, werte.get("name"), werte.get("phone"), werte.get("sms")))
+                test.vermerke.append((action, werte.get("note", "")))
 
             def cancel_entry(self, slot, name, freed=False, dry=False, note=""):
                 if not dry:
@@ -788,8 +885,9 @@ class Antworten(unittest.TestCase):
             def find_uid(self, uid):
                 return test.uids.get(uid)
 
-            def held_slot(self, cal, href, action, start, by=""):
+            def held_slot(self, cal, href, action, start, by="", note=""):
                 test.kalender.append(("GEHALTEN", action, start))
+                test.vermerke.append(("gehalten " + action, note))
                 return test.gehalten
 
             def release_uid(self, uid, start, name, by):
@@ -1247,7 +1345,7 @@ class Antworten(unittest.TestCase):
         alt = {n: getattr(N, n) for n in ("planning", "create", "change", "list_url", "entries", "call")}
         self.addCleanup(lambda: [setattr(N, n, v) for n, v in alt.items()])
         N.planning = lambda dav, fresh=False: plan
-        N.create = lambda *a: erstellt.append(a) or "https://cloud.example.org/w/neu.ics"
+        N.create = lambda *a, **k: erstellt.append(a + ((k["note"],) if k.get("note") else ())) or "https://cloud.example.org/w/neu.ics"
         N.change = lambda dav, url, fields=None, status=None, due=None, extra=None, drop=(): geaendert.append((status, due, extra, tuple(drop))) or {}
         return erstellt, geaendert
 
@@ -1293,14 +1391,14 @@ class Antworten(unittest.TestCase):
         for betreff in ("Terminbestätigung [OK NR ABCDEF0123]", "Terminbestätigung [OKNR ABCDEF0123]", "Terminbestätigung [OK+NR ABCDEF0123]"):
             self.assertEqual((A.subject_commands(betreff), A.nr_codes(betreff)), ({"ABCDEF0123": "OK"}, {"ABCDEF0123"}))
 
-    def nachruecker_angebot(self, halten=True):
+    def nachruecker_angebot(self, halten=True, anmerkung=""):
         erstellt, geaendert = self.nachrueck_attrappen()
         start = stempel(2027, 1, 12, 10, 30)
         bisher = stempel(2027, 1, 22, 9, 0)
         props = []
         for n, v in (("STATUS", "IN-PROCESS"), ("X-VISITPLAN-OFFER", "vp-frei"), ("X-VISITPLAN-OFFER-UNTIL", "20270111T170000Z"),
                      ("X-VISITPLAN-HOLDS", "vp-alt" if halten else ""), ("X-VISITPLAN-HOLDS-AT", "20270122T080000Z" if halten else ""),
-                     ("DESCRIPTION", "Name: Beispiel\nVorname: Erika\nE-Mail: patientin@example.org\nAngebot per Mail: ja")):
+                     ("DESCRIPTION", "Name: Beispiel\nVorname: Erika\nE-Mail: patientin@example.org\nAngebot per Mail: ja\nAnmerkung: " + anmerkung)):
             N.put(props, n, v)
         N.list_url = lambda dav, key, who: "https://cloud.example.org/liste/"
         N.entries = lambda dav, url: [("/liste/w1.ics", props)]
@@ -1360,6 +1458,12 @@ class Antworten(unittest.TestCase):
         self.bestaetigungen.clear()
         self.nr_antwort("NO", code, stempel(2027, 1, 11, 10, 5))           # zweiter Klick: erste Entscheidung gilt
         self.assertEqual(self.bestaetigungen[0], ["Sie haben auf dieses Angebot bereits geantwortet.", "Für Sie gilt jetzt: Dienstag, 12. Januar, um 10:30 Uhr."])
+
+    def test_nachruecker_bringt_den_zusatz_in_den_neuen_termin(self):
+        # J36: der Vermerk aus dem Listeneintrag steht nach dem Ja im gebuchten Platz.
+        self.nachruecker_angebot(anmerkung="Rollstuhl · Zusatz: Ultraschall (laut Mail)")
+        self.nr_antwort("OK", self.angebotscode()[0], stempel(2027, 1, 11, 10, 0))
+        self.assertIn(("gehalten confirm", "Zusatz: Ultraschall (laut Mail)"), self.vermerke)
 
     def test_nachruecker_behaelt_zu_spaet_und_alter_termin_geaendert(self):
         geaendert = self.nachruecker_angebot()
@@ -1547,7 +1651,7 @@ class Antworten(unittest.TestCase):
 
     # --- Verlegung: Der bisherige Termin wird beim Senden des Angebots freigegeben.
 
-    def senden(self, alt="alt1", absenden=True):
+    def senden(self, alt="alt1", absenden=True, zusatz=None, vermerk=None):
         """Stellt den Versand eines Angebots nach: ein gewählter Platz, dazu die Wahl des bisherigen Termins."""
         test = self
         start = stempel(2027, 1, 12, 9, 0)
@@ -1558,14 +1662,16 @@ class Antworten(unittest.TestCase):
         A.client = lambda: dav
         wunsch = dict(A.blank_wish("Absenderin"), kind="vorsorge", label="Vorsorge", action="verschieben",
                       options=[{"id": "neu1", "start": start}], old_options=[{"id": "alt1", "label": "…"}], old_pick="alt1",
-                      old_refs={"alt1": {"cal": "termine_a", "href": "/x.ics", "start": stempel(2027, 2, 4, 10, 15), "title": "Termin: Erika Beispiel"}})
+                      old_refs={"alt1": {"cal": "termine_a", "href": "/x.ics", "start": stempel(2027, 2, 4, 10, 15), "title": "Termin: Erika Beispiel"}},
+                      extras=zusatz or [], note=A.extras_note(zusatz or []))
         frist = int(time.time()) // 60 * 60 + 3600
         alt_suche, A.search = A.search, lambda ctx, days, override: {"wishes": [wunsch], "lang": "de"}
-        alt_wechsel, type(dav).change = type(dav).change, lambda self, slot, code, action, **w: test.kalender.append((code, action)) or "fp"
+        alt_wechsel, type(dav).change = type(dav).change, lambda self, slot, code, action, **w: test.kalender.append((code, action)) or test.vermerke.append((action, w.get("note", ""))) or "fp"
         nachricht = EmailMessage(policy=policy.default)
         nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "praxis@example.org", "Erika Beispiel <patientin@example.org>", "<neu@example.org>"
         nachricht.set_content("Guten Tag Frau Beispiel,\n\n[[JOHM_TERMINE]]\n\nFreundliche Grüße\nIhr Praxisteam")
-        wahl = [{"id": "neu1", "index": 0, "days": 60, "deadline": frist, "person": "Absenderin", "kind": "vorsorge", "year": 0, "name": "", "old": alt}]
+        wahl = [dict({"id": "neu1", "index": 0, "days": 60, "deadline": frist, "person": "Absenderin", "kind": "vorsorge", "year": 0, "name": "", "old": alt},
+                     **({} if vermerk is None else {"note": vermerk}))]
         try:
             with A.prepare(wahl, {"source": "9-9", "sender": "Erika Beispiel <patientin@example.org>"}, nachricht, "patientin@example.org") as angenommen:
                 vorher = [eintrag for eintrag in self.kalender if eintrag[0] == "ALT"]
@@ -1626,6 +1732,45 @@ class Antworten(unittest.TestCase):
         A.maintain(self.postfach)
         self.assertEqual(len(self.hinweise()), 1)
 
+    # --- J36 Teil 2: Zusatzleistung als Vermerk im Termin
+
+    ZUSATZ = [{"what": "Ultraschall", "quote": "gern zusammen mit einem Ultraschall"}]
+
+    def test_zusatz_steht_in_reservierung_buchung_und_angebot(self):
+        nachricht, _ = self.senden(zusatz=self.ZUSATZ)
+        self.assertEqual(self.vermerke, [("hold", "Zusatz: Ultraschall (laut Mail)")])
+        text = nachricht.get_body(("plain",)).get_content()
+        self.assertIn("Ihren Wunsch „Ultraschall“ haben wir im Termin vermerkt.", text)
+        self.assertIn("im Termin vermerkt", nachricht.get_body(("html",)).get_content())
+        self.assertNotIn("Kosten", text)
+        with contextlib.closing(A.journal()) as db:
+            code = db.execute("SELECT code FROM offer").fetchone()["code"]
+        # Die Patientin bestätigt per Link: Der Vermerk wird mit der Buchung geschrieben.
+        A.client().cfg["reply_folders"] = ["INBOX"]
+        self.vermerke.clear()
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {code}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.vermerke, [("book", "Zusatz: Ultraschall (laut Mail)")])
+
+    def test_zusatz_von_der_mfa_geaendert_oder_geleert(self):
+        nachricht, _ = self.senden(zusatz=self.ZUSATZ, vermerk="Ultraschall, 10 Minuten mehr einplanen")
+        self.assertEqual(self.vermerke, [("hold", "Zusatz: Ultraschall, 10 Minuten mehr einplanen")])
+        # Der interne Vermerk geht nicht an die Patientin, nur ihr eigener Wunsch.
+        text = nachricht.get_body(("plain",)).get_content()
+        self.assertIn("Ihren Wunsch „Ultraschall“", text)
+        self.assertNotIn("10 Minuten", text)
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("DELETE FROM offer")
+        self.vermerke.clear()
+        nachricht, _ = self.senden(zusatz=self.ZUSATZ, vermerk="  ")
+        self.assertEqual(self.vermerke, [("hold", "")])
+        self.assertNotIn("vermerkt", nachricht.get_body(("plain",)).get_content())
+
+    def test_ohne_zusatz_kein_vermerk_und_kein_satz(self):
+        nachricht, _ = self.senden()
+        self.assertEqual(self.vermerke, [("hold", "")])
+        self.assertNotIn("vermerkt", nachricht.get_body(("plain",)).get_content())
+
     def test_verlauf_haelt_jeden_statuswechsel_fest(self):
         self.angebot((self.M, 0))
         self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
@@ -1634,6 +1779,40 @@ class Antworten(unittest.TestCase):
             verlauf = [(zeile["was"], zeile["now"]) for zeile in db.execute("SELECT was,now FROM history WHERE code=? ORDER BY rowid", (self.M,))]
         self.assertEqual(verlauf[-3:], [("sent", "confirming"), ("confirming", "ack_pending"), ("ack_pending", "booked")])
 
+
+
+class Zusatz(unittest.TestCase):
+    """J36 Teil 2: Zusatzleistungen erkennen, nur mit Beleg aus der Mail, und als Vermerk führen."""
+
+    MAIL = "Guten Tag,\nich hätte gern einen Vorsorgetermin im März, gern zusammen mit einem Ultraschall.\n\nViele Grüße\n\n> Früher: inklusive Beratung"
+
+    def test_nur_mit_beleg_aus_dem_eigenen_text(self):
+        z = lambda *zeilen: A.extras_of(list(zeilen), self.MAIL)
+        self.assertEqual(z({"was": "Ultraschall", "beleg": "gern zusammen mit einem  Ultraschall"}),
+                         [{"what": "Ultraschall", "quote": "gern zusammen mit einem Ultraschall"}])
+        self.assertEqual(z({"was": "Knochendichte", "beleg": "Knochendichte gewünscht"}), [])        # Beleg steht nicht in der Mail
+        self.assertEqual(z({"was": "Beratung", "beleg": "inklusive Beratung"}), [])                      # nur im Zitat
+        # Ein Name, der nicht im Beleg steht, wird durch den Beleg ersetzt; doppelte fallen weg; höchstens drei.
+        self.assertEqual(z({"was": "Sonografie", "beleg": "mit einem Ultraschall"})[0]["what"], "mit einem Ultraschall")
+        self.assertEqual(len(z(*[{"was": "Ultraschall", "beleg": "Ultraschall"}] * 2)), 1)
+        self.assertEqual(len(z(*({"was": w, "beleg": w} for w in ("Vorsorgetermin", "Ultraschall", "März", "Guten Tag")))), 3)
+        self.assertEqual(A.extras_of("unsinn", self.MAIL), [])
+        self.assertEqual(A.extras_of([{"was": 3, "beleg": None}], self.MAIL), [])
+        self.assertEqual(A.extras_note(z({"was": "Ultraschall", "beleg": "einem Ultraschall"})), "Ultraschall (laut Mail)")
+        self.assertEqual(A.note_field("  zwei\n Zeilen "), "zwei Zeilen")
+        self.assertEqual(len(A.note_field("x" * 300)), 120)
+
+    def test_anmerkung_in_visitplan(self):
+        self.assertEqual(C.keep_note("Reserviert bis 03.12.2027 18:00 · Zusatz: Ultraschall", "Zusatz: Ultraschall"), "Zusatz: Ultraschall")
+        self.assertEqual(C.keep_note("Reserviert bis 03.12.2027 18:00", "Zusatz: Ultraschall"), "Zusatz: Ultraschall")
+        self.assertEqual(C.keep_note("Rollstuhl · reserviert bis 03.12.2027 18:00", ""), "Rollstuhl")
+        self.assertEqual(A.entry_extra("Rollstuhl · Zusatz: Ultraschall (laut Mail)"), "Zusatz: Ultraschall (laut Mail)")
+        self.assertEqual(A.entry_extra(""), "")
+        dav = NachrueckDav()
+        url = N.create(dav, N.planning(dav), "C0DE00000B", "KV", "p1", "2027-03-01", "2027-03-31", False, "Beispiel", "Erika", "erika@example.org",
+                       note="Zusatz: Ultraschall (laut Mail)")
+        _, props, _ = N.todo_part(dav.ablage[url])
+        self.assertEqual(N.template_get(N.get(props, "DESCRIPTION"))["Anmerkung"], "Zusatz: Ultraschall (laut Mail)")
 
 
 class Weiterleiten(unittest.TestCase):

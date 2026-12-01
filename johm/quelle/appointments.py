@@ -140,7 +140,7 @@ def first_wished(w,today):
         return d
     return today
 WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
-    "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zeit_sonstig","alt_datum","alt_uhrzeit"],
+    "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit"],
     "properties":{"person":{"type":"string"},"art":{"type":"string"},
         "aktion":{"type":"string","enum":["neu","verschieben","absagen"]},"jahr":{"type":"integer"},
         "schwanger":{"type":"string","enum":["ja","nein","unklar"]},"arzt":{"type":"array","items":{"type":"string"}},
@@ -149,6 +149,7 @@ WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachrueck
         "von":{"type":"string"},"bis":{"type":"string"},"zeit_sonstig":{"type":"boolean"},
         "fenster":{"type":"array","items":{"type":"object","required":["wochentage","von","bis"],"properties":{"wochentage":{"type":"array","items":{"type":"integer"}},"von":{"type":"string"},"bis":{"type":"string"}}}},
         "ausnahmen":{"type":"array","items":{"type":"object","required":["datum","gar_nicht","ab","bis"],"properties":{"datum":{"type":"string"},"gar_nicht":{"type":"boolean"},"ab":{"type":"string"},"bis":{"type":"string"}}}},
+        "zusatz":{"type":"array","items":{"type":"object","required":["was","beleg"],"properties":{"was":{"type":"string"},"beleg":{"type":"string"}}}},
         "alt_datum":{"type":"string"},"alt_uhrzeit":{"type":"string"}}}}}}
 
 _wishes={}
@@ -197,6 +198,9 @@ fenster: Nennt die Person für verschiedene Wochentage verschiedene Uhrzeiten (B
 Eintrag mit wochentage, von und bis; dann bleiben von und bis oben leer, wochentage oben leer, und datum_von/datum_bis gelten für alle Fenster.
 Sonst ist fenster leer. ausnahmen: einzelne Tage, die davon abweichen, mit datum als JJJJ-MM-TT; gar_nicht true, wenn die Person an dem Tag nicht
 kann, sonst ab und/oder bis als HH:MM. Was sich mit fenster und ausnahmen abbilden lässt, ist kein zeit_sonstig.
+zusatz: was die Person ausdrücklich zusätzlich zu diesem Termin wünscht (Beispiele: „inklusive Ultraschall“, „und gleich noch ein
+Beratungsgespräch“), je Angabe was als kurze Bezeichnung und beleg als die Stelle der Mail, wörtlich und unverändert; höchstens drei.
+Die Art des Termins selbst und Zeitwünsche sind kein Zusatz. Ohne solchen Wunsch ist zusatz leer.
 zeit_sonstig ist nur true, wenn eine konkrete Vorgabe mit diesen Feldern nicht abbildbar ist. Allgemeine Flexibilität ist keine Vorgabe.
 Bei aktion verschieben oder absagen: alt_datum als JJJJ-MM-TT und alt_uhrzeit als HH:MM des bestehenden Termins, soweit genannt, sonst leer.
 Jahr als Zahl nur wenn ausdrücklich dieser Anfrage zugeordnet, sonst 0. Mutter und Absenderin getrennt.
@@ -272,6 +276,7 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
                 # The windows say what the free text could not; staff still see the original (hint).
                 other=False
         if other:kind="manuell"
+        extras=extras_of(row.get("zusatz"),text)
         if days and day and month:
             # The weekday is what the patient wrote. Drop a calculated date that contradicts it.
             fits=False
@@ -303,7 +308,7 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
         if other:parts.append("Zeitangabe im Original prüfen")
         result.append({"person":person,"kind":kind,"year":y,"action":action,"weekdays":days,"weekdays_soft":soft,"day":day,"month":month,
                        "from":start,"to":end,"date_from":first,"date_to":last,"doctors":sorted(set(calendars)),
-                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,
+                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,"extras":extras,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""}})
     return split_cannot(result,text)
@@ -420,6 +425,29 @@ def week_window(text,today):
 WAIT_PHRASES=re.compile(r"(?i)[^.!?\n]*(?:warteliste|nachrück|wenn\s+(?:jemand|wer)\s+absagt|falls\s+(?:jemand|wer)\s+absagt|"
                         r"(?:falls|wenn|sobald)\s+[^.!?\n]{0,40}\bfrei\s+wird|kurzfristig\s+(?:kommen|einspringen|zeit)|"
                         r"\bspontan\b|(?:geht|ginge|gibt)\s+es\s+(?:auch\s+)?(?:etwas\s+)?früher|gern(?:e)?\s+(?:auch\s+)?früher|früheren\s+termin)[^.!?\n]*")
+
+def extras_of(found,text):
+    """J36 part 2: what the person wants in addition to the appointment, each with the place in her own text.
+    An item whose quote is not in the mail is dropped; a name that is not in its quote is replaced by the quote."""
+    flat=lambda v:" ".join(str(v or "").split()).casefold()
+    own=flat(own_text(text))
+    out=[]
+    for row in found if isinstance(found,list) else []:
+        if not isinstance(row,dict) or not isinstance(row.get("beleg"),str) or not isinstance(row.get("was"),str):continue
+        quote=" ".join(row["beleg"].split())
+        if len(quote)<4 or flat(quote) not in own:continue
+        what=" ".join((row["was"] if flat(row["was"]) and flat(row["was"]) in flat(quote) else quote).split())[:60].strip()
+        if what and what.casefold() not in {x["what"].casefold() for x in out}:out.append({"what":what,"quote":quote[:200]})
+        if len(out)==3:break
+    return out
+
+def note_field(value):
+    """A note staff typed: one line of plain text, at most 120 characters."""
+    return " ".join(str(value or "").split())[:120].strip() if isinstance(value,str) else ""
+
+def extras_note(extras):
+    """The note John suggests for the calendar entry, staff may change it."""
+    return "; ".join(x["what"] for x in extras)+" (laut Mail)" if extras else ""
 
 def quote_of(value,text):
     """A literal place in the writer's own text, else one found by WAIT_PHRASES, else empty."""
@@ -859,9 +887,21 @@ def search(ctx,days=None,override=None):
         begin=max(begin,instant(first,dav.zone))
         if override["date_to"]:until=instant(min(dt.date.fromisoformat(override["date_to"]),limit)+dt.timedelta(days=1),dav.zone)
         else:until=max(until,instant(min(first+dt.timedelta(days=days),limit),dav.zone))
+    else:
+        # J61: when every wish starts on a later day, the search starts there. Days before it can never be offered, and
+        # the three months of one request would otherwise end before the wished period begins.
+        starts=[w.get("date_from") for w in wants if w["kind"]!="manuell" and w["action"]!="absagen"]
+        if starts and all(starts) and min(starts)<=horizon.isoformat():
+            moved=instant(dt.date.fromisoformat(min(starts)),dav.zone)
+            if moved>begin:
+                begin=moved
+                until=max(until,instant(min(dt.date.fromisoformat(min(starts))+dt.timedelta(days=days),horizon+dt.timedelta(days=1)),dav.zone))
     # One request covers at most three months, so a wide period cannot run into the calendar's time limit.
     capped=until-begin>92*86400
     if capped:until=begin+92*86400
+    # J61: the last day the search looked at, and why it stopped there.
+    last_day=(dt.datetime.fromtimestamp(until-1,dav.zone).date() if until>begin else dt.datetime.fromtimestamp(begin,dav.zone).date()-dt.timedelta(days=1))
+    stop=("höchstens drei Monate am Stück" if capped else f"Obergrenze {dav.cfg['max_days_mfa']} Tage" if last_day>=horizon else f"Suchzeitraum {days} Tage")
     slots=[]
     if until>begin and any(w["kind"]==ALL for w in wants):
         try:widen(dav,begin,until)
@@ -931,7 +971,12 @@ def search(ctx,days=None,override=None):
                                      "doctor":s["doctor"] or s["label"],"raster":raster_label(dav.cfg,s["title"]),"date":start.date().isoformat(),"day":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m."),"time":start.strftime("%H:%M"),
                                      "weekday":start.isoweekday(),"pm":start.hour>=12,"kw":week[1],"week":f"{week[0]}-{week[1]:02d}","color":s.get("color","")})
         w["fallback"]=w["fallback"] and bool(w["options"])
+    planned=getattr(dav,"planned",None)
     for w in wants:
+        w["coverage"]=coverage(dav.cfg,w,today.date(),last_day,stop,planned if isinstance(planned,set) else None)
+        # J36 part 2: the note for the calendar entry, from the mail; for a move the note of the appointment John booked before.
+        w["note"]=extras_note(w.get("extras") or [])
+        if not w["note"] and w["action"]=="verschieben" and w.get("old_pick"):w["note"]=journal_note(w["old_refs"].get(w["old_pick"]))
         w["waitlist"]=waitlist_marker(dav.cfg,w,today,info)
     # J52: whether the address is already on a list, shown in the status line. Cached; a failure only hides it.
     if any(w["waitlist"].get("offer") for w in wants):
@@ -947,14 +992,52 @@ def search(ctx,days=None,override=None):
         phrases["deadline"]=phrases["deadline"].format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
     return {"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
 
+def coverage(cfg,w,today,last_day,stop,planned):
+    """J61: whether the wished period was searched. "beyond": it lies after the last searched day; "partial": it ends
+    after it; "empty": the searched part has no appointment slot at all, free or booked, for the wished doctor(s), so
+    the calendar is not planned that far yet. Only for wishes with a period; without one the search window is the period."""
+    if w["kind"]=="manuell" or w["action"]=="absagen" or not (w.get("date_from") or w.get("date_to")):return {}
+    short=lambda d:d.strftime("%d.%m.%Y")
+    low=max(dt.date.fromisoformat(w["date_from"]),today) if w.get("date_from") else today
+    high=dt.date.fromisoformat(w["date_to"]) if w.get("date_to") else None
+    if low>last_day:
+        return {"state":"beyond","until":last_day.isoformat(),
+                "text":"Wunschzeitraum nicht durchsucht – er liegt nach der Suchgrenze ("+stop+", gesucht bis "+short(last_day)+")"}
+    out={}
+    if high and high>last_day:
+        out={"state":"partial","until":last_day.isoformat(),"text":"Wunschzeitraum nur bis "+short(last_day)+" durchsucht ("+stop+")"}
+    if planned is not None and not [o for o in w["options"] if not w.get("fallback")]:
+        top=min(high or last_day,last_day)
+        wanted=set(w.get("doctors") or [])
+        seen=any(low.isoformat()<=day<=top.isoformat() and (not wanted or doctor_of(cfg,raster,label) in wanted) for day,raster,label in planned)
+        if not seen:
+            return {"state":"empty","until":last_day.isoformat(),
+                    "text":"Im Wunschzeitraum sind noch keine Sprechzeiten angelegt"+(" für "+"/".join(sorted(wanted)) if wanted else "")+(" (durchsucht bis "+short(last_day)+")" if out else "")}
+    return out
+
+def journal_note(ref):
+    """J36: the note John wrote into an appointment he booked, found by calendar, entry and start."""
+    if not isinstance(ref,dict):return ""
+    try:
+        with contextlib.closing(journal()) as db:
+            for r in db.execute("SELECT slot FROM offer WHERE state='booked' ORDER BY created DESC LIMIT 500"):
+                s=json.loads(r["slot"])
+                if s.get("cal")==ref.get("cal") and s.get("href")==ref.get("href") and s.get("start")==ref.get("start"):return str(s.get("note",""))[:120]
+    except (sqlite3.Error,ValueError,TypeError):return ""
+    return ""
+
 def waitlist_marker(cfg,w,today,info):
     """J48: whether the button "Auf die Nachrückliste" appears for this wish, and whether it is highlighted and why."""
     reason=("nur im Livebetrieb" if cfg.get("mode")!="live" else "Schwangerschaft, Termin vergibt die MFA" if w.get("pregnant") or info.get("pregnancy","none")!="none"
             else "Absage" if w["action"]=="absagen" else "manuelle Vergabe" if w["kind"]=="manuell" else "Suche über alle Raster, keine Terminart" if w["kind"]==ALL else "")
     if reason:return {"offer":False,"why":reason}
+    # J61: the waiting list is for a period that is planned and full, not for one John did not search or nobody planned yet.
+    cover=w.get("coverage") or {}
+    if cover.get("state") in ("beyond","empty"):return {"offer":False,"why":cover["text"]}
     quote=w.get("waitlist_quote","")
     if quote:return {"offer":True,"highlight":True,"why":"möchte nachrücken: „"+quote+"“"}
     begin=dt.date.fromisoformat(w["date_from"]) if w.get("date_from") else today.date()
+    if cover.get("state")=="partial" and (not w["options"] or w.get("fallback")):return {"offer":True,"highlight":False,"why":cover["text"]}
     if not w["options"] or w.get("fallback"):return {"offer":True,"highlight":True,"why":"im Wunschzeitraum nichts frei"}
     first=dt.date.fromisoformat(w["options"][0]["date"]) if w["options"][0].get("date") else begin
     first=min(dt.date.fromisoformat(o["date"]) for o in w["options"] if o.get("date")) if any(o.get("date") for o in w["options"]) else first
@@ -1190,8 +1273,12 @@ def availability_answer(ctx,days=None,override=None):
             count,day_count=len(wish["options"]),len({o["date"] for o in wish["options"]})
             lines.append(prefix+(" – im Wunschzeitraum nichts frei, nächste freie Termine laut Nextcloud:\n" if wish["fallback"] else " – nächste passende Termine laut Nextcloud:\n")+"\n".join(o["label"] for o in sample)
                          +f"\nInsgesamt {count}{' oder mehr' if count>=400 else ''} freie Plätze an {day_count} Tagen.")
+        elif (wish.get("coverage") or {}).get("state") in ("beyond","empty"):
+            lines.append(prefix+": "+wish["coverage"]["text"]+".")
         else:
             lines.append(prefix+(": im angegebenen Zeitraum kein freier Platz." if wish.get("date_from") or wish.get("date_to") else f": im Suchzeitraum von {result['days']} Tagen kein passender Platz."))
+        if (wish.get("coverage") or {}).get("state")=="partial":lines[-1]+=" "+wish["coverage"]["text"]+"."
+        if wish.get("note"):lines[-1]+="\nVermerk für den Termin: "+wish["note"]
     if any(w["options"] for w in result["wishes"]):lines.append("Alle Plätze stehen unter „Passende Termine“ nach Wochen geordnet zur Auswahl.")
     return "\n\n".join(lines)
 
@@ -1374,6 +1461,14 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     try:purposes=wording.translated(lang,purposes)
     except ValueError:pass  # keep the German wording of the occasion
     times=[next(o["start"] for o in w["options"] if o["id"]==p["id"]) for p,w in selected]
+    # J36 part 2: one note per wish for the calendar entry, as staff left it; without the field (older page) the one from the mail.
+    notes={}
+    for p,w in selected:
+        if p["index"] not in notes:
+            text=note_field(p["note"] if isinstance(p.get("note"),str) else w.get("note",""))
+            notes[p["index"]]=("Zusatz: "+text) if text else ""
+    # The person reads that her wish was noted, in her own words, only when the note stays in the entry.
+    noted=[" · ".join(x["what"] for x in w.get("extras") or []) for i,w in enumerate(fresh["wishes"]) if notes.get(i) and w.get("extras")]
     if any(start<=deadline for start in times):raise ValueError("Ein gewählter Termin beginnt vor dem Ende der Bestätigungsfrist. Bitte Termine neu suchen.")
 
     rows=[]; submitted=False; waiting=None
@@ -1401,7 +1496,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
             for nr,((p,w),start) in enumerate(zip(selected,times)):
                 s=next((s for s in dav.scan(start,start+cfg["slot_minutes"]*60) if s["id"]==p["id"]),None)
                 if not s:raise ValueError("Termin inzwischen belegt.")
-                s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],
+                s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],note=notes[p["index"]],
                        nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 code=secrets.token_hex(5).upper()
                 label=w["person"]+" – "+w["label"]
@@ -1411,7 +1506,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 # The calendar entry names a person staff can recognise: entered name, sender name, else the mail address.
                 from email.utils import parseaddr
                 shown=(name or wording.full_name(parseaddr(str(msg["To"]))[0]) or recipient)+" · "+w["label"]
-                try:digest=dav.change(s,code,"hold",name=shown,until=when,until_ts=deadline,email=recipient)
+                try:digest=dav.change(s,code,"hold",name=shown,until=when,until_ts=deadline,email=recipient,note=s["note"])
                 except Exception:
                     mark(db,code,"manual")
                     raise ValueError("Kalenderänderung fehlgeschlagen. Reservierungsstatus prüfen.") from None
@@ -1426,6 +1521,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
             before,after=original.split(token,1) if token in original else (original+"\n\n","")
             if not re.search(wording.CLOSING,original) and words["bye"].split("\n")[0] not in original:after=after.rstrip()+"\n\n"+words["bye"]
             gone="".join("\n\n"+words["released"].format(when=item) for item in old_times) if words.get("released") else ""
+            gone="".join("\n\n"+words["extra_noted"].format(what=what) for what in noted if words.get("extra_noted"))+gone
             msg.set_content(before+offer_text(rows,dav.zone,words,contact_given)+gone+(waiting.plain if waiting else "")+after)
             # HTML part with one prepared confirmation mail per appointment. The plain part stays complete without links.
             import html
@@ -1495,7 +1591,7 @@ def waitlist_options(ctx,index,days=None,override=None,prefs=None):
             "preset":{"type":plan_code(dav.cfg,plan,w["kind"]),"practitioner":plan_practitioner(plan,w.get("doctors")),
                       "first":max(w.get("date_from") or today.isoformat(),today.isoformat()),
                       "last":w.get("date_to") or (today+dt.timedelta(days=fresh["days"])).isoformat(),
-                      "urgent":bool(fresh.get("urgent")),"name":name,"vorname":first,"email":email}}
+                      "urgent":bool(fresh.get("urgent")),"name":name,"vorname":first,"email":email,"note":note_field(w.get("note",""))}}
     # J52: what staff named in the chat replaces what John read from the mail, after the same checks.
     if isinstance(prefs,dict):
         pre=out["preset"]
@@ -1529,7 +1625,10 @@ class Waiting:
         name,vorname=clean(choice.get("name",""),60),clean(choice.get("vorname",""),60)
         if not name:raise ValueError("Nachrückliste: Bitte den Namen eintragen.")
         self.code=secrets.token_hex(5).upper()
-        self.url=nachruecker.create(dav,plan,self.code,kind,pid,first.isoformat(),last.isoformat(),choice.get("urgent") is True,name,vorname,recipient)
+        # J36: the note staff confirmed goes into the entry's Anmerkung; without the field (older page) the note from the mail.
+        note=note_field(choice["note"] if isinstance(choice.get("note"),str) else fresh["wishes"][i].get("note",""))
+        self.url=nachruecker.create(dav,plan,self.code,kind,pid,first.isoformat(),last.isoformat(),choice.get("urgent") is True,name,vorname,recipient,
+                                    note=("Zusatz: "+note) if note else "")
         words=wording.template(lang)
         keep={k:words[k] for k in ("wl_subject","wl_ok","wl_ok_sms","wl_ok_only_sms","wl_off","wl_end","wl_leave_link","wl_no_subject","wl_f_mail","wl_f_sms","wl_f_mobile","hello","bye","ai_note") if k in words}
         keep["greeting"]=wording.draft_phrases(lang)["greeting"]
@@ -1592,7 +1691,7 @@ def booked_waiter(db,dav,r,cmd,now):
         holds_at=dt.datetime.fromtimestamp(s["start"],dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         code=secrets.token_hex(5).upper()
         url=nachruecker.create(dav,plan,code,kind,pid,today.isoformat(),last.isoformat(),False,name,first,r["recipient"],number,
-                               ("ja","ja" if sms else "nein"),{"X-VISITPLAN-HOLDS":str(s.get("uid","")),"X-VISITPLAN-HOLDS-AT":holds_at})
+                               ("ja","ja" if sms else "nein"),{"X-VISITPLAN-HOLDS":str(s.get("uid","")),"X-VISITPLAN-HOLDS-AT":holds_at},note=s.get("note",""))
     except ValueError as error:
         with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Nachrückliste: Termin gebucht, der Eintrag für einen früheren Termin ließ sich nicht anlegen. "+str(error)))
         return False
@@ -1962,8 +2061,12 @@ def nr_offers(db,mailbox,now):
                 with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Angebot an Nachrücker: Die Mail ging nicht hinaus. Bitte vom Empfang anbieten."))
                 continue
             with db:
-                db.execute("INSERT INTO nr_offer VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(code,entry,offer,slot[0],slot[1],slot[2],email,until,holds_uid,holds_at,"sent",json.dumps(dict(words,name=name)),now))
+                db.execute("INSERT INTO nr_offer VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",(code,entry,offer,slot[0],slot[1],slot[2],email,until,holds_uid,holds_at,"sent",json.dumps(dict(words,name=name,zusatz=entry_extra(fields.get("Anmerkung","")))),now))
                 db.execute("INSERT INTO notice VALUES(?,?)",(now,"Angebot an Nachrücker per Mail verschickt: Platz am "+dt.datetime.fromtimestamp(slot[2],dav.zone).strftime("%d.%m.%Y %H:%M")+", Antwort bis "+short_when(until,dav.zone)+"."))
+
+def entry_extra(text):
+    """J36: the part "Zusatz: …" of a waiting-list entry's Anmerkung, carried into the slot the waiter takes."""
+    return " · ".join(p.strip() for p in str(text or "").split("·") if p.strip().casefold().startswith("zusatz:"))[:200]
 
 def nr_back(dav,r):
     """No, or the time ran out: the slot is free again, the entry waits again and this slot counts as declined."""
@@ -2029,7 +2132,7 @@ def nr_answers(db,mailbox,now):
                     lines=[words["no_expired"]]   # she answers after the time ran out: she learns that, and what applies
                 elif state!="sent":
                     lines=[words["no_already"]]
-                elif verb=="OK" and now<r["until"] and dav.held_slot(r["cal"],r["href"],"confirm",r["start"]):
+                elif verb=="OK" and now<r["until"] and dav.held_slot(r["cal"],r["href"],"confirm",r["start"],note=words.get("zusatz","")):
                     nachruecker.change(dav,r["entry"],status="COMPLETED",drop=("X-VISITPLAN-OFFER","X-VISITPLAN-OFFER-UNTIL"),extra={"X-VISITPLAN-BOOKED":r["offer_uid"]})
                     state="accepted";lines=[words["no_ok_done"].format(when=new)]
                     if r["holds_uid"]:
@@ -2673,7 +2776,7 @@ def maintain(mailbox):
                                 db.execute("UPDATE offer SET state='confirming' WHERE code=?",(code,))
                                 db.executemany("UPDATE offer SET state='manual' WHERE code=?",[(alt["code"],) for alt in siblings])
                             handled.update(alt["code"] for alt in siblings)
-                            dav.change(s,code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"])
+                            dav.change(s,code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"],note=s.get("note",""))
                             mark(db,code,"ack_pending")
                             for alt in siblings:
                                 try:release(db,alt,dav)
