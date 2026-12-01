@@ -1,11 +1,14 @@
 # Johm Kalender
 
+**Deutsch** | [English](README.en.md)
+
 Erweiterung des Mailarbeitsplatzes `nopaper-mail` für Arztpraxen: erkennt Terminanliegen in der
 Eingangspost, schlägt freie Plätze aus einem Nextcloud-Kalender vor, reserviert sie beim Versand des
 Angebots und bucht nach der Bestätigung der Patientin. Alles läuft lokal mit einem Sprachmodell über
 Ollama.
 
 **Stand:** in Erprobung an einer Bezugsinstallation. Fast alles ist nur mit Offline-Tests geprüft.
+Was John in der Praxis tut, für Menschen beschrieben: [`ANWENDUNGSFAELLE.md`](ANWENDUNGSFAELLE.md).
 Entscheidungen und offene Punkte stehen in [`AGENTS.md`](AGENTS.md), Änderungen in
 [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -59,7 +62,7 @@ Sie muss vor dem zweiten Lauf ausgefüllt werden.
 Unter `/johm/admin` stellen alle, die ein Postfach mit Kalender bearbeiten dürfen (und Administratoren von Open WebUI), Kalender, Raster, Terminarten, Behandler,
 Fristen, freie Tage und Empfänger fürs Weiterleiten ein. „Kalender aus Nextcloud lesen“ zeigt alle
 Kalender des Kontos mit den gefundenen Rastern; „Prüfen“ testet gegen Nextcloud, „Speichern“ prüft
-und übernimmt sofort. Gespeichert wird in `/var/lib/johm-kalender/einstellungen.json`; diese Werte
+und übernimmt sofort. Gespeichert wird im Zustandsordner des Mailarbeitsplatzes als `johm-einstellungen.json` (meist `/var/lib/nopaper-mail/`); diese Werte
 gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „Nur auf dem Server“.
 
 ## Konfiguration

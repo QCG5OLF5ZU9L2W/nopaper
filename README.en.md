@@ -456,7 +456,7 @@ python3 -I tests/test_nopaper.py
 
 ## Mail desk and calendar
 
-The directory [`johm/`](johm/README.md) holds the calendar extension of the mail desk: it recognises appointment requests in incoming mail, proposes free slots from a Nextcloud calendar, holds and books them. Being trialled; the base of the mail desk is not part of this repository yet. Its documentation is in German.
+The directory [`johm/`](johm/README.md) holds the calendar extension of the mail desk: it recognises appointment requests in incoming mail, proposes free slots from a Nextcloud calendar, holds and books them. Being trialled; the base of the mail desk is not part of this repository yet. Its decision log is in German; what John does in a practice is described in English in [`johm/USE-CASES.en.md`](johm/USE-CASES.en.md), with an English [README](johm/README.en.md).
 
 ## Licence
 
