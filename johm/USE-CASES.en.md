@@ -12,7 +12,7 @@ them.
 
 All examples are invented. They contain no data of real people, practices or emails.
 
-**Status:** 1 December 2026, version 0.10.10. Built within a few days at a reference installation in a
+**Status:** 1 December 2026, version 0.10.11. Built within a few days at a reference installation in a
 medical practice. Only what is marked below has been confirmed on the real system; everything else has
 been checked with offline tests and simulated data.
 
@@ -160,13 +160,21 @@ staff prominently – but **never** treats it as a cancellation or frees anythin
 cannot be found for sure, staff mark it with one click. Whether the person may come later is up to the
 practice; John does not reply itself (J63).
 
-### 10. Staff ask John in the chat – built, partly confirmed
+### 10. The patient asks when her appointment is – built
+
+*Example:* "When is my next check-up? Was it the 10th or the 17th?"
+
+John does not look for free slots but for the booked appointments of this person on the days she
+names (otherwise by her name) and shows them to staff to choose from. The draft reply names only the
+appointment staff choose; other people's appointments never appear. Staff check and send (J65).
+
+### 11. Staff ask John in the chat – built, partly confirmed
 
 "Find appointments with Dr. … next week in the mornings": the medical assistant's instructions replace
 everything John read from the mail (J16, J46) – **confirmed**. From the chat she can also enter and
 remove appointments, each only after a confirmation dialogue (J33, J34).
 
-### 11. John on the phone – designed, nothing built
+### 12. John on the phone – designed, nothing built
 
 The counterpart for calls: answer, write down the request, offer and hold slots; booked only after
 confirmation; forwarded to staff whenever John gets stuck. If John fails, the phone rings as before.

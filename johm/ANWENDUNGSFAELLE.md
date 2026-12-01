@@ -9,7 +9,7 @@ verweist darauf. Maßgeblich ist der deutsche Text.
 
 Alle Beispiele sind erfunden. Sie enthalten keine Daten echter Personen, Praxen oder Mails.
 
-**Stand:** 1. Dezember 2026, Fassung 0.10.10. Entstanden in wenigen Tagen an einer Bezugsinstallation in
+**Stand:** 1. Dezember 2026, Fassung 0.10.11. Entstanden in wenigen Tagen an einer Bezugsinstallation in
 einer Arztpraxis. Am echten System bestätigt ist nur, was unten so markiert ist; alles
 andere ist mit Offline-Tests und nachgestellten Daten geprüft.
 
@@ -158,13 +158,21 @@ und informiert die MFA hervorgehoben – wertet ihn aber **nie** als Absage und 
 Termin nicht sicher zu finden, vermerkt die MFA ihn mit einem Klick. Ob die Person später kommen darf,
 entscheidet die Praxis; John antwortet nicht selbst (J63).
 
-### 10. Die MFA fragt John im Chat – gebaut, teilweise bestätigt
+### 10. Die Patientin fragt, wann ihr Termin ist – gebaut
+
+*Beispiel:* „Wann ist mein nächster Kontrolltermin? War es der 10. oder der 17.?“
+
+John sucht keine freien Plätze, sondern die gebuchten Termine dieser Person an den genannten Tagen (sonst
+nach ihrem Namen) und zeigt sie der MFA zur Auswahl. Der Antwortentwurf nennt nur den Termin, den die
+MFA auswählt; Termine anderer Personen erscheinen nie. Die MFA prüft und sendet (J65).
+
+### 11. Die MFA fragt John im Chat – gebaut, teilweise bestätigt
 
 „Such Termine bei Dr. … nächste Woche vormittags“: Die Vorgabe der MFA ersetzt alles, was John aus der
 Mail gelesen hat (J16, J46) – **bestätigt**. Aus dem Chat kann sie auch eintragen und entfernen, jeweils
 erst nach einem Bestätigungsdialog (J33, J34).
 
-### 11. John am Telefon – entworfen, nichts gebaut
+### 12. John am Telefon – entworfen, nichts gebaut
 
 Gegenstück für Anrufe: annehmen, Anliegen aufschreiben, Plätze anbieten und reservieren; gebucht erst
 nach Bestätigung, weiterleiten an die MFA, wenn John nicht weiterkommt. Fällt John aus, klingelt das
