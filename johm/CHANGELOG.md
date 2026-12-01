@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J63 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J64 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Doppeltermin** (J64, 2026-12-01): zwei direkt aufeinanderfolgende Plätze derselben Terminart beim selben Behandler, als ein Termin mit Beginn und Ende angeboten. Auslöser: ein belegter Zusatz aus der Liste `double_extras` (z. B. Brustultraschall) oder der Schalter der MFA. Reservieren, Buchen, Absagen immer für beide Plätze. Nachrückliste vorerst ausgenommen. Ändert J36 Teil 2.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
