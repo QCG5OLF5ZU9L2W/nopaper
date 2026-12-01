@@ -957,8 +957,8 @@ class Antworten(unittest.TestCase):
                 test.kalender.append(("ALT", verweis["title"]))
                 return test.freigebbar
 
-            def set_contact(self, slot, name, phone="", sms=""):
-                test.kalender.append(("KONTAKT", phone, sms))
+            def set_contact(self, slot, name, phone="", sms="", fill=False):
+                test.kalender.append(("KONTAKT", slot.get("href", ""), phone, sms) if fill else ("KONTAKT", phone, sms))
                 return test.kontakt
 
             def find_uid(self, uid):
@@ -1028,11 +1028,50 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark", "phone_fixed"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
         A.client, A.ack = self.alt
+
+    def gebucht_mit_paar(self):
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+            slot.update(href="/a.ics", pair={"href": "/b.ics", "start": slot["start"] + 900, "end": slot["start"] + 1800, "title": "A"})
+            db.execute("UPDATE offer SET state='booked', name='Erika Beispiel', slot=?", (json.dumps(slot),))
+
+    def test_telefon_im_gebuchten_termin_nachtragen(self):
+        # J68: gebucht mit „bitte nachreichen“, die Nummer stand in der SMS-Zeile.
+        self.gebucht_mit_paar()
+        self.antwort("Vor- und Nachname: \nTelefon: \nSMS-Erinnerung (ja/nein): Ja - 0151 2345678", betreff="Terminbestätigung [OK " + self.M + "]")
+        with contextlib.closing(A.journal()) as db:
+            A.fill_missing_phone(db, self.postfach, int(time.time()))
+            self.assertEqual(self.kalender, [("KONTAKT", "/a.ics", "0151 2345678", "ja"), ("KONTAKT", "/b.ics", "0151 2345678", "ja")])
+            self.assertEqual(len(self.bestaetigungen), 1)
+            self.assertIn("Telefonnummer", self.bestaetigungen[0][0])
+            self.assertIn("SMS", self.bestaetigungen[0][1])
+            self.assertIn("nachgetragen", db.execute("SELECT text FROM notice").fetchone()[0])
+            # Nur einmal je Angebot.
+            A.fill_missing_phone(db, self.postfach, int(time.time()))
+            self.assertEqual(len(self.kalender), 2)
+
+    def test_telefon_nachtragen_nur_ohne_nummer(self):
+        self.gebucht_mit_paar()
+        self.kontakt = "had"
+        self.antwort("Vor- und Nachname: \nTelefon: 0151 2345678\nSMS-Erinnerung (ja/nein): ja", betreff="Terminbestätigung [OK " + self.M + "]")
+        with contextlib.closing(A.journal()) as db:
+            A.fill_missing_phone(db, self.postfach, int(time.time()))
+            self.assertEqual(self.kalender, [("KONTAKT", "/a.ics", "0151 2345678", "ja")])
+            self.assertEqual(self.bestaetigungen, [])
+            self.assertIsNone(db.execute("SELECT text FROM notice").fetchone())
+
+    def test_telefon_nachtragen_nicht_von_fremder_adresse(self):
+        self.gebucht_mit_paar()
+        self.antwort("Telefon: 0151 2345678", absender="fremd@example.org", betreff="Terminbestätigung [OK " + self.M + "]")
+        with contextlib.closing(A.journal()) as db:
+            A.fill_missing_phone(db, self.postfach, int(time.time()))
+        self.assertEqual(self.kalender, [])
 
     def angebot(self, *zeilen, alt=False):
         jetzt = int(time.time())

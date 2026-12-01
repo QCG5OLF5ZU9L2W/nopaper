@@ -448,10 +448,10 @@ class DAV:
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return True
         return False
-    def set_contact(self,slot,name,phone="",sms=""):
+    def set_contact(self,slot,name,phone="",sms="",fill=False):
         """J38: phone and SMS line of an appointment John booked, only if it still looks as booked (raster, name, time).
         phone="" leaves the number; sms "ja", "nein" or "festnetz". Returns "ok", "other" (another number is there) or
-        "changed"."""
+        "changed". J68: fill=True writes only where no number is there yet; otherwise the word had."""
         url=self.url(slot["cal"],slot["href"])
         raw,headers=self.request("GET",url)
         tag=headers.get("ETag","")
@@ -464,6 +464,7 @@ class DAV:
             if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY",""))!=expected:continue
             if is_vp(ev):
                 f=vp_fields(ev.get("DESCRIPTION",""))
+                if fill and digits(f.get("telefon")):return "had"
                 if phone and digits(f.get("telefon")) and digits(f.get("telefon"))!=digits(phone):return "other"
                 values={}
                 if phone:values["telefon"]=phone
@@ -476,6 +477,7 @@ class DAV:
             else:
                 lines=str(ev.get("DESCRIPTION","")).splitlines()
                 old=next((l.split(":",1)[1].strip() for l in lines if re.match(r"\s*Telefon:",l)),"")
+                if fill and digits(old):return "had"
                 if phone and digits(old) and digits(old)!=digits(phone):return "other"
                 text={"ja":"ja","nein":"nein","festnetz":"offen – Festnetznummer, keine SMS möglich"}.get(sms,"")
                 lines=[l for l in lines if not (phone and re.match(r"\s*Telefon:",l)) and not (text and re.match(r"\s*SMS-Erinnerung:",l))]
