@@ -141,6 +141,8 @@ function renderKinds() {
       el("button", {type: "button", text: "Terminart hinzufügen", on: {click: () => { const v = $("newkind").value.trim().toLowerCase();
         if (!/^[a-z0-9_]{1,20}$/.test(v) || v === "allgemein" || v === "manuell" || s.appointment_types[v]) { note("Kennung: Kleinbuchstaben, Ziffern, _; nicht doppelt.", "error"); return; }
         s.appointment_types[v] = {label: "", free_titles: []}; render(); changed(); }}}), source("appointment_types")]),
+    el("label", {}, ["Doppeltermin, wenn die Mail einen dieser Zusätze nennt (J64; je Zeile ein Wort, z. B. Brustultraschall; leer = nie) ", source("double_extras"),
+      el("textarea", {rows: 3, on: {input: e => { s.double_extras = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.double_extras || []).join("\n"))]),
     el("label", {}, ["Freie Tage zusätzlich zu den bundesweiten Feiertagen (je Zeile JJJJ-MM-TT, jährlich MM-TT) ", source("extra_holidays"),
       el("textarea", {rows: 3, on: {input: e => { s.extra_holidays = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.extra_holidays || []).join("\n"))])]);
 }

@@ -470,7 +470,7 @@ async def route(req):
                 with mailbox() as (c,cfg,folder):
                     ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
                 if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
-                return reading.analyse(ctx) if action=="reading" else appointments.search(ctx,p.get("days"),p.get("override"))
+                return reading.analyse(ctx) if action=="reading" else appointments.search(ctx,p.get("days"),p.get("override"),p.get("double"))
             value=await asyncio.to_thread(candidates)
         elif action=="waitlist":
             # J48: what staff confirm before the reply puts the person on VisitPlan's waiting list.

@@ -76,6 +76,7 @@ gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „
 | `fax_address` | Adresse eines Faxgateways, an die nie geantwortet wird. Leer, wenn es keines gibt. |
 | `freed_color` | Optional: Farbe eines Platzes, der nach einer Absage per Mail frei wurde, bis er wieder belegt ist (J45). Standard `lightskyblue`, leer = keine. |
 | `late_color` | Optional: Farbe eines Termins, zu dem eine Verspätung per Mail gemeldet wurde, bis zum Folgetag (J63). Ohne Eintrag `orange`, leer = keine. |
+| `double_extras` | Optional: Wörter für Zusätze, die einen Doppeltermin brauchen, z. B. `["Brustultraschall"]` (J64). Leer = John schlägt von sich aus keinen vor; die MFA kann ihn trotzdem wählen. |
 | `privacy_url` | Optional: Adresse der Datenschutzhinweise der Praxis (https). Erscheint unter dem KI-Hinweis jeder Mail, die John selbst schreibt (J56). |
 | `visitplan_types` | Optional: Terminart von johm → Kürzel in VisitPlan für die Nachrückliste (J48), z. B. `{"vorsorge": "KV"}`. Ohne Eintrag nimmt John das Kürzel, das als freies Raster der Terminart eingetragen ist. Das Konto braucht in Nextcloud Bearbeitungsrecht auf die Nachrücklisten der Behandler. |
 | `fachgebiet` | Optional: Fachgebiet der Praxis, z. B. „Gynäkologie und Geburtshilfe“. Hilft der Lesehilfe, Dringlichkeit einzuordnen (J42). |

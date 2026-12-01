@@ -12,7 +12,7 @@ them.
 
 All examples are invented. They contain no data of real people, practices or emails.
 
-**Status:** 1 December 2026, version 0.10.9. Built within a few days at a reference installation in a
+**Status:** 1 December 2026, version 0.10.10. Built within a few days at a reference installation in a
 medical practice. Only what is marked below has been confirmed on the real system; everything else has
 been checked with offline tests and simulated data.
 
@@ -84,6 +84,9 @@ Legend: **built** – in the code and tested; **confirmed** – also seen on the
   calendar ("RESERVED for … until …", J11) – **confirmed**.
 - If the patient asks for something extra ("including an ultrasound"), it is noted in the appointment,
   and the offer tells her that her request has been noted (J36).
+- If the extra needs more time, John offers a **double appointment**: two slots directly after each
+  other with the same practitioner, shown to the patient as one appointment with start and end. The
+  practice decides which extras trigger this; staff can also switch it on or off themselves (J64).
 
 ### 2. The patient confirms – built, link confirmed
 

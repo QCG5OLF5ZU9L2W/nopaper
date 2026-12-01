@@ -119,6 +119,28 @@ class Suche(unittest.TestCase):
     def labels(self, ergebnis):
         return [option["label"] for option in ergebnis["wishes"][0]["options"]]
 
+    def test_doppeltermin_nur_zwei_plaetze_direkt_hintereinander(self):
+        # J64: gleicher Kalender und Behandler, gleiche Terminart, der zweite beginnt, wo der erste endet.
+        self.wuensche = [self.wunsch(extras=[{"what": "Brustultraschall", "quote": "inklusive Brustultraschall"}])]
+        self.plaetze = [platz("termin:", 2026, 12, 1, 8, 0), platz("termin:", 2026, 12, 1, 8, 15), platz("termin:", 2026, 12, 1, 9, 0),
+                        platz("stermin:", 2026, 12, 1, 10, 0, kalender="B"), platz("termin:", 2026, 12, 1, 10, 15)]
+        self.assertEqual(len(self.suche()["wishes"][0]["options"]), 5)                 # ohne Einstellung: Einzelplätze
+        self.cfg = dict(CFG, double_extras=["Ultraschall"])
+        wunsch = self.suche()["wishes"][0]
+        self.assertTrue(wunsch["double"])
+        self.assertEqual([(o["id"], o["minutes"], o["double"]) for o in wunsch["options"]], [("termin:A" + str(stempel(2026, 12, 1, 8, 0)) + "+termin:A" + str(stempel(2026, 12, 1, 8, 15)), 30, True)])
+        self.assertTrue(self.labels(self.suche())[0].startswith("Di 01.12.2026 08:00–08:30 · Doppeltermin"))
+        # Die MFA schaltet ab (Schalter je Wunsch) oder an (Chat).
+        ctx = {"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org"}
+        self.assertFalse(A.search(ctx, 90, None, {"0": False})["wishes"][0]["double"])
+        self.cfg = CFG
+        self.assertTrue(A.search(ctx, 90, None, {"0": True})["wishes"][0]["double"])
+        self.assertEqual(A.clean_override({"double": True}, CFG)["double"], True)
+        self.assertTrue(A.DOUBLE_WORDS.search("bitte einen Doppeltermin bei Dr. Beispiel") and A.NO_DOUBLE.search("ohne Doppeltermin"))
+        # Akuttermine nie doppelt.
+        self.wuensche = [dict(self.wunsch(), kind="akut")]
+        self.assertFalse(A.search(ctx, 90, None, {"0": True})["wishes"][0]["double"])
+
     def test_wunschfenster_zuerst_dann_ausweichtermine(self):
         self.wuensche = [self.wunsch(weekdays=[1], **{"from": "08:30", "to": "10:00"})]
         self.plaetze = [platz("termin:", 2026, 11, 30, 9, 0), platz("termin:", 2026, 11, 30, 11, 0), platz("termin:", 2026, 12, 1, 9, 0)]
@@ -845,7 +867,7 @@ class Nachrueckliste(unittest.TestCase):
         self.assertTrue(A.WAIT_WORDS.search("Geht die Warteliste?"))
         alt = (A.search, A.enabled)
         A.enabled = lambda: True
-        A.search = lambda ctx, days=None, override=None: {"wishes": [
+        A.search = lambda ctx, days=None, override=None, double=None: {"wishes": [
             {"person": "Absenderin", "label": "Vorsorge", "waitlist": {"offer": True, "highlight": True, "why": "möchte nachrücken: „Falls kurzfristig etwas frei wird“"}},
             {"person": "Mutter", "label": "Termin", "waitlist": {"offer": False, "why": "Schwangerschaft, Termin vergibt die MFA"}}]}
         try:
@@ -1902,7 +1924,7 @@ class Antworten(unittest.TestCase):
                       old_refs={"alt1": {"cal": "termine_a", "href": "/x.ics", "start": stempel(2027, 2, 4, 10, 15), "title": "Termin: Erika Beispiel"}},
                       extras=zusatz or [], note=A.extras_note(zusatz or []))
         frist = int(time.time()) // 60 * 60 + 3600
-        alt_suche, A.search = A.search, lambda ctx, days, override: {"wishes": [wunsch], "lang": "de"}
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None: {"wishes": [wunsch], "lang": "de"}
         alt_wechsel, type(dav).change = type(dav).change, lambda self, slot, code, action, **w: test.kalender.append((code, action)) or test.vermerke.append((action, w.get("note", ""))) or "fp"
         nachricht = EmailMessage(policy=policy.default)
         nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "praxis@example.org", "Erika Beispiel <patientin@example.org>", "<neu@example.org>"
@@ -1917,6 +1939,82 @@ class Antworten(unittest.TestCase):
         finally:
             A.search, type(dav).change = alt_suche, alt_wechsel
         return nachricht, vorher
+
+    # --- J64: Doppeltermin
+
+    def test_doppeltermin_reservieren_buchen_absagen(self):
+        test = self
+        start = stempel(2027, 1, 12, 9, 0)
+        teil = lambda i, s: dict(id=i, cal="termine_a", label="A", start=s, end=s + 900, title="termin:", href="/" + i + ".ics", uid=i, rid=s, etag='"e"')
+        dav = A.client()
+        dav.cfg = dict(CFG)
+        dav.cfg["reply_folders"] = ["INBOX"]                              # im Stellvertreter ein Ordner
+        dav.scan = lambda a, b: [teil("d1", start), teil("d2", start + 900)]
+        A.client = lambda: dav
+        wunsch = dict(A.blank_wish("Absenderin"), kind="vorsorge", label="Vorsorge", double=True, options=[{"id": "d1+d2", "start": start}], extras=[], note="")
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None: {"wishes": [wunsch], "lang": "de"}
+        alt_wechsel = type(dav).change
+        type(dav).change = lambda self, slot, code, action, **w: test.kalender.append((code, action, slot["id"])) or test.vermerke.append((action, w.get("note", ""))) or "fp-" + slot["id"]
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "praxis@example.org", "Erika Beispiel <patientin@example.org>", "<neu@example.org>"
+        nachricht.set_content("Guten Tag,\n\n[[JOHM_TERMINE]]\n\nFreundliche Grüße\nIhr Praxisteam")
+        wahl = [{"id": "d1+d2", "index": 0, "days": 60, "deadline": int(time.time()) // 60 * 60 + 3600, "person": "Absenderin", "kind": "vorsorge", "year": 0, "name": "Erika Beispiel", "double": {"0": True}}]
+        try:
+            with A.prepare(wahl, {"source": "9-9", "sender": "Erika Beispiel <patientin@example.org>"}, nachricht, "patientin@example.org") as angenommen:
+                angenommen()
+            code = self.kalender[0][0]
+            self.assertEqual([k[1:] for k in self.kalender], [("hold", "d1"), ("hold", "d2")])
+            self.assertIn(("hold", "Doppeltermin 2/2"), self.vermerke)
+            self.assertIn("09:00–09:30 Uhr", nachricht.get_body(("plain",)).get_content())
+            with contextlib.closing(A.journal()) as db:
+                slot = json.loads(db.execute("SELECT slot FROM offer WHERE code=?", (code,)).fetchone()[0])
+            self.assertEqual((slot["pair"]["id"], slot["pair"]["fingerprint"], slot["note"]), ("d2", "fp-d2", "Doppeltermin 1/2"))
+            # Zusage per Link: beide Plätze gebucht, die Bestätigung nennt Beginn und Ende.
+            self.kalender.clear()
+            self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel", betreff=f"Terminbestätigung [OK {code}]")
+            A.maintain(self.postfach)
+            self.assertEqual([k[1:] for k in self.kalender], [("book", "d1"), ("book", "d2")])
+            self.assertIn("12.01.2027 09:00–09:30", self.bestaetigungen[0][0])
+            # Absage per Link: beide Plätze frei.
+            self.kalender.clear(); self.post.clear(); A._links["next"] = 0
+            absage = EmailMessage(policy=policy.default)
+            absage["From"], absage["To"], absage["Message-ID"], absage["Subject"] = "Erika Beispiel <patientin@example.org>", "praxis@example.org", "<ab@example.org>", f"Terminabsage [ABSAGE {code}]"
+            absage.set_content("Ich sage ab.")
+            roh = absage.as_bytes()
+            self.post[3] = {b"INTERNALDATE": dt.datetime.now(), b"RFC822.SIZE": len(roh), b"BODY[]": roh}
+            A.maintain(self.postfach)
+            self.assertEqual([k for k in self.kalender if k[0] == "ABSAGE"], [("ABSAGE", "Erika Beispiel", "frei geworden")] * 2)
+        finally:
+            A.search, type(dav).change = alt_suche, alt_wechsel
+
+    def test_doppeltermin_zweiter_platz_scheitert_erster_wird_frei(self):
+        test = self
+        start = stempel(2027, 1, 12, 9, 0)
+        teil = lambda i, s: dict(id=i, cal="termine_a", label="A", start=s, end=s + 900, title="termin:", href="/" + i + ".ics", uid=i, rid=s, etag='"e"')
+        dav = A.client()
+        dav.cfg = dict(CFG)
+        dav.scan = lambda a, b: [teil("d1", start), teil("d2", start + 900)]
+        A.client = lambda: dav
+        wunsch = dict(A.blank_wish("Absenderin"), kind="vorsorge", label="Vorsorge", double=True, options=[{"id": "d1+d2", "start": start}], extras=[], note="")
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None: {"wishes": [wunsch], "lang": "de"}
+        alt_wechsel = type(dav).change
+        def wechsel(self, slot, code, action, **w):
+            test.kalender.append((action, slot["id"]))
+            if action == "hold" and slot["id"] == "d2":
+                raise ValueError("belegt")
+            return "fp"
+        type(dav).change = wechsel
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "praxis@example.org", "Erika Beispiel <patientin@example.org>", "<neu2@example.org>"
+        nachricht.set_content("[[JOHM_TERMINE]]")
+        wahl = [{"id": "d1+d2", "index": 0, "days": 60, "deadline": int(time.time()) // 60 * 60 + 3600, "person": "Absenderin", "kind": "vorsorge", "year": 0, "name": ""}]
+        try:
+            with self.assertRaisesRegex(ValueError, "zweite Platz"):
+                with A.prepare(wahl, {"source": "9-8", "sender": "x@example.org"}, nachricht, "patientin@example.org"):
+                    pass
+            self.assertEqual(self.kalender, [("hold", "d1"), ("hold", "d2"), ("release", "d1")])
+        finally:
+            A.search, type(dav).change = alt_suche, alt_wechsel
 
     def test_verlegung_gibt_den_alten_termin_beim_senden_frei(self):
         nachricht, vorher = self.senden()
@@ -2612,6 +2710,33 @@ class Absagen(unittest.TestCase):
         # J59: auch beim Öffnen freigegeben ⇒ Bestätigung kommt in die Warteschlange und geht im Hintergrund hinaus.
         with contextlib.closing(A.journal()) as db:
             self.assertEqual(tuple(db.execute("SELECT address, state FROM cancel_ack").fetchone()), ("e@example.org", "pending"))
+
+    def test_absage_eines_doppeltermins_gibt_beide_plaetze_frei(self):
+        # J64: freie Absage, John findet den ersten Teil sicher; der zweite (aus dem Journal) geht mit, nur wenn er unverändert ist.
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        teil = lambda t: {"cal": "termine_a", "href": "/x.ics", "start": t, "end": t + 900, "title": "termin:"}
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("INSERT INTO offer VALUES(?,?,?,?,?,?,?,?,?,?,?)", ("DDDDDDDDDD", "1-1", json.dumps(dict(teil(stempel(2026, 11, 27, 14, 20)), pair=teil(stempel(2026, 11, 27, 14, 35)))),
+                                                                          "x", "Erika Beispiel", "e@example.org", "<m@example.org>", 0, 0, "booked", "fp"))
+        zweiter = []
+        self.dav.cancel_entry = lambda slot, name, **k: zweiter.append((slot["start"], name, bool(k.get("dry")))) or self.unveraendert
+        self.unveraendert = True
+        self.wuensche = [self.absage(27, 11, "14:20")]
+        self.suche("Den Termin heute um 14:20 Uhr sage ich ab.")
+        self.assertEqual(len(self.freigaben), 1)
+        self.assertEqual(zweiter, [(stempel(2026, 11, 27, 14, 35), "Erika Beispiel", True), (stempel(2026, 11, 27, 14, 35), "Erika Beispiel", False)])
+        # Zweiter Teil verändert: nichts freigegeben, die MFA entscheidet.
+        self.setUp()
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("INSERT INTO offer VALUES(?,?,?,?,?,?,?,?,?,?,?)", ("DDDDDDDDDD", "1-1", json.dumps(dict(teil(stempel(2026, 11, 27, 14, 20)), pair=teil(stempel(2026, 11, 27, 14, 35)))),
+                                                                          "x", "Erika Beispiel", "e@example.org", "<m@example.org>", 0, 0, "booked", "fp"))
+        self.dav.cancel_entry = lambda slot, name, **k: False
+        self.wuensche = [self.absage(27, 11, "14:20")]
+        absage = self.suche("Den Termin heute um 14:20 Uhr sage ich ab.", quelle="7-9")[0]["wishes"][0]["cancel"]
+        self.assertEqual((absage["state"], self.freigaben), ("gescheitert", []))
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("DELETE FROM offer")
 
     def test_ohne_uhrzeit_reicht_ein_einziger_termin_am_tag(self):
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 11, 0)

@@ -418,6 +418,9 @@ LATE=re.compile(r"(?i)verspät|\bstau\b|später\s+(?:kommen|da\s+sein|eintreffen
 # An explicit cancellation word: then J41/J59 apply, not J63.
 CANCEL_STRICT=re.compile(r"(?i)absag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|storn|\bcancel|annul|iptal|отмен|odwoł")
 NOSEARCH=("absagen","verspaetet")
+# J64: staff ask for a double appointment in the chat.
+DOUBLE_WORDS=re.compile(r"(?i)doppel\s*-?\s*termin|doppelte[nr]?\s+termin|zwei\s+(?:plätze|termine|slots)\s+(?:hintereinander|am\s+stück|direkt)|doppelslot")
+NO_DOUBLE=re.compile(r"(?i)(?:kein(?:en)?|ohne)\s+doppel\s*-?\s*termin|einfache[nr]?\s+termin|einzeltermin")
 # Asking for another appointment is a move (J9, J59), even when "later" is in it.
 MOVE_WORDS=re.compile(r"(?i)verschieb|verleg|reschedul|another\s+(?:day|time|appointment)|anderen\s+(?:termin|tag)|neuen\s+termin")
 # J59: the person cannot keep the appointment. Then a "move" is a cancellation plus a new request (J37).
@@ -694,7 +697,7 @@ def release_old(db,dav,out,choice,source,index,now):
     stamp=dt.datetime.fromtimestamp(now,dav.zone).strftime("%d.%m.%Y %H:%M")
     # J45: who cancelled stays visible in the calendar until the slot is booked again; the title's name, never the mail's.
     who=" ".join(ref["title"].split(":",1)[1].split(";")[0].split()) if ":" in ref["title"] else ""
-    try:freed=dav.free_entry(ref,note="Abgesagt per Mail am "+stamp+(" von "+who if who else ""),freed=True,who=who)
+    try:freed=free_double(db,dav,ref,note="Abgesagt per Mail am "+stamp+(" von "+who if who else ""),freed=True,who=who)
     except (OSError,ValueError,KeyError,TypeError) as error:
         print("Absage per Mail:",type(error).__name__,flush=True)
         freed=False
@@ -812,7 +815,8 @@ def clean_override(raw,cfg):
     out={"doctors":sorted({c for c in calendars if isinstance(c,str) and c in names}) if isinstance(calendars,list) else [],
          "weekdays":sorted({d for d in weekdays if type(d) is int and 1<=d<=7}) if isinstance(weekdays,list) else [],
          "from":clock(raw.get("from")),"to":clock(raw.get("to")),"date_from":day(raw.get("date_from")),"date_to":day(raw.get("date_to")),"all":raw.get("all") is True,
-         "kind":raw.get("kind") if isinstance(raw.get("kind"),str) and (raw.get("kind") in kinds(cfg) or raw.get("kind")==ALL) else ""}
+         "kind":raw.get("kind") if isinstance(raw.get("kind"),str) and (raw.get("kind") in kinds(cfg) or raw.get("kind")==ALL) else "",
+         "double":raw.get("double") if isinstance(raw.get("double"),bool) else None}
     if out["from"] and out["to"] and out["from"]>=out["to"]:out["from"]=out["to"]=""
     if out["date_from"] and out["date_to"] and out["date_from"]>out["date_to"]:out["date_from"]=out["date_to"]=""
     return out
@@ -826,6 +830,7 @@ def staff_hint(o):
     elif o["date_from"] or o["date_to"]:parts.append((short(o["date_from"]) if o["date_from"] else "…")+"–"+(short(o["date_to"]) if o["date_to"] else "…"))
     if o["from"] or o["to"]:parts.append((o["from"] or "…")+"–"+(o["to"] or "…"))
     if o.get("kind")==ALL:parts.append("alle Raster")
+    if o.get("double") is True:parts.append("Doppeltermin")
     return "Vorgabe der MFA"+(": "+" ".join(parts) if parts else "")
 
 STAFF_SCHEMA={"type":"object","required":["art","arzt","wochentage","datum_von","datum_bis","von","bis"],"properties":{
@@ -868,6 +873,9 @@ def staff_search(ctx,days,instruction,shown=None):
     # Regardless of type or doctor (J46): decided by these words, not by the model.
     if ALL_KINDS.search(instruction):override["kind"]=ALL
     if ALL_DOCTORS.search(instruction):override["doctors"]=[]
+    # J64: a double appointment, by these words, not by the model.
+    if NO_DOUBLE.search(instruction):override["double"]=False
+    elif DOUBLE_WORDS.search(instruction):override["double"]=True
     # "Spätere" and "frühere" refer to the proposals currently on screen.
     if isinstance(shown,dict) and type(shown.get("first")) is int and type(shown.get("last")) is int:
         from zoneinfo import ZoneInfo
@@ -933,7 +941,7 @@ def settle_wishes(ctx,dav,wants,now):
             w["kind"]=inherited
             w["hint"]=(w["hint"]+" · " if w["hint"] else "")+("Anlass des bisherigen Termins nicht automatisch anbietbar" if inherited=="manuell" else "Anlass aus dem bisherigen Termin")
 
-def search(ctx,days=None,override=None):
+def search(ctx,days=None,override=None,double=None):
     dav=client()
     today=dt.datetime.now(dav.zone)
     days=int(days if days is not None else dav.cfg["default_days"])
@@ -970,6 +978,13 @@ def search(ctx,days=None,override=None):
             # The request of staff replaces every time wish read from the mail, also when it names none.
             w.update({"weekdays":override["weekdays"],"day":0,"month":0,"year":0,"from":override["from"],"to":override["to"],"all":override["all"],"weekdays_soft":False,"staff":True})
             w.update(doctors=override["doctors"],date_from=override["date_from"],date_to=override["date_to"],hint=staff_hint(override))
+    # J64: a double appointment, from an extra in the mail (setting double_extras), from the chat or the switch of staff.
+    for i,w in enumerate(wants):
+        w["double"]=False
+        if w["action"] in NOSEARCH or w["kind"]=="manuell" or kinds(dav.cfg).get(w["kind"],{}).get("urgent"):continue
+        w["double"]=double_wanted(dav.cfg,w.get("extras") or [])
+        if override is not None and isinstance(override.get("double"),bool):w["double"]=override["double"]
+        if isinstance(double,dict) and isinstance(double.get(str(i)),bool):w["double"]=double[str(i)]
     begin=int(today.timestamp())
     until=instant(today.date()+dt.timedelta(days=days),dav.zone)
     horizon=today.date()+dt.timedelta(days=dav.cfg["max_days_mfa"])
@@ -1048,6 +1063,9 @@ def search(ctx,days=None,override=None):
         per_day=99
         total=400
         titles={v.strip().casefold() for v in (dav.cfg["free_titles"] if w["kind"]==ALL else kinds(dav.cfg)[w["kind"]]["free_titles"])}
+        # J64: the second half of a double appointment: same calendar, same doctor, a slot of the same type that begins
+        # exactly where the first ends (over all rasters: the same raster).
+        follows={(x.get("cal"),x["start"]):x for x in slots}
         # First the wished period: exactly as wished, then other weekdays if the weekday was only a preference.
         # If nothing is free there, the next free slots from the wished day onwards, again closest to the wish first:
         # wished weekday and time of day, then the time of day, then the weekday, then anything.
@@ -1077,12 +1095,20 @@ def search(ctx,days=None,override=None):
                 if not period and start.date()<floor:continue
                 if s["start"]<=today.timestamp()+lead_hours(dav.cfg,w["kind"])*3600:continue
                 if s["title"] not in titles:continue
+                second=None
+                if w.get("double"):
+                    second=follows.get((s.get("cal"),s["end"]))
+                    if (not second or second["id"] in taken or second["title"] not in titles or (w["kind"]==ALL and second["title"]!=s["title"])
+                            or second["doctor"]!=s["doctor"]):continue
                 if len(w["options"])>=total:break
                 if by_day.get(start.date(),0)>=per_day:continue
                 by_day[start.date()]=by_day.get(start.date(),0)+1
                 taken.add(s["id"])
+                if second:taken.add(second["id"])
+                end=second["end"] if second else s["end"]
                 week=start.isocalendar()
-                w["options"].append({"id":s["id"],"label":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m.%Y %H:%M")+" · "+(s["doctor"] or s["label"])+(" · "+raster_label(dav.cfg,s["title"]) if w["kind"]==ALL else ""),"start":s["start"],"minutes":(s["end"]-s["start"])//60,
+                w["options"].append({"id":s["id"]+("+"+second["id"] if second else ""),"double":bool(second),
+                                     "label":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m.%Y %H:%M")+(dt.datetime.fromtimestamp(end,dav.zone).strftime("–%H:%M")+" · Doppeltermin" if second else "")+" · "+(s["doctor"] or s["label"])+(" · "+raster_label(dav.cfg,s["title"]) if w["kind"]==ALL else ""),"start":s["start"],"minutes":(end-s["start"])//60,
                                      "doctor":s["doctor"] or s["label"],"raster":raster_label(dav.cfg,s["title"]),"date":start.date().isoformat(),"day":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m."),"time":start.strftime("%H:%M"),
                                      "weekday":start.isoweekday(),"pm":start.hour>=12,"kw":week[1],"week":f"{week[0]}-{week[1]:02d}","color":s.get("color","")})
         w["fallback"]=w["fallback"] and bool(w["options"])
@@ -1106,6 +1132,11 @@ def search(ctx,days=None,override=None):
         phrases["intro"]=wording.addressed(phrases["intro"],info["lang"],ctx.get("to",""))
         phrases["deadline"]=phrases["deadline"].format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
     return {"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
+
+def double_wanted(cfg,extras):
+    """J64: an extra from the mail (with its quote, J36) that names a word of the setting double_extras."""
+    words=[str(x).strip().casefold() for x in cfg.get("double_extras") or [] if str(x).strip()]
+    return any(word in (x.get("what","")+" "+x.get("quote","")).casefold() for x in extras for word in words)
 
 def coverage(cfg,w,today,last_day,stop,planned):
     """J61: whether the wished period was searched. "beyond": it lies after the last searched day; "partial": it ends
@@ -1144,7 +1175,7 @@ def journal_note(ref):
 def waitlist_marker(cfg,w,today,info):
     """J48: whether the button "Auf die Nachrückliste" appears for this wish, and whether it is highlighted and why."""
     reason=("nur im Livebetrieb" if cfg.get("mode")!="live" else "Schwangerschaft, Termin vergibt die MFA" if w.get("pregnant") or info.get("pregnancy","none")!="none"
-            else "Absage" if w["action"]=="absagen" else "Verspätung" if w["action"]=="verspaetet" else "manuelle Vergabe" if w["kind"]=="manuell" else "Suche über alle Raster, keine Terminart" if w["kind"]==ALL else "")
+            else "Absage" if w["action"]=="absagen" else "Verspätung" if w["action"]=="verspaetet" else "Doppeltermin (vorerst ohne Nachrückliste)" if w.get("double") else "manuelle Vergabe" if w["kind"]=="manuell" else "Suche über alle Raster, keine Terminart" if w["kind"]==ALL else "")
     if reason:return {"offer":False,"why":reason}
     # J61: the waiting list is for a period that is planned and full, not for one John did not search or nobody planned yet.
     cover=w.get("coverage") or {}
@@ -1471,6 +1502,13 @@ def when_text(ts,zone,words):
     if words==wording.EN:return ("Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday")[t.weekday()]+t.strftime(", %d.%m.%Y, %H:%M")
     return t.strftime("%d.%m.%Y, %H:%M")
 
+def slot_when(slot,zone,words):
+    """J64: when the appointment is, for the patient; a double appointment with its end."""
+    text=when_text(slot["start"],zone,words)
+    if not slot.get("pair"):return text
+    end=dt.datetime.fromtimestamp(slot["pair"]["end"],zone).strftime("%H:%M")
+    return text[:-4]+"–"+end+" Uhr" if text.endswith(" Uhr") else text+"–"+end
+
 def offer_text(rows,zone,words=None,contact_in_body=False):
     words=words or wording.DE
     groups=[json.loads(r["slot"]).get("wish_index",r["code"]) for r in rows]
@@ -1482,7 +1520,7 @@ def offer_text(rows,zone,words=None,contact_in_body=False):
     for r in rows:
         slot=json.loads(r["slot"])
         group_tag=f"[{groups.index(slot.get('wish_index',r['code']))+1}] " if tagged else ""
-        lines.append(group_tag+words["line"].format(code=r["code"],purpose=slot.get("purpose",r["label"]),when=when_text(slot["start"],zone,words),clinic=slot.get("doctor",slot["label"])))
+        lines.append(group_tag+words["line"].format(code=r["code"],purpose=slot.get("purpose",r["label"]),when=slot_when(slot,zone,words),clinic=slot.get("doctor",slot["label"])))
     lines.extend(["",words["how"],words["release"].format(cancel="")])
     if not contact_in_body:lines.append(words["phone"].format(sms_yes="",sms_no=""))
     lines.append(words["expire"])
@@ -1507,12 +1545,12 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
     out=["<p>"+e(intro)+"</p>","<ul>"]
     for r in rows:
         slot=json.loads(r["slot"])
-        when=when_text(slot["start"],zone,words)
+        when=slot_when(slot,zone,words)
         tag=f"[{groups.index(slot.get('wish_index',r['code']))+1}] " if tagged else ""
         line=words["line"].format(code=r["code"],purpose=slot.get("purpose",r["label"]),when=when,clinic=slot.get("doctor",slot["label"])).lstrip("• ")
         link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
         extra=""
-        if slot.get("nr"):
+        if slot.get("nr") and not slot.get("pair"):
             # J51: one click gives both consents, the booking and offers of an earlier slot by mail.
             # Letters and spaces only: mail programs turn a "+" in a mailto subject into a space (seen 2026-12-01).
             nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient))
@@ -1559,9 +1597,40 @@ def reserved_name(dav,r):
         print("Name aus der Reservierung:",type(error).__name__,flush=True);person=""
     return " ".join(str(person or "").split())[:100] or r["recipient"]
 
+def cancel_booked(dav,s,name,**kw):
+    """J64: an appointment John booked, freed with its second half; both must still look as booked before either moves."""
+    if s.get("pair") and not kw.get("dry"):
+        if not dav.cancel_entry(s,name,dry=True) or not dav.cancel_entry(s["pair"],name,dry=True):return False
+    done=dav.cancel_entry(s,name,**kw)
+    if done and s.get("pair"):done=dav.cancel_entry(s["pair"],name,**kw)
+    return done
+
+def double_partner(db,ref):
+    """J64: the other half of a double appointment John booked, by calendar and start of one half, with the name."""
+    if db is None:return None,""
+    for r in db.execute("SELECT name,slot FROM offer WHERE state='booked'"):
+        s=json.loads(r["slot"]);p=s.get("pair")
+        if not p or s.get("cal")!=ref.get("cal"):continue
+        if ref.get("start")==s["start"]:return p,r["name"]
+        if ref.get("start")==p["start"]:return dict(s,pair=None),r["name"]
+    return None,""
+
+def free_double(db,dav,ref,**kw):
+    """Free an appointment found in the calendar (J9, J41) and, if it is half of a double appointment John booked, the
+    other half with it. The other half must look as booked, else nothing is freed (staff decide)."""
+    other,name=double_partner(db,ref)
+    if other is not None and not dav.cancel_entry(other,name,dry=True):return False
+    done=dav.free_entry(ref,**kw)
+    if done and other is not None:
+        dav.cancel_entry(other,name,freed=kw.get("freed",False),note=kw.get("note",""))
+    return done
+
 def release(db,r,dav):
     try:
-        dav.change(json.loads(r["slot"]),r["code"],"release",expected=r["fingerprint"])
+        s=json.loads(r["slot"])
+        dav.change(s,r["code"],"release",expected=r["fingerprint"])
+        # J64: the second half of a double appointment goes with it.
+        if s.get("pair"):dav.change(s["pair"],r["code"],"release",expected=s["pair"].get("fingerprint",""))
         mark(db,r["code"],"released")
     except Exception:
         mark(db,r["code"],"manual")
@@ -1586,8 +1655,8 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     when=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m. %H:%M")
     # Recompute from the source mail at send time. Never accept calendar URLs, codes or titles from the browser.
     days=max(int(p["days"]) for p in picks)
-    if len({json.dumps(p.get("override"),sort_keys=True) for p in picks})!=1:raise ValueError("Terminauswahl bitte aktualisieren.")
-    fresh=search(ctx,days,picks[0].get("override"))
+    if len({json.dumps([p.get("override"),p.get("double")],sort_keys=True) for p in picks})!=1:raise ValueError("Terminauswahl bitte aktualisieren.")
+    fresh=search(ctx,days,picks[0].get("override"),picks[0].get("double"))
     # A search over every raster (J46): the slots must count as free here too, or the reservation finds none.
     if (clean_override(picks[0].get("override"),cfg) or {}).get("kind")==ALL:
         starts=[o["start"] for w in fresh["wishes"] for o in w["options"]]
@@ -1635,7 +1704,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
         if waiting:waiting.commit(msg)
         # The mail is out: the existing appointment is given up now, so the patient does not block two slots.
         for ref,old_when in zip(give_up.values(),old_times):
-            try:freed=dav.free_entry(ref)
+            try:freed=free_double(db,dav,ref)
             except Exception as error:
                 print("Bisheriger Termin:",type(error).__name__,flush=True)
                 freed=False
@@ -1650,10 +1719,19 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
         if existing:raise ValueError("Für diese Mail ist bereits ein Angebot registriert. Kalenderstatus prüfen.")
         try:
             for nr,((p,w),start) in enumerate(zip(selected,times)):
-                s=next((s for s in dav.scan(start,start+cfg["slot_minutes"]*60) if s["id"]==p["id"]),None)
-                if not s:raise ValueError("Termin inzwischen belegt.")
+                # J64: a double appointment is "<first id>+<second id>"; both are read fresh from the calendar.
+                ids=p["id"].split("+")
+                around={x["id"]:x for x in dav.scan(start,start+(len(ids)+1)*cfg["slot_minutes"]*60)}
+                s=around.get(ids[0])
+                if not s or not all(i in around for i in ids):raise ValueError("Termin inzwischen belegt.")
+                if len(ids)==2:
+                    second=around[ids[1]]
+                    if second.get("cal")!=s.get("cal") or second["start"]!=s["end"]:raise ValueError("Doppeltermin nicht mehr zusammenhängend. Bitte Termine neu suchen.")
+                    s=dict(s,pair=second)
                 s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],note=notes[p["index"]],
                        nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                # J64: both halves carry the note; VisitPlan shows which half it is.
+                if s.get("pair"):s["note"]=" · ".join(x for x in (s["note"],"Doppeltermin 1/2") if x)
                 code=secrets.token_hex(5).upper()
                 label=w["person"]+" – "+w["label"]
                 name=clean(p.get("name",""),100)
@@ -1666,6 +1744,16 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 except Exception:
                     mark(db,code,"manual")
                     raise ValueError("Kalenderänderung fehlgeschlagen. Reservierungsstatus prüfen.") from None
+                if s.get("pair"):
+                    # J64: never half a double appointment: if the second slot cannot be held, the first is released.
+                    try:
+                        second=dict(s["pair"],fingerprint=dav.change(s["pair"],code,"hold",name=shown,until=when,until_ts=deadline,email=recipient,note="Doppeltermin 2/2"))
+                    except Exception:
+                        try:dav.change(s,code,"release",expected=digest);mark(db,code,"released")
+                        except Exception:mark(db,code,"manual")
+                        raise ValueError("Doppeltermin: Der zweite Platz ließ sich nicht reservieren. Bitte Termine neu suchen.") from None
+                    s=dict(s,pair=second)
+                    with db:db.execute("UPDATE offer SET slot=? WHERE code=?",(json.dumps(s),code))
                 mark(db,code,"ready",digest)
                 rows.append(db.execute("SELECT * FROM offer WHERE code=?",(code,)).fetchone())
             # Recheck global blockers after acquiring all slot preconditions, before SMTP.
@@ -2077,7 +2165,7 @@ def link_changes(db,mailbox,now):
                     done()
                     db.execute("INSERT INTO notice VALUES(?,?)",(now,"Absage per Link nach Terminbeginn: Termin am "+when+", Mail eingegangen am "+arrived+". Nichts geändert."))
                 continue
-            try:freed=dav.cancel_entry(s,r["name"],freed=True,note="Abgesagt per Mail am "+dt.datetime.fromtimestamp(now,dav.zone).strftime("%d.%m.%Y %H:%M")+(" von "+r["name"] if r["name"] else ""))
+            try:freed=cancel_booked(dav,s,r["name"],freed=True,note="Abgesagt per Mail am "+dt.datetime.fromtimestamp(now,dav.zone).strftime("%d.%m.%Y %H:%M")+(" von "+r["name"] if r["name"] else ""))
             except (OSError,ValueError,KeyError,TypeError) as error:
                 print("Absage per Link:",type(error).__name__,flush=True)
                 continue  # Nextcloud away for a moment: the next round tries again.
@@ -2125,7 +2213,7 @@ def followups(db,mailbox,now):
         for r in rows:
             s=json.loads(r["slot"])
             try:
-                if not dav.cancel_entry(s,r["name"],dry=True):
+                if not cancel_booked(dav,s,r["name"],dry=True):
                     with db:db.execute("INSERT OR IGNORE INTO linked VALUES(?,?)",(r["code"],now))
                     continue
             except (OSError,ValueError,KeyError,TypeError) as error:
@@ -2407,10 +2495,14 @@ def waitlist_only(ctx,msg,recipient,choice):
 
 class Uncertain(ValueError):pass
 
+def held_both(dav,s,code,fingerprint):
+    """J64: a held slot, and for a double appointment its second half too, still exactly as John held them."""
+    return dav.held_available(s,code,fingerprint) and (not s.get("pair") or dav.held_available(s["pair"],code,s["pair"].get("fingerprint","")))
+
 def verify_holds(dav,rows):
     for r in rows:
         s=json.loads(r["slot"])
-        if not dav.held_available(s,r["code"],r["fingerprint"]):
+        if not held_both(dav,s,r["code"],r["fingerprint"]):
             raise ValueError("Kalender inzwischen geändert oder gesperrt. Angebot neu prüfen.")
 
 # J39: what may stand in an answer besides the decision itself, so John files it without staff.
@@ -2804,7 +2896,7 @@ def cancel_by_mail(db,mailbox,now):
                     continue
                 r=rows[0];s=json.loads(r["slot"])
                 when=dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
-                try:freed=dav.cancel_entry(s,r["name"])
+                try:freed=cancel_booked(dav,s,r["name"])
                 except (OSError,ValueError,KeyError,TypeError) as error:
                     print("Absage per Mail:",type(error).__name__,flush=True)
                     freed=False
@@ -3019,7 +3111,7 @@ def reopen_link_confirmations(db,mailbox,now):
                     if any(direct.get(g["code"])=="OK" for g in same if g["code"]!=r["code"]):continue
                     hit=(folder,uid,msg)
             if not hit:continue
-            try:unchanged=dav.held_available(s,r["code"],r["fingerprint"])
+            try:unchanged=held_both(dav,s,r["code"],r["fingerprint"])
             except (OSError,ValueError,KeyError,TypeError) as error:
                 print("Zusage nachholen:",type(error).__name__,flush=True);unchanged=False
             if not unchanged:continue
@@ -3205,7 +3297,7 @@ def maintain(mailbox):
                                 continue
                             s=json.loads(r["slot"])
                             siblings=[alt for alt in by_wish[s.get("wish_index",code)] if alt["code"]!=code and alt["code"] not in handled]
-                            if not dav.held_available(s,code,r["fingerprint"]):
+                            if not held_both(dav,s,code,r["fingerprint"]):
                                 for alt in [r,*siblings]:
                                     mark(db,alt["code"],"manual")
                                     handled.add(alt["code"])
@@ -3220,6 +3312,13 @@ def maintain(mailbox):
                                 db.executemany("UPDATE offer SET state='manual' WHERE code=?",[(alt["code"],) for alt in siblings])
                             handled.update(alt["code"] for alt in siblings)
                             dav.change(s,code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"],note=s.get("note",""))
+                            if s.get("pair"):
+                                # J64: the second half is booked under the same name; a failure goes to staff at once.
+                                try:dav.change(s["pair"],code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=s["pair"].get("fingerprint",""),note="Doppeltermin 2/2")
+                                except Exception as error:
+                                    print("Doppeltermin:",type(error).__name__,flush=True)
+                                    trouble=True
+                                    with db:db.execute("INSERT INTO notice VALUES(?,?)",(int(time.time()),"Doppeltermin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+": der erste Platz ist gebucht, der zweite ließ sich nicht buchen. Bitte im Kalender nachtragen."))
                             mark(db,code,"ack_pending")
                             for alt in siblings:
                                 try:release(db,alt,dav)
@@ -3228,7 +3327,7 @@ def maintain(mailbox):
                             if code in nr_codes(str(msg.get("Subject",""))) or (s.get("nr") and not direct_hit and quote_of("",text)):wants_nr.append((code,cmd))
                             with db:db.execute("UPDATE offer SET name=? WHERE code=?",(cmd[1],code))
                             if cmd[1] not in patient_names and code not in nameless:patient_names.append(cmd[1])
-                            when=dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M %Z")
+                            when=dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+(dt.datetime.fromtimestamp(s["pair"]["end"],dav.zone).strftime("–%H:%M") if s.get("pair") else "")+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime(" %Z")
                             words=s.get("receipt",wording.DE)
                             lines.append(words["booked"].format(name=cmd[1],when=when,clinic=s.get("doctor",s["label"])))
                             change_links.append((lines[-1],change_pairs(cfg,code,s,dav.zone,words)))
@@ -3243,7 +3342,7 @@ def maintain(mailbox):
                                 # A confirmed move: the existing appointment is given up now, not earlier.
                                 old_when=dt.datetime.fromtimestamp(s["old"]["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
                                 try:
-                                    freed=dav.free_entry(s["old"])
+                                    freed=free_double(db,dav,s["old"])
                                 except (OSError,ValueError,KeyError,TypeError) as error:
                                     print("Bisheriger Termin:",type(error).__name__,flush=True)
                                     freed=False

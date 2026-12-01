@@ -4,9 +4,14 @@ Neueste Fassung zuerst. Die Nummern J1–J64 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **Doppeltermin** (J64, 2026-12-01): zwei direkt aufeinanderfolgende Plätze derselben Terminart beim selben Behandler, als ein Termin mit Beginn und Ende angeboten. Auslöser: ein belegter Zusatz aus der Liste `double_extras` (z. B. Brustultraschall) oder der Schalter der MFA. Reservieren, Buchen, Absagen immer für beide Plätze. Nachrückliste vorerst ausgenommen. Ändert J36 Teil 2.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.10 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („bau bitte...“). Nur offline geprüft.
+
+- **Doppeltermin** (J64): zwei direkt aufeinanderfolgende freie Plätze derselben Terminart, beim selben Behandler und im selben Kalender, angeboten als ein Termin mit Beginn und Ende („Dienstag, 12.01.2027, 09:00–09:30 Uhr“). Auslöser: ein Zusatz aus der Mail mit einem Wort aus der neuen Einstellung `double_extras` (z. B. Brustultraschall), der Schalter „Doppeltermin“ je Wunsch oder „Doppeltermin“ im Chat. Reservieren, Buchen, Absagen und Freigeben immer für beide Plätze; lässt sich der zweite nicht reservieren, wird der erste wieder frei. Keine Nachrückliste für Doppeltermine. Ändert J36 Teil 2.
 
 ## 0.10.9 (2026-12-01)
 

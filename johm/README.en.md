@@ -83,6 +83,7 @@ important ones:
 | `hold_hours` | How long a held slot waits for confirmation. |
 | `default_days`, `max_days_mfa` | Search period and its upper limit. A requested period beyond the limit is not searched, and John says so (J61). |
 | `late_color` | Optional: colour of an appointment for which a late arrival was reported by mail, until the next day (J63). Default `orange`, empty = none. |
+| `double_extras` | Optional: words for extras that need a double appointment, e.g. `["Brustultraschall"]` (J64). Empty = John never proposes one by itself; staff can still choose it. |
 | `privacy_url` | Optional: the practice's privacy notice (https), linked in every mail John writes itself (J56). |
 | `fachgebiet` | Optional: the practice's speciality; helps the reading aid judge urgency (J42). |
 
