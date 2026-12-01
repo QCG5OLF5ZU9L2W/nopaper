@@ -1,11 +1,19 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J61 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J62 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.8 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („das muss sicher funktionieren. und auch jetzt, nachgebucht werden.“). Nur offline geprüft.
+
+- **Zusage per Link scheitert nie am Namen** (J62): Fehlt der Name in Formular, Angebot und Absender, bucht John mit dem Namen, unter dem er reserviert hat, bittet in der Bestätigung um den Namen und sagt es der MFA. Bisher gingen solche Zusagen auf „unklar“, und der Platz blieb reserviert.
+- **Hängengebliebene Zusagen werden nachgebucht** (J62): Ein Angebot auf „manuell“ mit rechtzeitiger, eindeutiger Zusage per Link und unveränderter Reservierung nimmt John einmal wieder auf und bucht es.
+- **Statuszeile nennt den Grund**, wenn John nicht bucht (Kalendereintrag geändert, zwei Termine bestätigt, Antwort unklar).
 
 ## 0.10.7 (2026-12-01)
 

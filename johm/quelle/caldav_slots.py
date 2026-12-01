@@ -546,6 +546,17 @@ class DAV:
         raw,_=self.request("GET",self.url(slot["cal"],slot["href"]))
         return any(str(e.get("X-JOHM-CODE",""))==code and (vp_fingerprint(e) if is_vp(e) else hashlib.sha256(e.to_ical()).hexdigest())==expected
                    for e in Calendar.from_ical(raw).walk("VEVENT"))
+    def held_person(self,slot,code):
+        """J62: the name John reserved the slot under (J11, J44), for a booking whose answer names no one."""
+        raw,_=self.request("GET",self.url(slot["cal"],slot["href"]))
+        for e in Calendar.from_ical(raw).walk("VEVENT"):
+            if str(e.get("X-JOHM-CODE",""))!=code:continue
+            if is_vp(e):
+                f=vp_fields(e.get("DESCRIPTION",""))
+                return " ".join(x for x in (f.get("vorname",""),f.get("name","")) if x).strip()
+            m=re.match(r"RESERVIERT für (.+?) · ",str(e.get("SUMMARY","")))
+            return m.group(1).strip() if m else ""
+        return ""
     def change(self,slot,code,action,name="",phone="",sms="offen",until="",expected="",note="",until_ts=None,email=""):
         url=self.url(slot["cal"],slot["href"])
         raw,headers=self.request("GET",url)
@@ -590,7 +601,7 @@ class DAV:
                 if action=="release":vp_clear(ev)
                 else:
                     keep=vp_fields(ev.get("DESCRIPTION",""))
-                    last,first=vp_split(name)
+                    last,first=("Reservierung","") if "@" in str(name) else vp_split(name)
                     for k in ("X-JOHM-ORIGINAL","X-JOHM-CODE"):ev.pop(k,None)
                     vp_fill(ev,last,first,{"telefon":phone,"sms":"ja" if sms=="ja" else "nein","email":email or keep.get("email","")},note)
             ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
