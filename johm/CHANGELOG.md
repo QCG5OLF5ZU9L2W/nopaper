@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J64 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J65 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Terminauskunft** (J65, 2026-12-01): „Wann ist mein nächster Termin?“ zeigt der MFA die gebuchten Termine der Person zur Auswahl statt freier Plätze; im Chat liest das Modell, ob die MFA einen bestehenden Termin sucht oder freie Plätze. Der Antwortentwurf nennt den ausgewählten Termin; die MFA sendet.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
