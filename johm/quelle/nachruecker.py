@@ -123,12 +123,13 @@ def waitlist_for(dav, plan, pid, year):
         raise Fehler("Behandler nicht mehr in den Planungsdaten von VisitPlan. Bitte neu auswählen.")
     lists = p.get("waitlists") if isinstance(p.get("waitlists"), dict) else {}
     if not lists:
-        raise Fehler(f"VisitPlan liefert für {p.get('name', '')} keine Nachrücklisten. VisitPlan ab 0.5.21 nötig, und die Liste "
-                     f"muss in VisitPlan angelegt sein.")
+        raise Fehler(f"In VisitPlan gibt es für {p.get('name', '')} noch keine Nachrückliste. VisitPlan legt sie erst an, wenn dort der erste "
+                     f"Nachrücker für diesen Behandler eingetragen wird; danach die Liste für „{dav.cfg.get('username', '')}“ freigeben.")
     key = lists.get(str(year))
     if not key:
-        raise Fehler(f"VisitPlan hat für {p.get('name', '')} noch keine Nachrückliste für {year} (vorhanden: "
-                     f"{', '.join(sorted(lists))}). Das späteste Datum ins vorhandene Jahr legen oder die Liste in VisitPlan anlegen.")
+        raise Fehler(f"In VisitPlan gibt es für {p.get('name', '')} noch keine Nachrückliste für {year} (vorhanden: {', '.join(sorted(lists))}). "
+                     f"VisitPlan legt sie an, wenn dort der erste Nachrücker mit einem spätesten Datum in {year} eingetragen wird; danach freigeben. "
+                     f"Oder hier ein spätestes Datum im vorhandenen Jahr wählen.")
     return list_url(dav, key, p.get("name", ""))
 
 

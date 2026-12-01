@@ -646,7 +646,7 @@ class Nachrueckliste(unittest.TestCase):
             N.create(dav, N.planning(dav), "C", "KV", "p1", "2027-03-01", "2027-03-31", False, "B", "E", "e@example.org")
         with self.assertRaisesRegex(N.Fehler, "noch keine Nachrückliste für 2028 \\(vorhanden: 2027\\)"):
             N.create(dav, N.planning(dav), "C", "KV", "p1", "2027-03-01", "2028-01-31", False, "B", "E", "e@example.org")
-        with self.assertRaisesRegex(N.Fehler, "Max Beispiel keine Nachrücklisten"):
+        with self.assertRaisesRegex(N.Fehler, "für Max Beispiel noch keine Nachrückliste. VisitPlan legt sie erst an"):
             N.waitlist_for(dav, N.planning(dav), "p2", 2027)
         with self.assertRaisesRegex(N.Fehler, "unbekannte Fassung 2"):
             N.planning(NachrueckDav(plan={"version": 2, "types": [], "practitioners": []}))

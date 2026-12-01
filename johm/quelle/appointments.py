@@ -1402,7 +1402,9 @@ def waitlist_options(ctx,index,days=None,override=None,prefs=None):
     if not w["waitlist"].get("offer"):raise ValueError("Für diesen Wunsch ist keine Nachrückliste vorgesehen (Absage, Schwangerschaft, manuelle Vergabe oder Suche über alle Raster).")
     plan=nachruecker.planning(dav,fresh=True)
     practitioners=[{"id":p["id"],"name":p.get("name","")} for p in plan["practitioners"] if isinstance(p,dict) and p.get("waitlists")]
-    if not practitioners:raise nachruecker.Fehler("VisitPlan liefert für keinen Behandler eine Nachrückliste. VisitPlan ab 0.5.21 nötig, und die Listen müssen dort angelegt sein.")
+    if not practitioners:raise nachruecker.Fehler("In VisitPlan gibt es noch keine Nachrückliste. VisitPlan legt die Liste eines Behandlers für ein Jahr erst an, "
+                                                  "wenn dort der erste Nachrücker eingetragen wird. Bitte in VisitPlan je Behandler und Jahr einen Nachrücker eintragen "
+                                                  "(darf danach wieder gelöscht werden) und die Liste in Nextcloud für „"+dav.cfg.get("username","")+"“ mit Bearbeitungsrecht freigeben.")
     today=dt.datetime.now(dav.zone).date()
     name,first=split_name(wording.full_name(parseaddr(ctx.get("sender",""))[0]))
     email=parseaddr(ctx.get("to",""))[1]
