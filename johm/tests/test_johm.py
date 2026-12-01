@@ -495,6 +495,17 @@ class Kalender(unittest.TestCase):
         self.assertTrue(self.gelesen()[0][1].endswith("SMS-Erinnerung: nein"))
         self.assertEqual(self.dav.set_contact(termin, "Max Muster", "0151 2345 6789", "ja"), "changed")
 
+    def test_buchung_schreibt_die_mailadresse_in_den_termin(self):
+        # J72: Rasterkalender bekommen „E-Mail:“; bei der Absage geht die Zeile mit Telefon und SMS.
+        start = C.instant(dt.datetime(2027, 2, 4, 10, 15), self.dav.zone)
+        slot = {"cal": "termine_a", "href": self.href, "start": start, "end": start + 900, "title": "termin:", "uid": "t9", "rid": None, "etag": '"1"'}
+        self.eintrag("UID:t9", "DTSTART:20270204T101500", "DTEND:20270204T103000", "SUMMARY:Termin:", "DESCRIPTION:Notiz der Praxis")
+        stand = self.dav.change(slot, "C0DE000009", "hold", name="Erika Beispiel", until="02.02. 09:00", email="erika@example.org")
+        self.dav.change(slot, "C0DE000009", "book", name="Erika Beispiel", phone="0151 000000", sms="ja", expected=stand, email="erika@example.org")
+        self.assertEqual(self.gelesen(), [("Termin: Erika Beispiel", "Notiz der Praxis\nTelefon: 0151 000000\nSMS-Erinnerung: ja\nE-Mail: erika@example.org")])
+        self.assertTrue(self.dav.cancel_entry(slot, "Erika Beispiel"))
+        self.assertEqual(self.gelesen(), [("Termin:", "Notiz der Praxis")])
+
     def test_feiertage(self):
         self.assertIn(dt.date(2027, 1, 1), C.holidays(2027))
         self.assertIn(dt.date(2027, 3, 26), C.holidays(2027))  # Karfreitag
@@ -1078,6 +1089,24 @@ class Schwangerschaft(unittest.TestCase):
         zwei = dict(basis, appointment_types=dict(basis["appointment_types"], vorsorge=dict(basis["appointment_types"]["vorsorge"], pregnancy=True)))
         with self.assertRaises(ValueError):
             admin.validate(zwei)
+
+
+class Mailadresse(unittest.TestCase):
+    """J72: die Mailadresse im Termin findet ihn bei Absage, Verspätung und Auskunft."""
+
+    def test_adresse_zaehlt_wie_vor_und_nachname(self):
+        start = stempel(2027, 2, 4, 10, 15)
+        zeilen = [dict(start=start, end=start + 900, title="Termin: Erika Beispiel", calendar="A", raster=True, free=False, path="termine_a", href="/a.ics", email="erika@example.org"),
+                  dict(start=start + 3600, end=start + 4500, title="Termin: Max Muster", calendar="A", raster=True, free=False, path="termine_a", href="/b.ics", email="")]
+        dav = types.SimpleNamespace(zone=ZONE, agenda=lambda a, b: [dict(z) for z in zeilen if a <= z["start"] < b])
+        jetzt = stempel(2027, 2, 1, 9, 0)
+        # Absender ohne Namen: nur die Adresse; sicher, weil genau ein Termin sie trägt.
+        gefunden, sicher = A.locate(dav, "", "", [], jetzt, "Erika@Example.org")
+        self.assertEqual((len(gefunden), sicher["title"]), (1, "Termin: Erika Beispiel"))
+        # Andere Adresse und kein Name: nichts.
+        self.assertEqual(A.locate(dav, "", "", [], jetzt, "fremd@example.org"), ([], None))
+        # Am genannten Tag ebenso.
+        self.assertEqual(A.locate(dav, "2027-02-04", "10:15", [], jetzt, "erika@example.org")[1]["href"], "/a.ics")
 
 
 class Antworten(unittest.TestCase):

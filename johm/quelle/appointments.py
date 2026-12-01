@@ -470,7 +470,10 @@ def find_old(dav,w,sender,source=""):
     key=(source,str(sender),w.get("old_date",""),w.get("old_time",""),tuple(words))
     for stale in [k for k,(end,_) in _old.items() if end<=time.monotonic()]:del _old[stale]
     if source and key in _old:return json.loads(_old[key][1])
-    score=lambda row:sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold()))
+    address=parseaddr(str(sender))[1].casefold()
+    # J72: the sender's address in the entry counts like first and last name.
+    score=lambda row:max(sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold())),
+                         2 if address and row.get("email")==address else 0)
     now=int(time.time())
     found=[]
     if w.get("old_date"):
@@ -483,8 +486,8 @@ def find_old(dav,w,sender,source=""):
         if len(named)==1:found=[dict(named[0],sure=True)]
         elif named:found=[dict(r,sure=False) for r in named]
         else:found=[dict(rows[0],sure=False)] if len(rows)==1 and w.get("old_time") else []
-    # No day in the mail, or nothing on the day it names: the next six months, by name.
-    if not found and words:
+    # No day in the mail, or nothing on the day it names: the next six months, by name (J72: or by address).
+    if not found and (words or address):
         rows=[]
         for step in range(3):
             a=now+step*61*86400
@@ -691,10 +694,13 @@ def name_parts(w,sender):
     person=w.get("person","") if norm_name(w.get("person","")) not in ("absenderin","absender","patientin","patient") else ""
     return sorted({part.casefold() for part in re.findall(r"[^\W\d_]{3,}",parseaddr(str(sender))[0]+" "+person)})
 
-def locate(dav,day,clock,words,now):
+def locate(dav,day,clock,words,now,address=""):
     """Booked raster entries that may be the cancelled appointment. A sure hit (J41): exactly one entry with first and last
-    name as whole words, on the named day and at the named time, or without a day in the next six months."""
-    score=lambda row:sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold()))
+    name as whole words, on the named day and at the named time, or without a day in the next six months. J72: the
+    sender's address in the entry counts like first and last name."""
+    address=str(address or "").strip().casefold()
+    score=lambda row:max(sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold())),
+                         2 if address and row.get("email")==address else 0)
     booked=lambda r:r["raster"] and not r["free"] and not r["title"].casefold().startswith("reserviert")
     at=lambda r:dt.datetime.fromtimestamp(r["start"],dav.zone).strftime("%H:%M")
     def window(a,b):return [r for r in dav.agenda(a,b) if booked(r) and a<=r["start"]<b]
@@ -719,7 +725,7 @@ def locate(dav,day,clock,words,now):
     # With the day (and time) from the mail it stays selectable, as calendars often read "Frau <Name>".
     for r in part:r["weak"]=not day
     found=full or (part if len(part)<=8 else [])
-    if not found and day and words:
+    if not found and day and (words or address):
         # Nothing on the named day: the next six months, by name. Never sure, the day did not fit.
         later=[]
         for step in range(3):
@@ -731,6 +737,10 @@ def locate(dav,day,clock,words,now):
     for r in found:
         r["id"]=hashlib.sha256(json.dumps([r["path"],r["href"],r["start"],r["title"]]).encode()).hexdigest()[:16]
     return found,(sure if sure in found else None)
+
+def sender_address(sender):
+    from email.utils import parseaddr
+    return parseaddr(str(sender or ""))[1].casefold()
 
 def raster_label(cfg,title):
     """The raster as written in the configuration or calendar, e.g. sKV: (the scan compares in lower case)."""
@@ -766,7 +776,7 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     day,clock=cancel_when(w,text,today)
     # J55: no day in the own text: what John booked for this address goes before the quoted history.
     if not days_in_text(own_text(text),today):day,clock=journal_appointment(db,sender,now,dav.zone) or (day,clock)
-    found,sure=locate(dav,day,clock,name_parts(w,sender),now)
+    found,sure=locate(dav,day,clock,name_parts(w,sender),now,sender_address(sender))
     out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
          "options":[{"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":r.get("weak",False)} for r in found],
          "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"]} for r in found},"pick":sure["id"] if sure else ""}
@@ -839,7 +849,7 @@ def lookup_booked(db,dav,w,text,sender,now,period=None):
     found={}
     for day in days[:31] or [None]:
         clock=next(iter(clocks)) if len(clocks)==1 and len(days)==1 else ""
-        rows,_=locate(dav,day.isoformat() if day else "",clock,words,now)
+        rows,_=locate(dav,day.isoformat() if day else "",clock,words,now,sender_address(sender))
         for r in rows:found.setdefault(r["id"],r)
     midnight=instant(today,dav.zone)
     rows=sorted((r for r in found.values() if r["start"]>=midnight),key=lambda r:r["start"])[:12]
@@ -868,7 +878,7 @@ def settle_late(db,dav,w,index,text,sender,source,now,arrived=None):
     today=dt.datetime.fromtimestamp(now,dav.zone).date()
     day,clock=cancel_when(w,text,today)
     if not days_in_text(own_text(text),today):day,clock=journal_appointment(db,sender,now,dav.zone) or (day,clock)
-    found,sure=locate(dav,day,clock,name_parts(w,sender),now)
+    found,sure=locate(dav,day,clock,name_parts(w,sender),now,sender_address(sender))
     found=[r for r in found if r["start"]>now-LATE_GRACE]
     if sure not in found:sure=None
     out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
@@ -3698,10 +3708,10 @@ def maintain(mailbox):
                                 db.execute("UPDATE offer SET state='confirming' WHERE code=?",(code,))
                                 db.executemany("UPDATE offer SET state='manual' WHERE code=?",[(alt["code"],) for alt in siblings])
                             handled.update(alt["code"] for alt in siblings)
-                            dav.change(s,code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"],note=s.get("note",""))
+                            dav.change(s,code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"],note=s.get("note",""),email=r0["recipient"])
                             if s.get("pair"):
                                 # J64: the second half is booked under the same name; a failure goes to staff at once.
-                                try:dav.change(s["pair"],code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=s["pair"].get("fingerprint",""),note="Doppeltermin 2/2")
+                                try:dav.change(s["pair"],code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=s["pair"].get("fingerprint",""),note="Doppeltermin 2/2",email=r0["recipient"])
                                 except Exception as error:
                                     print("Doppeltermin:",type(error).__name__,flush=True)
                                     trouble=True

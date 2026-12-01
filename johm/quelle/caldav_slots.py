@@ -286,8 +286,8 @@ class DAV:
                if any(" 200 " in (ps.findtext(D+"status") or "") for ps in row.findall(D+"propstat"))]
         return [h for h in hrefs if h],root.findtext(D+"sync-token") or token
     def clear_entry(self,ev,raster,note=""):
-        """Back to the free raster title. Phone and SMS lines go, other notes of the practice stay."""
-        kept=[line for line in str(ev.get("DESCRIPTION","")).splitlines() if not re.match(r"\s*(?:Telefon|SMS-Erinnerung):",line) and not FREED_LINE.match(line) and not LATE_LINE.match(line)]
+        """Back to the free raster title. Phone, SMS and e-mail lines go (J72), other notes of the practice stay."""
+        kept=[line for line in str(ev.get("DESCRIPTION","")).splitlines() if not re.match(r"\s*(?:Telefon|SMS-Erinnerung|E-Mail):",line) and not FREED_LINE.match(line) and not LATE_LINE.match(line)]
         if note:kept.append(note)
         # J63: the late mark belongs to the person; the colour it replaced comes back.
         if "X-JOHM-LATE" in ev:
@@ -595,7 +595,9 @@ class DAV:
                     notice=norm(title)+" "+norm(ev.get("DESCRIPTION",""))
                     if re.search(r"\bnichts\s+eintragen\b",notice) or any(re.search(rule,notice,re.I) for rule in self.cfg["global_blocks"]):
                         blocked.append((a,b))
-                    rows.append(dict(start=a,end=b,title=title,calendar=entry["label"],raster=not entry.get("blocks_only"),path=name,href=row.findtext(D+"href")))
+                    # J72: the e-mail of the booked person (VisitPlan template or the line John writes).
+                    mail=vp_fields(ev.get("DESCRIPTION","")).get("email","") if is_vp(ev) else next((l.split(":",1)[1].strip() for l in str(ev.get("DESCRIPTION","")).splitlines() if re.match(r"\s*E-Mail:",l)),"")
+                    rows.append(dict(start=a,end=b,title=title,calendar=entry["label"],raster=not entry.get("blocks_only"),path=name,href=row.findtext(D+"href"),email=str(mail).strip().casefold()))
         for r in rows:
             # Free means: an untouched raster entry such as "Termin:" that no block note covers.
             r["free"]=bool(r["raster"] and re.fullmatch(r"[^\s:]{1,12}:",r["title"]) and not self.closed(r["start"]) and not any(r["start"]<b and a<r["end"] for a,b in blocked))
@@ -624,7 +626,7 @@ class DAV:
                     else:
                         lines=str(ev.get("DESCRIPTION","")).splitlines()
                         pick=lambda label:next((l.split(":",1)[1].strip() for l in lines if re.match(r"\s*"+label+r":",l)),"")
-                        phone,sms,email=pick("Telefon"),pick("SMS-Erinnerung"),""
+                        phone,sms,email=pick("Telefon"),pick("SMS-Erinnerung"),pick("E-Mail")
                     if not re.search(r"\d{6}",re.sub(r"\D","",phone)):continue
                     out.append(dict(start=interval(ev,self.zone)[0],title=vp_title(ev) if is_vp(ev) else " ".join(str(ev.get("SUMMARY","")).split()),
                                     cal=name,email=email.strip().casefold(),phone=phone.strip(),sms=sms.strip().casefold()))
@@ -714,7 +716,8 @@ class DAV:
             ev.pop("SUMMARY",None);ev.add("SUMMARY",title if action=="release" else f"{title} {name}")
             if action=="book":
                 desc=str(ev.get("DESCRIPTION",""))
-                ev.pop("DESCRIPTION",None);ev.add("DESCRIPTION",(desc+"\n" if desc else "")+f"Telefon: {phone or 'bitte nachreichen'}\nSMS-Erinnerung: {sms}"+("\n"+note if note else ""))
+                # J72: the address the offer went to, so a cancellation by mail finds the appointment by it.
+                ev.pop("DESCRIPTION",None);ev.add("DESCRIPTION",(desc+"\n" if desc else "")+f"Telefon: {phone or 'bitte nachreichen'}\nSMS-Erinnerung: {sms}"+(f"\nE-Mail: {email}" if email else "")+("\n"+note if note else ""))
         ev.pop("DTSTAMP",None);ev.add("DTSTAMP",datetime.now(UTC).replace(microsecond=0))
         digest=fingerprint()
         self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
