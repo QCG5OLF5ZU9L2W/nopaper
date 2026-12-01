@@ -2273,6 +2273,33 @@ class Antworten(unittest.TestCase):
             self.nummer(tage=-400)                                              # älter als zwölf Monate
             self.assertIsNone(A.known_phone(dav, db, "patientin@example.org", "Erika Beispiel", jetzt))
 
+    def test_suche_der_mfa_ohne_terminart_reserviert_auch_fremde_raster(self):
+        # Anlass 2026-12-01: „finde termine“ ohne Terminart zeigte ein sSchw:-Raster; beim Senden „Termin inzwischen belegt“,
+        # weil nur ein ausdrückliches „alle“ die Raster beim Reservieren freigab.
+        test = self
+        start = stempel(2027, 1, 12, 9, 0)
+        dav = A.client()
+        dav.cfg = dict(CFG)
+        dav.agenda = lambda a, b: [dict(start=start, end=start + 900, title="sSchw:", calendar="A", raster=True, free=True, path="termine_a", href="/s.ics")]
+        dav.scan = lambda a, b: [dict(id="s1", cal="termine_a", label="A", start=start, end=start + 900, title="sschw:", href="/s.ics", uid="s1", rid=start, etag='"e"')] \
+            if "sschw:" in {t.casefold() for t in dav.cfg["free_titles"]} else []
+        A.client = lambda: dav
+        wunsch = dict(A.blank_wish("Absenderin"), kind=A.ALL, label="Alle freien Plätze", options=[{"id": "s1", "start": start}], extras=[], note="")
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None: {"wishes": [wunsch], "lang": "de"}
+        alt_wechsel = type(dav).change
+        type(dav).change = lambda self, slot, code, action, **w: test.kalender.append((code, action, slot["id"])) or "fp"
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "praxis@example.org", "Erika Beispiel <patientin@example.org>", "<neu@example.org>"
+        nachricht.set_content("Guten Tag,\n\n[[JOHM_TERMINE]]\n\nFreundliche Grüße\nIhr Praxisteam")
+        wahl = [{"id": "s1", "index": 0, "days": 60, "deadline": int(time.time()) // 60 * 60 + 3600, "person": "Absenderin", "kind": A.ALL, "year": 0,
+                 "name": "Erika Beispiel", "override": {"doctors": []}}]
+        try:
+            with A.prepare(wahl, {"source": "9-9", "sender": "Erika Beispiel <patientin@example.org>"}, nachricht, "patientin@example.org") as angenommen:
+                angenommen()
+            self.assertEqual([k[1:] for k in self.kalender], [("hold", "s1")])
+        finally:
+            A.search, type(dav).change = alt_suche, alt_wechsel
+
     # --- J64: Doppeltermin
 
     def test_doppeltermin_reservieren_buchen_absagen(self):

@@ -1915,9 +1915,11 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     days=max(int(p["days"]) for p in picks)
     if len({json.dumps([p.get("override"),p.get("double")],sort_keys=True) for p in picks})!=1:raise ValueError("Terminauswahl bitte aktualisieren.")
     fresh=search(ctx,days,picks[0].get("override"),picks[0].get("double"))
-    # A search over every raster (J46): the slots must count as free here too, or the reservation finds none.
-    if (clean_override(picks[0].get("override"),cfg) or {}).get("kind")==ALL:
-        starts=[o["start"] for w in fresh["wishes"] for o in w["options"]]
+    # A search over every raster (J46): the slots must count as free here too, or the reservation finds none. Also when
+    # staff named no type at all (then every raster counts, J46): until 0.10.21 only a named "alle" widened here, and a
+    # slot outside the configured types failed with "Termin inzwischen belegt" (seen 2026-12-01 with sSchw:).
+    if any(w["kind"]==ALL for w in fresh["wishes"]):
+        starts=[o["start"] for w in fresh["wishes"] if w["kind"]==ALL for o in w["options"]]
         if starts:widen(dav,min(starts),max(starts)+86400)
     selected=[]
     used=set()
