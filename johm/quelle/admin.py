@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -118,6 +118,12 @@ def validate(cfg):
         weeks[key] = int(m.group(1)) * 7 + int(m.group(2))
     if weeks["pregnancy_from"] > weeks["pregnancy_to"]:
         fail("Schwangerschaft: „frühestens“ darf nicht nach „spätestens“ liegen.")
+    link = cfg.get("pregnancy_info_url", "")
+    if not isinstance(link, str) or len(link) > 300 or (link and not re.fullmatch(r"https://[^\s<>\"']+", link)):
+        fail("Infolink Schwangerschaft: eine Adresse, die mit https:// beginnt, höchstens 300 Zeichen.")
+    info = cfg.get("pregnancy_info_text", "")
+    if not isinstance(info, str) or len(info) > 400 or any(ord(ch) < 32 for ch in info) or (info and "{link}" not in info):
+        fail("Satz mit Infolink: höchstens 400 Zeichen in einer Zeile, mit {link} an der Stelle der Adresse.")
     sentence = cfg.get("medical_reply", "")
     if not isinstance(sentence, str) or len(sentence) > 300 or any(ord(ch) < 32 for ch in sentence):
         fail("Satz bei medizinischen Fragen: höchstens 300 Zeichen Text in einer Zeile.")

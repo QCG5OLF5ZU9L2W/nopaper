@@ -271,6 +271,25 @@ class Suche(unittest.TestCase):
         self.assertIn("keine Terminart für Schwangere eingestellt", antwort)
         self.assertIn("Mi 02.12.2026 09:00", antwort)
 
+    def test_infolink_nur_bei_schwangerschaft_und_frage(self):
+        # J70: Link aus den Einstellungen statt des allgemeinen Satzes, nur bei Schwangerschaft.
+        link = "https://www.example.org/schwangerschaft/"
+        self.cfg, self.schwanger = dict(self.SCHW, pregnancy_info_url=link), "reported"
+        self.fakten = {"period": "2026-10-20", "period_quote": "letzte Periode ab 20.10.26", "medical": "muss ich beim Sport etwas beachten?"}
+        self.wuensche = [dict(self.wunsch(), kind="manuell", pregnant=True)]
+        self.plaetze = [platz("schw:", 2026, 12, 2, 9, 0)]
+        satz = self.suche()["draftPhrases"]["medical"]
+        self.assertEqual(satz, A.INFO_DE.format(link=link))
+        self.assertEqual(A.medical_sentence(dict(self.cfg, pregnancy_info_text="Siehe {link} – danke."), "de", True), "Siehe " + link + " – danke.")
+        self.assertIn(link, A.medical_sentence(self.cfg, "en", True))
+        # Ohne Schwangerschaft oder ohne Link: der allgemeine Satz.
+        self.assertEqual(A.medical_sentence(self.cfg, "de", False), A.MEDICAL_DE)
+        self.assertEqual(A.medical_sentence(dict(self.cfg, pregnancy_info_url="http://unsicher.example.org"), "de", True), A.MEDICAL_DE)
+        self.schwanger = "none"
+        self.wuensche = [self.wunsch()]
+        self.plaetze = [platz("termin:", 2026, 12, 2, 9, 0)]
+        self.assertEqual(self.suche()["draftPhrases"]["medical"], A.MEDICAL_DE)
+
     def test_rueckruf_nummer_neben_einer_periodenangabe(self):
         # Anlass 2026-12-01: „02.11.26-08.11.26“ galt als zweite Nummer, die Nummer der Signatur ging verloren.
         self.assertEqual(A.phones_in("Periode vom 02.11.26-08.11.26.\nTelefonnummer: 0173 1234567"), ["0173 1234567"])
@@ -1050,7 +1069,9 @@ class Schwangerschaft(unittest.TestCase):
         import admin
         basis = dict(CFG, appointment_types=dict(CFG["appointment_types"], schwanger={"label": "Schwangerschaft", "free_titles": ["Termin:"], "pregnancy": True}))
         self.assertTrue(admin.validate(basis))
-        for falsch in ({"pregnancy_from": "6"}, {"pregnancy_from": "9+0", "pregnancy_to": "8+0"}, {"medical_reply": "a\nb"}):
+        self.assertTrue(admin.validate(dict(basis, pregnancy_info_url="https://www.example.org/x/", pregnancy_info_text="Mehr unter {link}.")))
+        for falsch in ({"pregnancy_from": "6"}, {"pregnancy_from": "9+0", "pregnancy_to": "8+0"}, {"medical_reply": "a\nb"},
+                       {"pregnancy_info_url": "http://www.example.org/"}, {"pregnancy_info_text": "ohne Platzhalter"}):
             with self.assertRaises(ValueError):
                 admin.validate(dict(basis, **falsch))
         zwei = dict(basis, appointment_types=dict(basis["appointment_types"], vorsorge=dict(basis["appointment_types"]["vorsorge"], pregnancy=True)))

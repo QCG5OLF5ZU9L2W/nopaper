@@ -9,7 +9,7 @@ verweist darauf. Maßgeblich ist der deutsche Text.
 
 Alle Beispiele sind erfunden. Sie enthalten keine Daten echter Personen, Praxen oder Mails.
 
-**Stand:** 1. Dezember 2026, Fassung 0.10.17. Entstanden in wenigen Tagen an einer Bezugsinstallation in
+**Stand:** 1. Dezember 2026, Fassung 0.10.18. Entstanden in wenigen Tagen an einer Bezugsinstallation in
 einer Arztpraxis. Am echten System bestätigt ist nur, was unten so markiert ist; alles
 andere ist mit Offline-Tests und nachgestellten Daten geprüft.
 
@@ -184,7 +184,7 @@ Die MFA sieht, ohne zu rechnen: heute 4+1, errechneter Termin, frühester Termin
 die Erstuntersuchung, jeweils mit der Stelle aus der Mail. John schlägt nur Plätze im Raster vor, das die Praxis
 für Schwangere bestimmt hat, nie vor der frühesten Woche, und setzt das Häkchen für einen Doppeltermin vor.
 Die Bitte um Rückruf steht mit der Telefonnummer obenauf. Die Frage zum Sport beantwortet John nicht; der
-Entwurf sagt nur, dass die Praxis die Fragen persönlich bespricht. Woche und Termin erscheinen nie in einer
+Entwurf sagt nur, dass die Praxis die Fragen persönlich bespricht, und nennt, wenn die Praxis es eingestellt hat, einen Link auf allgemeine Informationen (J70). Woche und Termin erscheinen nie in einer
 Mail an die Patientin (J69).
 
 ### 13. John am Telefon – entworfen, nichts gebaut

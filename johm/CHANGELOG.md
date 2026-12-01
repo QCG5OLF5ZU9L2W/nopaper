@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J69 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J70 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.18 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („bau auch gleich“). Nur offline geprüft.
+
+- **Infolink Schwangerschaft** (J70): Bei Schwangerschaft und einer Frage zu Verhalten, Ernährung oder Sport steht im Entwurf statt des allgemeinen Satzes ein Satz mit dem Link aus `/admin` (vorgesehen: Netzwerk Gesund ins Leben). John wählt nie selbst einen Link und beantwortet die Frage nicht.
 
 ## 0.10.17 (2026-12-01)
 
