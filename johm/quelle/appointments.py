@@ -1815,16 +1815,17 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
         when=slot_when(slot,zone,words)
         tag=f"[{groups.index(slot.get('wish_index',r['code']))+1}] " if tagged else ""
         line=words["line"].format(code=r["code"],purpose=slot.get("purpose",r["label"]),when=when,clinic=slot.get("doctor",slot["label"])).lstrip("• ")
-        link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient,slot.get("phone_mail","")))
+        # J75: the prepared mail reads like a letter, with greeting, closing and the name.
+        link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",wording.polite(words,words["ok_body"].format(when=when),form(r["name"] or patient,slot.get("phone_mail","")).rstrip("\n"),r["name"] or patient))
         extra=""
         if slot.get("nr") and not slot.get("pair"):
             # J51: one click gives both consents, the booking and offers of an earlier slot by mail.
             # Letters and spaces only: mail programs turn a "+" in a mailto subject into a space (seen 2026-12-01).
-            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",words["ok_body"].format(when=when)+form(r["name"] or patient,slot.get("phone_mail","")))
+            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",wording.polite(words,words["ok_body"].format(when=when),form(r["name"] or patient,slot.get("phone_mail","")).rstrip("\n"),r["name"] or patient))
             extra='<br><a href="'+e(nr,quote=True)+'">'+e(dict(wording.DE,**words)["ok_nr_link"])+"</a>"
         out.append("<li>"+e(tag+line)+'<br><a href="'+e(link,quote=True)+'">'+e(words["ok_link"])+"</a>"+extra+"</li>")
     out.append("</ul>")
-    decline=mail_link(address,words["no_subject"]+" [NO "+" ".join(r["code"] for r in rows)+"]",words["no_body"]+" \n")
+    decline=mail_link(address,words["no_subject"]+" [NO "+" ".join(r["code"] for r in rows)+"]",wording.polite(words,words["no_body"],"\n",rows[0]["name"] or patient))
     out.append('<p><a href="'+e(decline,quote=True)+'">'+e(words["no_link"])+"</a></p>")
     tail=[words["link_hint"],words["how"]]
     if not contact_in_body:tail.append(words["phone"].format(sms_yes="",sms_no=""))
@@ -2172,8 +2173,8 @@ class Waiting:
         body=words["wl_f_mail"]+": ja\n"+words["wl_f_sms"]+": nein\n"+words["wl_f_mobile"]+": \n"
         self.plain="\n\n"+text+"\n"+words["wl_end"]
         self.html=("<p>"+html.escape(text)+"</p><p>"
-                   +'<a href="'+html.escape(mail_link(self.sender(ctx),words["wl_yes_subject"]+" [NR "+self.code+"]",body),quote=True)+'">'+html.escape(words["wl_yes_link"])+"</a><br>"
-                   +'<a href="'+html.escape(mail_link(self.sender(ctx),words["wl_no_subject"]+" [NR-NEIN "+self.code+"]","\n"),quote=True)+'">'+html.escape(words["wl_no_link"])+"</a></p>"
+                   +'<a href="'+html.escape(mail_link(self.sender(ctx),words["wl_yes_subject"]+" [NR "+self.code+"]",wording.polite(words,dict(wording.DE,**words)["wl_yes_body"],"\n\n"+body.rstrip("\n"))),quote=True)+'">'+html.escape(words["wl_yes_link"])+"</a><br>"
+                   +'<a href="'+html.escape(mail_link(self.sender(ctx),words["wl_no_subject"]+" [NR-NEIN "+self.code+"]",wording.polite(words,dict(wording.DE,**words)["wl_no_body"])),quote=True)+'">'+html.escape(words["wl_no_link"])+"</a></p>"
                    +"<p>"+html.escape(words["wl_end"])+"</p>")
     @staticmethod
     def sender(ctx):
@@ -2200,7 +2201,7 @@ def leave_pair(cfg,code,words):
     """J57: the way off the waiting list, one click in every mail about it."""
     from email.utils import parseaddr
     w=dict(wording.DE,**words)
-    return (w["wl_leave_link"],mail_link(parseaddr(cfg["sender"])[1],w["wl_no_subject"]+" [NR-NEIN "+code+"]","\n"))
+    return (w["wl_leave_link"],mail_link(parseaddr(cfg["sender"])[1],w["wl_no_subject"]+" [NR-NEIN "+code+"]",wording.polite(w,dict(wording.DE,**w)["wl_no_body"])))
 
 def booked_waiter(db,dav,r,cmd,now):
     """J51: booked with "and gladly earlier": an entry on VisitPlan's list until the day before, consent by mail given,
@@ -2451,8 +2452,8 @@ def change_pairs(cfg,code,s,zone,words):
     w=dict(wording.DE,**words)
     when=when_text_long(s["start"],zone)
     own=parseaddr(cfg["sender"])[1]
-    return [(w["cx_link"],mail_link(own,w["cx_subject"]+" [ABSAGE "+code+"]",w["cx_body"].format(when=when)+"\n")),
-            (w["mv_link"],mail_link(own,w["mv_subject"]+" [VERLEGEN "+code+"]",w["mv_body"].format(when=when)+"\n"))]
+    return [(w["cx_link"],mail_link(own,w["cx_subject"]+" [ABSAGE "+code+"]",wording.polite(w,w["cx_body"].format(when=when)))),
+            (w["mv_link"],mail_link(own,w["mv_subject"]+" [VERLEGEN "+code+"]",wording.polite(w,w["mv_body"].format(when=when),"\n")))]
 
 _links={"next":0}
 
@@ -2529,7 +2530,7 @@ def link_changes(db,mailbox,now):
             log_reply(db,msg,now,"Absage per Link: Termin "+when+" freigegeben"+(" · Bestätigung gesendet" if told else " · Bestätigung nicht gesendet – bitte antworten"))
             with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,("KURZFRISTIG FREI: " if soon else "")+"Absage per Link: Termin am "+when+" ("+s.get("doctor",s["label"])+") freigegeben."+(" Nachrücker anrufen." if soon else "")+("" if told else " Die Bestätigung an die Patientin konnte nicht gesendet werden.")))
             text=plain_reply(msg)
-            sentences=[re.escape(w["cx_body"].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words)]
+            sentences=[re.escape(w["cx_body"].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words)]+[re.escape(v).replace(re.escape("{when}"),".+") for v in wording.LEGACY["cx_body"]]
             rest=" ".join(line for line in text.splitlines() if line.strip() and not SIGNATURE.match(line.strip()) and not any(re.fullmatch(x,line.strip(),re.I) for x in sentences))
             if told and not has_attachment(msg) and not MORE.search(rest) and len(rest)<=160:
                 file_done(c,drafts,uid,"Absage per Link")
@@ -2655,8 +2656,8 @@ def nr_offers(db,mailbox,now):
             lines.append(words["wl_end"])
             own=parseaddr(cfg["sender"])[1]
             subject=words["no_offer_subject"].format(when=short_when(slot[2],dav.zone))
-            pairs=[(labels[0],mail_link(own,subject+" [NR-OK "+code+"]",words["no_ok_body"].format(when=when)+"\n")),
-                   (labels[1],mail_link(own,subject+" [NR-NO "+code+"]",words["no_no_body"]+"\n"))]
+            pairs=[(labels[0],mail_link(own,subject+" [NR-OK "+code+"]",wording.polite(words,words["no_ok_body"].format(when=when)))),
+                   (labels[1],mail_link(own,subject+" [NR-NO "+code+"]",wording.polite(words,words["no_no_body"])))]
             leave=[(lines[-1],[leave_pair(cfg,code,words)])]
             try:
                 if email.casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
@@ -2727,7 +2728,7 @@ def nr_answers(db,mailbox,now):
                     or str(msg.get("Auto-Submitted","no")).casefold()!="no"):continue
             text=plain_reply(msg)
             words=dict(wording.DE,**json.loads(r["words"] or "{}"))
-            prepared=[re.escape(w[k].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words) for k in ("no_ok_body","no_no_body")]
+            prepared=[re.escape(w[k].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words) for k in ("no_ok_body","no_no_body")]+[re.escape(v).replace(re.escape("{when}"),".+") for k in ("no_ok_body","no_no_body") for v in wording.LEGACY[k]]
             rest=" ".join(l.strip() for l in text.splitlines() if l.strip() and not SIGNATURE.match(l.strip()) and not any(re.fullmatch(x,l.strip(),re.I) for x in prepared))
             try:nr_answer(db,dav,c,cfg,drafts,"INBOX",uid,msg,r,verb,key,now,not has_attachment(msg) and not MORE.search(rest) and len(rest)<=160)
             except Later:continue
@@ -2863,6 +2864,7 @@ def nothing_more(text,labels,names=()):
     """True if the answer holds only the decision: the prepared sentences, the form lines, consent, thanks, a greeting,
     names, date or time, and a mobile signature. Anything else, a question or a further request, keeps it with staff."""
     sentences=[re.escape(w[k].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN) for k in ("ok_body","no_body")]
+    sentences+=[re.escape(v).replace(re.escape("{when}"),".+") for k in ("ok_body","no_body") for v in wording.LEGACY[k]]
     allowed=PLAIN|{w.casefold() for n in names for w in re.findall(r"\w+",str(n or ""))}
     rest=[]
     for line in text.splitlines():
