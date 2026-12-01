@@ -1,6 +1,6 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J54 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J55 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
@@ -11,6 +11,7 @@ Neueste Fassung zuerst. Die Nummern J1–J54 verweisen auf die Entscheidungen in
 
 ## 0.10.1 (2026-12-01)
 
+- **Absage: ganzer Mailkontext, keine Knöpfe für Teiltreffer** (J55): Nennt die Absage keinen Tag, nimmt John den Termin, den er für diese Adresse gebucht hat, sonst den einen Termin aus dem zitierten Verlauf. Einträge, bei denen ohne Tag nur ein Teil des Namens passt, erscheinen nur noch als Hinweis ohne „Freigeben“ (vorher konnten Termine anderer Patientinnen angeboten werden).
 - **Mehrere Zeitfenster und Ausnahmetage in einem Terminwunsch** (J36, Teil 1): „Mo 8.45–18 h, Di 13.30–18 h …, am 8.1. nicht, am 27.1. erst ab 11 Uhr“ ergibt Vorschläge statt „manuell“. Jedes Fenster und jeder Ausnahmetag wird im Code geprüft; Ausnahmetage gelten auch für die Ausweichtermine.
 
 ## 0.10.0 (2026-12-01)

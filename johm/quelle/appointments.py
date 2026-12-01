@@ -452,7 +452,35 @@ def cancel_when(w,text,today):
     if not day and len(days)==1:day=next(iter(days)).isoformat()
     if clock and clock not in clocks:clock=""
     if not clock and len(clocks)==1:clock=next(iter(clocks))
+    # J55: the own text names no day, so the whole mail counts: the appointment the quoted history names with day and time.
+    if not day:day,clock=quoted_appointment(text,today) or (day,clock)
     return day,clock
+
+DATE_TIME=re.compile(r"(?i)(?<!\d)(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})?[^\n\d]{0,25}?(?<![\d.:])([01]?\d|2[0-3])[.:]([0-5]\d)(?:\s*(?:uhr|h)\b)?")
+
+def quoted_appointment(text,today):
+    """(day, time) when the quoted part of the mail names exactly one appointment with date and time, else None.
+    Dates of the past count too: an answer can come after the appointment."""
+    quoted=str(text or "")[len(own_text(text)):]
+    found=set()
+    for d,m,y,h,mi in DATE_TIME.findall(quoted):
+        for year in ((int(y),) if y else (today.year,today.year+1)):
+            try:date=dt.date(year,int(m),int(d))
+            except ValueError:continue
+            if y or date>=today-dt.timedelta(days=60):
+                found.add((date.isoformat(),f"{int(h):02d}:{mi}"));break
+    return next(iter(found)) if len(found)==1 else None
+
+def journal_appointment(db,sender,now,zone):
+    """(day, time) of the one future appointment John booked for this address, else None (J55)."""
+    from email.utils import parseaddr
+    address=parseaddr(str(sender or ""))[1].casefold()
+    if not address or db is None:return None
+    starts={json.loads(r["slot"])["start"] for r in db.execute("SELECT slot,recipient FROM offer WHERE state='booked'") if r["recipient"].casefold()==address}
+    starts={s for s in starts if s>now}
+    if len(starts)!=1:return None
+    at=dt.datetime.fromtimestamp(next(iter(starts)),zone)
+    return at.date().isoformat(),at.strftime("%H:%M")
 
 def name_parts(w,sender):
     from email.utils import parseaddr
@@ -483,6 +511,9 @@ def locate(dav,day,clock,words,now):
             rows+=window(a,a+61*86400)
     full,part=rank(rows)
     sure=full[0] if primary and len(full)==1 else None
+    # J55: without a day, one name part only (often the surname) is likely another patient: a hint, never a button.
+    # With the day (and time) from the mail it stays selectable, as calendars often read "Frau <Name>".
+    for r in part:r["weak"]=not day
     found=full or (part if len(part)<=8 else [])
     if not found and day and words:
         # Nothing on the named day: the next six months, by name. Never sure, the day did not fit.
@@ -529,9 +560,11 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     if row:return {"state":row["state"],"when":row["old_when"],"raster":row["raster"],"options":[],"refs":{}}
     today=dt.datetime.fromtimestamp(now,dav.zone).date()
     day,clock=cancel_when(w,text,today)
+    # J55: no day in the own text: what John booked for this address goes before the quoted history.
+    if not days_in_text(own_text(text),today):day,clock=journal_appointment(db,sender,now,dav.zone) or (day,clock)
     found,sure=locate(dav,day,clock,name_parts(w,sender),now)
     out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
-         "options":[{"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"]} for r in found],
+         "options":[{"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":r.get("weak",False)} for r in found],
          "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"]} for r in found},"pick":sure["id"] if sure else ""}
     if not sure:return out
     out["when"]=dt.datetime.fromtimestamp(sure["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
@@ -960,6 +993,8 @@ def release_cancel(ctx,index,choice):
         out=settle_cancel(db,dav,wants[index],index,ctx.get("original",""),ctx.get("sender",""),ctx.get("source",""),now)
         if out["state"] in ("freigegeben","vorbei"):return {"state":out["state"],"when":out["when"]}
         if choice not in out.get("refs",{}):raise ValueError("Der Termin wurde inzwischen geändert. Bitte die Mail neu öffnen.")
+        if any(o["id"]==choice and o.get("weak") for o in out.get("options",[])):
+            raise ValueError("Bei diesem Eintrag passt nur ein Teil des Namens; es kann eine andere Patientin sein. Bitte im Kalender prüfen und dort freigeben.")
         if out["refs"][choice]["start"]<=now:raise ValueError("Der Termin hat schon begonnen.")
         out=release_old(db,dav,out,choice,ctx.get("source",""),index,now)
     if out["state"]!="freigegeben":raise ValueError("Der Kalender hat die Freigabe abgelehnt (Eintrag geändert oder Serie). Bitte im Kalender prüfen.")

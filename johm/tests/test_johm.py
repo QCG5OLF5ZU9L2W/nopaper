@@ -717,6 +717,19 @@ class Nachrueckliste(unittest.TestCase):
         self.assertIn("„Warteliste“ meint hier die Nachrückliste", fakten)
         self.assertEqual((antwort["waitlist"]["index"], antwort["waitlist"]["prefs"]["urgent"]), (0, True))
 
+    def test_gebuchter_termin_aus_dem_journal(self):
+        jetzt = int(time.time())
+        with contextlib.closing(A.journal()) as db:
+            with db:
+                db.execute("DELETE FROM offer")
+                for code, start, zustand in (("J1", jetzt + 86400 * 5, "booked"), ("J2", jetzt - 3600, "booked"), ("J3", jetzt + 86400 * 9, "released")):
+                    db.execute("INSERT INTO offer VALUES(?,?,?,?,?,?,?,?,?,?,?)", (code, "1-1", json.dumps({"start": start}), "A", "", "erika@example.org", "<m@x>", jetzt, jetzt, zustand, ""))
+            erwartet = dt.datetime.fromtimestamp(jetzt + 86400 * 5, ZONE)
+            self.assertEqual(A.journal_appointment(db, "Erika Beispiel <ERIKA@example.org>", jetzt, ZONE), (erwartet.date().isoformat(), erwartet.strftime("%H:%M")))
+            self.assertIsNone(A.journal_appointment(db, "fremd@example.org", jetzt, ZONE))
+            with db:
+                db.execute("DELETE FROM offer")
+
     def test_mobilnummer(self):
         self.assertEqual(A.mobile_number("0151 2345 6789"), ("0151 2345 6789", True))
         self.assertEqual(A.mobile_number("+49 30 1234567"), ("+49 30 1234567", False))  # Festnetz: keine SMS (J38)
@@ -1999,8 +2012,23 @@ class Absagen(unittest.TestCase):
         self.assertEqual(A.cancel_when(self.absage(), "Für den 02.12.um 11 uhr sage ich ab.", heute), ("2026-12-02", "11:00"))
         self.assertEqual(A.cancel_when(self.absage(), "Guten Morgen, mein Termin um 10:40h entfällt, ich sage ab.", heute), ("", "10:40"))
         self.assertEqual(A.times_in_text("Brief vom 12.11. und 9.30 Uhr"), {"09:30"})
-        # Zitierter Verlauf zählt nicht.
-        self.assertEqual(A.cancel_when(self.absage(), "Ich sage ab.\n> Ihr Termin am 03.12. um 10:00", heute), ("", ""))
+        # J55: Nennt der eigene Text keinen Tag, zählt der eine Termin aus dem zitierten Verlauf, auch wenn er schon vorbei ist.
+        self.assertEqual(A.cancel_when(self.absage(), "Ich sage ab.\n> Ihr Termin am 03.12. um 10:00", heute), ("2026-12-03", "10:00"))
+        self.assertEqual(A.cancel_when(self.absage(), "Ich muss leider absagen.\n\n>>> Wir können Ihnen einen Termin am Montag, den 30.11.2026 um 11.00 Uhr anbieten.", heute), ("2026-11-30", "11:00"))
+        self.assertEqual(A.cancel_when(self.absage(), "Ich sage ab.\n> Termine: 03.12. um 10:00 oder 04.12. um 11:00", heute), ("", ""))   # zwei: unklar
+        self.assertEqual(A.cancel_when(self.absage(), "Ich sage den Termin am 05.12. ab.\n> Ihr Termin am 03.12. um 10:00", heute), ("2026-12-05", ""))
+
+    def test_ohne_tag_nur_nachname_ohne_knopf(self):
+        # J55: Ohne Tag in der Mail sucht John sechs Monate; Einträge, in denen nur ein Teil des Namens steht, sind oft andere Patientinnen.
+        self.eintrag("Termin: Frau Beispiel", 2026, 12, 17, 8, 30)
+        self.eintrag("Termin: Paul Beispiel", 2027, 1, 13, 8, 0)
+        self.wuensche = [self.absage()]
+        ergebnis, ctx = self.suche("Guten Morgen, ich muss den Termin leider absagen, ich bin erkältet.")
+        absage = ergebnis["wishes"][0]["cancel"]
+        self.assertEqual([o["weak"] for o in absage["options"]], [True, True])
+        with self.assertRaisesRegex(ValueError, "nur ein Teil des Namens"):
+            A.release_cancel(ctx, 0, absage["options"][0]["id"])
+        self.assertEqual(self.freigaben, [])
 
     def test_sicherer_treffer_wird_sofort_freigegeben(self):
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
