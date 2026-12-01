@@ -28,6 +28,10 @@ DE = {
  # J43: Mails that John sends without a click of staff say that an AI wrote them.
  "ai_note":"Diese Nachricht hat John, der KI-Assistent der Praxis, geschrieben. Bei Fragen erreichen Sie unser Team wie gewohnt.",
  "staff_more":"Weitere Anliegen werden ggf. durch das Team der Praxis bearbeitet.",
+ # J56: John works on the practice's own computers; where the privacy notice is.
+ "ai_local":"John verarbeitet Ihre Daten ausschließlich lokal auf den Rechnern der Praxis, ohne Cloud-Dienst.",
+ "ai_basis":"Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Anbahnung und Durchführung des Behandlungsvertrags), für Einwilligungen wie SMS-Erinnerung und Nachrückliste Art. 6 Abs. 1 lit. a DSGVO.",
+ "ai_privacy":"Unsere Datenschutzhinweise: {url}",
  # J48: waiting list. One paragraph in the reply staff sends, consent only through the prepared mail.
  "wl_added":"Wir haben Sie auf unsere Nachrückliste gesetzt. Wird ein früherer Termin frei, bieten wir ihn Ihnen gern an.",
  "wl_keep":"Bis dahin können Sie einen der oben genannten Termine buchen; er bleibt bestehen, bis Sie einen früheren annehmen.",
@@ -96,6 +100,9 @@ EN = {
  "sms_off":"We have cancelled the SMS reminder for your appointment on {when}.",
  "ai_note":"This message was written by John, the practice's AI assistant. If you have any questions, you can reach our team as usual.",
  "staff_more":"Any further requests will be handled by the practice team if necessary.",
+ "ai_local":"John processes your data only locally on the practice's own computers, without any cloud service.",
+ "ai_basis":"The legal basis is Art. 6(1)(b) GDPR (arranging and carrying out the treatment contract); for consents such as SMS reminders and the waiting list, Art. 6(1)(a) GDPR.",
+ "ai_privacy":"Our privacy notice: {url}",
  "wl_added":"We have put you on our waiting list. If an earlier appointment becomes available, we will be happy to offer it to you.",
  "wl_keep":"Until then you can book one of the appointments above; it stays in place until you accept an earlier one.",
  "wl_consent":"Without your consent we will not offer you appointments by email or text message.",

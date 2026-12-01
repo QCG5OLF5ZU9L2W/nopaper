@@ -2317,6 +2317,13 @@ def ai_text(words,key):
     """J43 texts. Confirmations of offers made before 0.7.0 lack them: German if the offer was German, else English."""
     return words.get(key) or (wording.DE if words.get("bye")==wording.DE["bye"] else wording.EN)[key]
 
+def ai_block(words):
+    """J43: who wrote the mail, before the closing. J56: local processing, legal basis and the privacy notice (setting
+    privacy_url) after the closing, as a footer."""
+    url=str(settings().get("privacy_url","") or "").strip()
+    footer=ai_text(words,"ai_local")+"\n"+ai_text(words,"ai_basis")+("\n"+ai_text(words,"ai_privacy").format(url=url) if url else "")
+    return ai_text(words,"ai_note"),footer,url
+
 def ack(cfg,password,recipient,mid,lines,words,links=None):
     """A mail John sends without a click of staff. It always ends with the AI note before the closing (J43).
     links: (line, [(label, mailto)]) pairs; the plain part keeps the lines, the HTML part adds the links under them (J54)."""
@@ -2324,18 +2331,21 @@ def ack(cfg,password,recipient,mid,lines,words,links=None):
     msg["From"]=cfg["sender"];msg["To"]=recipient;msg["Subject"]=words["subject"]
     msg["Date"]=formatdate(localtime=True);msg["Message-ID"]=make_msgid()
     if mid:msg["In-Reply-To"]=mid
-    msg.set_content(words["hello"]+"\n\n"+"\n".join(lines)+"\n\n"+ai_text(words,"ai_note")+"\n\n"+words["bye"])
-    if links:
+    note,footer,url=ai_block(words)
+    msg.set_content(words["hello"]+"\n\n"+"\n".join(lines)+"\n\n"+note+"\n\n"+words["bye"]+"\n\n"+footer)
+    if links or url:
         import html
         e=html.escape
         block=lambda s:e(s).replace("\n","<br>\n")
         body=[]
         for line in lines:
             body.append("<p>"+block(line)+"</p>")
-            for anchor,pairs in links:
+            for anchor,pairs in links or []:
                 if anchor==line and pairs:
                     body.append("<p>"+" &nbsp; ".join('<a href="'+e(url,quote=True)+'">'+e(label)+"</a>" for label,url in pairs)+"</p>")
-        msg.add_alternative("<html><body><p>"+block(words["hello"])+"</p>"+"".join(body)+"<p>"+block(ai_text(words,"ai_note"))+"</p><p>"+block(words["bye"])+"</p></body></html>",subtype="html")
+        small=block(footer)
+        if url:small=small.replace(e(url),'<a href="'+e(url,quote=True)+'">'+e(url)+"</a>",1)
+        msg.add_alternative("<html><body><p>"+block(words["hello"])+"</p>"+"".join(body)+"<p>"+block(note)+"</p><p>"+block(words["bye"])+'</p><p style="font-size:smaller">'+small+"</p></body></html>",subtype="html")
     with contextlib.closing(smtplib.SMTP(cfg.get("smtp_host") or cfg["host"],587,timeout=30)) as smtp:
         smtp.starttls(context=ssl.create_default_context())
         smtp.login(cfg["username"],password)

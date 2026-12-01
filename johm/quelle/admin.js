@@ -72,6 +72,8 @@ function renderOperation() {
     el("label", {}, ["Terminarten für die Nachrückliste von VisitPlan (je Zeile „terminart=Kürzel“, z. B. vorsorge=KV; ohne Zeile nimmt John das Kürzel, das als freies Raster der Terminart eingetragen ist) ", source("visitplan_types"),
       el("textarea", {rows: 3, on: {input: e => { const m = {}; for (const line of e.target.value.split("\n")) { const [k, v] = line.split("=").map(x => (x || "").trim()); if (k && v) m[k] = v; } s.visitplan_types = m; changed(); }}},
         Object.entries(s.visitplan_types || {}).map(([k, v]) => k + "=" + v).join("\n"))]),
+    el("label", {}, ["Datenschutzhinweise der Praxis im Web (Link in jeder Mail, die John selbst schreibt, z. B. https://praxis.example.org/datenschutz) ",
+      el("input", {type: "url", maxlength: 200, value: s.privacy_url || "", on: {input: e => { s.privacy_url = e.target.value.trim(); changed(); }}}), source("privacy_url")]),
     el("label", {}, ["Farbe für frei gewordene Termine nach Absage per Mail (#RRGGBB oder Farbname, leer = keine) ",
       el("input", {type: "text", maxlength: 20, value: s.freed_color || "", on: {input: e => { s.freed_color = e.target.value.trim(); changed(); }}}), source("freed_color")]),
     el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460),
