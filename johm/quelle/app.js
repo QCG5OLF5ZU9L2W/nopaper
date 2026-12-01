@@ -238,7 +238,7 @@ function applySlots(base,phrases){
   if(!body.includes(slotToken) && list){
     if(/(?:Termin|Vorsorge)[^\n]{0,120}:\s*\n+\[VON DER MFA ZU ERGÄNZEN\]/i.test(body)){
       body=body.replace(/^([^\n]*(?:Termin|Vorsorge)[^\n]{0,120}:)\s*\n+\[VON DER MFA ZU ERGÄNZEN\]$/im,slotToken);
-    }else if(body.includes(phrases.contact)){
+    }else if(phrases.contact && body.includes(phrases.contact)){
       body=body.replace(phrases.contact,slotToken+"\n\n"+phrases.contact);
     }else body+="\n\n"+slotToken;
   }
@@ -248,7 +248,7 @@ function applySlots(base,phrases){
     if(phrases.contact && body.includes(phrases.contact))body=body.replace(phrases.contact,phrases.medical+"\n\n"+phrases.contact);
     else body+="\n\n"+phrases.medical;
   }
-  if(list && !body.includes(phrases.contact))body+="\n\n"+phrases.contact;
+  if(list && phrases.contact && !body.includes(phrases.contact))body+="\n\n"+phrases.contact;
   if(list && phrases.closing && !body.includes(phrases.closing.split("\n")[0]) && !/^(?:(?:mit |besten |vielen )?freundlichen grüßen|freundliche grüße|beste grüße|herzliche grüße|liebe grüße|viele grüße|kind regards|best regards|sincerely|yours sincerely|best wishes)[,! .]*$/im.test(body))body+="\n\n"+phrases.closing;
   el("draft").value=body;dirty=true;saveKey=null;
 }

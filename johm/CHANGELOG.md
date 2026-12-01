@@ -1,11 +1,18 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J70 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J71 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.19 (2026-12-01)
+
+Auf Befund des Verantwortlichen (Telefonnummer stand in der Mail, der Entwurf fragte trotzdem). Nur offline geprüft.
+
+- **Nummer in der Anfrage** (J71): Steht genau eine Telefonnummer in der Mail, fragt kein Entwurf mehr danach. Bei der Buchung kommt sie in den Termin, wenn die Antwort keine nennt und keine aus dem Kalender bekannt ist; SMS bleibt offen und wird in der Bestätigung erfragt.
+- **Infolink** (J70): Der Link steht am Ende auf einer eigenen Zeile, ohne Punkt dahinter.
 
 ## 0.10.18 (2026-12-01)
 

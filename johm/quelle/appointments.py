@@ -110,8 +110,8 @@ def ssw(days):return f"{days//7}+{days%7}"
 MEDICAL_DE="Ihre Fragen besprechen wir gern mit Ihnen persönlich, beim Rückruf oder beim Termin."
 MEDICAL_EN="We will be glad to discuss your questions with you personally, when we call you back or at your appointment."
 # J70: with a pregnancy, a link the practice set in /admin; John never chooses a link himself.
-INFO_DE="Allgemeine Informationen zu Ernährung und Bewegung in der Schwangerschaft finden Sie beim Netzwerk Gesund ins Leben: {link}. Ihre persönlichen Fragen besprechen wir gern mit Ihnen beim Termin."
-INFO_EN="You will find general information on nutrition and exercise in pregnancy (in German) at the network Gesund ins Leben: {link}. We will be glad to discuss your personal questions with you at your appointment."
+INFO_DE="Ihre persönlichen Fragen besprechen wir gern mit Ihnen beim Termin. Allgemeine Informationen zu Ernährung und Bewegung in der Schwangerschaft finden Sie beim Netzwerk Gesund ins Leben:\n{link}"
+INFO_EN="We will be glad to discuss your personal questions with you at your appointment. General information on nutrition and exercise in pregnancy (in German) is available from the network Gesund ins Leben:\n{link}"
 
 def pregnancy_facts(cfg,facts,today):
     """J69: week today, due date (Naegele, first day + 280 days, no cycle correction) and the window for a first
@@ -1333,6 +1333,8 @@ def search(ctx,days=None,override=None,double=None):
         phrases["salutation"]=wording.salutation(info["lang"],ctx.get("to",""))
         phrases["intro"]=wording.addressed(phrases["intro"],info["lang"],ctx.get("to",""))
         phrases["deadline"]=phrases["deadline"].format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
+        # J66, J71: no question for a phone number the practice has or the mail gives.
+        if phone_known(ctx):phrases["contact"]=""
         # J69: a medical question is never answered; the draft gets the sentence of the practice.
         if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"],info["pregnancy"]!="none")
     callback=callback_of(ctx,dav,facts,int(today.timestamp()))
@@ -1974,7 +1976,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                     if second.get("cal")!=s.get("cal") or second["start"]!=s["end"]:raise ValueError("Doppeltermin nicht mehr zusammenhängend. Bitte Termine neu suchen.")
                     s=dict(s,pair=second)
                 s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],note=notes[p["index"]],
-                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_known","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],phone_mail=mail_phone(ctx.get("original","")),fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_known","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 # J64: both halves carry the note; VisitPlan shows which half it is.
                 if s.get("pair"):s["note"]=" · ".join(x for x in (s["note"],"Doppeltermin 1/2") if x)
                 code=secrets.token_hex(5).upper()
@@ -2258,10 +2260,17 @@ def known_phone(dav,db,address,name,now):
     _phones[key]=(time.monotonic()+600,out)
     return out
 
+def mail_phone(text):
+    """J71: the phone number the writer gave in this mail herself, exactly one, written so that it can be dialled."""
+    found=phones_in(own_text(str(text or "")))
+    return mobile_number(found[0])[0] if len(found)==1 else ""
+
 def phone_known(ctx):
-    """J66: whether the reply to this mail can leave out the question for a phone number. Never raises."""
+    """J66: whether the reply to this mail can leave out the question for a phone number. Never raises. J71: also when
+    the mail gives the number itself."""
     from email.utils import parseaddr
     try:
+        if mail_phone(ctx.get("original","")):return True
         if not enabled():return False
         name,address=parseaddr(str(ctx.get("to","") or ctx.get("sender","")))
         with contextlib.closing(journal()) as db:
@@ -3661,6 +3670,10 @@ def maintain(mailbox):
                                 try:took=known_phone(dav,db,r0["recipient"],cmd[1],now)
                                 except Exception as error:print("Bekannte Telefonnummer:",type(error).__name__,flush=True)
                                 number,mobile=mobile_number(took["phone"]) if took else ("",False)
+                                if not number and json.loads(r["slot"]).get("phone_mail"):
+                                    # J71: the number the patient wrote in her request; SMS stays open (no consent given).
+                                    took={"phone":json.loads(r["slot"])["phone_mail"],"sms":False,"source":"mail"}
+                                    number,mobile=mobile_number(took["phone"])
                                 if number:cmd=("book",cmd[1],number,"ja" if took["sms"] and mobile else "offen")
                                 else:took=None
                             if cmd[0]=="release":
@@ -3707,7 +3720,7 @@ def maintain(mailbox):
                                 with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+" gebucht. In der Antwort stand kein Name; John hat den Namen aus der Reservierung übernommen. Bitte Namen prüfen."))
                             if took:
                                 lines.append(dict(wording.DE,**words)["phone_known"].format(last=re.sub(r"\D","",cmd[2])[-3:]))
-                                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+": Telefon aus einem früheren Termin übernommen"+(", SMS-Erinnerung ja." if cmd[3]=="ja" else ".")))
+                                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+": Telefon "+("aus der Anfrage" if took.get("source")=="mail" else "aus einem früheren Termin")+" übernommen"+(", SMS-Erinnerung ja." if cmd[3]=="ja" else ".")))
                             if not cmd[2]:lines.append(words["missing"])
                             elif cmd[3]=="offen":lines.append(dict(wording.DE,**words)["sms_ask"])
                             # J38: this confirmation says what a phone number is used for; a later number needs no extra mail.

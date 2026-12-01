@@ -115,7 +115,7 @@ def model_result(msg, body, rules):
                 # J66: no question for a phone number the practice already has.
                 try:
                     import appointments
-                    known=appointments.phone_known({"to":to})
+                    known=appointments.phone_known({"to":to,"original":mailbody(msg) or ""})
                 except Exception:
                     known=False
                 return category,addressed(text.strip() if known else with_contact(text.strip(),draft_phrases(obj["lang"])["contact"]),obj["lang"],to)

@@ -304,6 +304,7 @@ class Suche(unittest.TestCase):
         ergebnis = A.search(ctx, 90, None)
         self.assertEqual(ergebnis["callback"], {"quote": "Gerne könnt ihr mich auch kurz zurückrufen!", "phone": "0151 2345678", "source": "aus der Mail"})
         self.assertEqual(ergebnis["draftPhrases"]["medical"], "Fragen beantwortet die Ärztin persönlich.")
+        self.assertEqual(ergebnis["draftPhrases"]["contact"], "")   # J71: die Nummer steht in der Mail
         self.assertEqual(ergebnis["medical"], "muss ich beim Sport etwas beachten?")
 
     def test_suche_der_mfa_ersetzt_den_wunsch_aus_der_mail(self):
@@ -2180,6 +2181,26 @@ class Antworten(unittest.TestCase):
         self.assertNotIn(wording.DE["sms_ask"], zeilen)
         self.assertTrue(any("Telefon aus einem früheren Termin übernommen, SMS-Erinnerung ja." in h for h in self.hinweise()))
         self.assertNotIn("6789", " ".join(self.hinweise()))
+
+    def test_nummer_aus_der_anfrage_wird_uebernommen(self):
+        # J71: die Patientin hat ihre Nummer schon in der Anfrage genannt; SMS bleibt offen (keine Einwilligung).
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+            db.execute("UPDATE offer SET slot=?", (json.dumps(dict(slot, phone_mail="0173 1234567")),))
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.kalender[0], (self.M, "book", "Erika Beispiel", "0173 1234567", "offen"))
+        zeilen = self.bestaetigungen[0]
+        self.assertIn("(endet auf 567)", " ".join(zeilen))
+        self.assertIn(wording.DE["sms_ask"], zeilen)
+        self.assertNotIn(wording.DE["missing"], zeilen)
+        self.assertTrue(any("Telefon aus der Anfrage übernommen." in h for h in self.hinweise()))
+
+    def test_nummer_in_der_mail_erspart_die_frage(self):
+        self.assertEqual(A.mail_phone("Periode vom 02.11.26-08.11.26.\nGrüße\nTelefonnummer: 0173 1234567"), "0173 1234567")
+        self.assertEqual(A.mail_phone("Tel. 0173 1234567 oder 030 1234567"), "")
+        self.assertTrue(A.phone_known({"to": "fremd@example.org", "original": "Telefonnummer: 0173 1234567"}))
 
     def test_bekannte_nummer_regeln(self):
         dav = A.client()
