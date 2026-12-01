@@ -3667,15 +3667,17 @@ def maintain(mailbox):
                             handled.add(code)
                             took=None
                             if cmd[0]=="book" and not cmd[2]:
-                                # J66: the number the practice already has goes into the new appointment; "SMS ja" only as before.
-                                try:took=known_phone(dav,db,r0["recipient"],cmd[1],now)
-                                except Exception as error:print("Bekannte Telefonnummer:",type(error).__name__,flush=True)
-                                number,mobile=mobile_number(took["phone"]) if took else ("",False)
-                                if not number and json.loads(r["slot"]).get("phone_mail"):
-                                    # J71: the number the patient wrote in her request; SMS stays open (no consent given).
+                                # J71: the number the patient wrote in her request comes first (decided 2026-12-01: staff find it
+                                # faster in the appointment than in the practice system), also when she deleted it in the link.
+                                # J66: otherwise the number the practice already has; "SMS ja" only as before.
+                                if json.loads(r["slot"]).get("phone_mail"):
                                     took={"phone":json.loads(r["slot"])["phone_mail"],"sms":False,"source":"mail"}
-                                    number,mobile=mobile_number(took["phone"])
-                                if number:cmd=("book",cmd[1],number,"ja" if took["sms"] and mobile else "offen")
+                                else:
+                                    try:took=known_phone(dav,db,r0["recipient"],cmd[1],now)
+                                    except Exception as error:print("Bekannte Telefonnummer:",type(error).__name__,flush=True)
+                                number,mobile=mobile_number(took["phone"]) if took else ("",False)
+                                # An explicit "nein" in the answer stays "nein".
+                                if number:cmd=("book",cmd[1],number,"nein" if cmd[3]=="nein" else "ja" if took["sms"] and mobile else "offen")
                                 else:took=None
                             if cmd[0]=="release":
                                 release(db,r,dav)
