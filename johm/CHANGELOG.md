@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J65 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J66 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Bekannte Telefonnummer nicht noch einmal erfragen** (J66, 2026-12-01): Steht für die Person schon eine Nummer im Kalender (Termine dieser Mailadresse, VisitPlan-Vorlage, sonst Vor- und Nachname), entfällt die Telefonfrage in Entwurf, Angebot und Bestätigung; John übernimmt die Nummer in den neuen Termin, „SMS-Erinnerung: ja“ nur, wenn sie im alten Termin „ja“ war.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
