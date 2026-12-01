@@ -70,6 +70,8 @@ if [[ $mode == --check ]]; then echo "Leseprüfung erfolgreich. Kalenderkonfigur
 release="$target/$(sha256sum "$0" | cut -c1-24)"
 install -d -o root -g root -m 0755 "$target" "$release" "$(dirname "$drop")"
 for file in lesehilfe.json reading.py wording.py mail.py appointments.py caldav_slots.py desk.py outbound.py admin.py anhaenge.py nachruecker.py app.js index.html admin.html admin.js style.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
+# J40: which commit of main this release comes from.
+printf '%s\n' "$JOHM_COMMIT" > "$release/COMMIT"; chmod 0644 "$release/COMMIT"
 # Check the installed files with the actual service identity before stopping the running desk.
 desk_user=$(systemctl show "$service" --property=User --value)
 desk_group=$(systemctl show "$service" --property=Group --value)
@@ -128,5 +130,5 @@ if ! (systemctl daemon-reload && systemctl restart "$service" && curl --noproxy 
 fi
 # Keep this release and the two before it. Every installation used to leave its directory behind.
 find "$target" -mindepth 1 -maxdepth 1 -type d ! -name "$(basename "$release")" -printf '%T@ %p\n' | sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf --
-echo "Johm-Kalender aktiv. Modus und Postfächer stehen in $cfg."
+echo "Johm-Kalender aktiv (Commit $JOHM_COMMIT, vermerkt in $release/COMMIT). Modus und Postfächer stehen in $cfg."
 echo "Schlüssel für das Kalender-Werkzeug im Chat: $chatkey"

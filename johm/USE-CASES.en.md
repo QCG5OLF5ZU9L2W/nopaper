@@ -12,7 +12,7 @@ them.
 
 All examples are invented. They contain no data of real people, practices or emails.
 
-**Status:** 1 December 2026, version 0.10.12. Built within a few days at a reference installation in a
+**Status:** 1 December 2026, version 0.10.13. Built within a few days at a reference installation in a
 medical practice. Only what is marked below has been confirmed on the real system; everything else has
 been checked with offline tests and simulated data.
 
@@ -148,7 +148,9 @@ staff. Consent needs its own words – a "yes, gladly" to something else does no
 
 If the patient replies to the confirmation with just her mobile number, John enters it and notes the
 text-message reminder. A German landline number gets no text message, because it would be read out
-aloud (J38). Text messages are not sent yet.
+aloud (J38). If the practice already has her number from an earlier appointment, John does not ask again but
+takes it over into the new appointment – the text reminder only if she agreed to it before (J66). Text
+messages are not sent yet.
 
 ### 9. The patient will be late – built
 

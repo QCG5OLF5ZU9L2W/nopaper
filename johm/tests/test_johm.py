@@ -911,6 +911,8 @@ class Antworten(unittest.TestCase):
         self.uids, self.gehalten, self.altfrei, self.kontakt = {}, True, True, "ok"
         self.freigebbar = True
         self.unveraendert, self.reserviert = True, "Erika Beispiel"
+        self.kontakte = []
+        A._phones.clear()
         MODEL.update(reply=None, fail=False, calls=0)
         test = self
 
@@ -923,6 +925,9 @@ class Antworten(unittest.TestCase):
 
             def held_person(self, slot, code):
                 return test.reserviert
+
+            def contacts(self, a, b):
+                return [k for k in test.kontakte if a <= k["start"] < b]
 
             def change(self, slot, code, action, **werte):
                 test.kalender.append((code, action, werte.get("name"), werte.get("phone"), werte.get("sms")))
@@ -1939,6 +1944,45 @@ class Antworten(unittest.TestCase):
         finally:
             A.search, type(dav).change = alt_suche, alt_wechsel
         return nachricht, vorher
+
+    # --- J66: bekannte Telefonnummer
+
+    def nummer(self, titel="Termin: Erika Beispiel", telefon="0151 2345 6789", sms="ja", email="", tage=-200):
+        self.kontakte.append(dict(start=int(time.time()) + tage * 86400, title=titel, cal="termine_a", email=email, phone=telefon, sms=sms))
+
+    def test_bekannte_nummer_wird_uebernommen_und_nicht_erfragt(self):
+        self.nummer()
+        self.angebot((self.M, 0))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: Erika Beispiel\nTelefon:\nSMS-Erinnerung (ja/nein):", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.kalender[0], (self.M, "book", "Erika Beispiel", "0151 2345 6789", "ja"))
+        zeilen = self.bestaetigungen[0]
+        self.assertIn("(endet auf 789)", " ".join(zeilen))
+        self.assertNotIn(wording.DE["missing"], zeilen)
+        self.assertNotIn(wording.DE["sms_ask"], zeilen)
+        self.assertTrue(any("Telefon aus einem früheren Termin übernommen, SMS-Erinnerung ja." in h for h in self.hinweise()))
+        self.assertNotIn("6789", " ".join(self.hinweise()))
+
+    def test_bekannte_nummer_regeln(self):
+        dav = A.client()
+        jetzt = int(time.time())
+        with contextlib.closing(A.journal()) as db:
+            self.nummer(telefon="030 1234567", sms="nein")                      # Festnetz, keine SMS
+            self.assertEqual(A.known_phone(dav, db, "patientin@example.org", "Erika Beispiel", jetzt), {"phone": "030 1234567", "sms": False, "source": "Name"})
+            A._phones.clear()
+            self.nummer(titel="Termin: Erika Beispiel", telefon="0170 000000")   # zwei verschiedene Nummern: keine
+            self.assertIsNone(A.known_phone(dav, db, "patientin@example.org", "Erika Beispiel", jetzt))
+            A._phones.clear()
+            self.kontakte = []
+            self.nummer(titel="Termin: Frau Beispiel")                           # ein Namensteil genügt nie
+            self.assertIsNone(A.known_phone(dav, db, "patientin@example.org", "Erika Beispiel", jetzt))
+            A._phones.clear()
+            self.nummer(titel="KV: Erika Muster", email="patientin@example.org", telefon="0160 111111")  # VisitPlan mit dieser Adresse geht vor
+            self.assertEqual(A.known_phone(dav, db, "patientin@example.org", "Erika Beispiel", jetzt)["phone"], "0160 111111")
+            A._phones.clear()
+            self.kontakte = []
+            self.nummer(tage=-400)                                              # älter als zwölf Monate
+            self.assertIsNone(A.known_phone(dav, db, "patientin@example.org", "Erika Beispiel", jetzt))
 
     # --- J64: Doppeltermin
 

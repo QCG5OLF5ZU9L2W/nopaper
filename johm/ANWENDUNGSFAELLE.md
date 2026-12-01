@@ -9,7 +9,7 @@ verweist darauf. Maßgeblich ist der deutsche Text.
 
 Alle Beispiele sind erfunden. Sie enthalten keine Daten echter Personen, Praxen oder Mails.
 
-**Stand:** 1. Dezember 2026, Fassung 0.10.12. Entstanden in wenigen Tagen an einer Bezugsinstallation in
+**Stand:** 1. Dezember 2026, Fassung 0.10.13. Entstanden in wenigen Tagen an einer Bezugsinstallation in
 einer Arztpraxis. Am echten System bestätigt ist nur, was unten so markiert ist; alles
 andere ist mit Offline-Tests und nachgestellten Daten geprüft.
 
@@ -146,7 +146,9 @@ MFA. Eine Einwilligung braucht eigene Worte – ein „ja gerne“ zu etwas ande
 
 Antwortet die Patientin auf die Bestätigung nur mit ihrer Mobilnummer, trägt John sie ein und merkt
 die SMS-Erinnerung vor. Eine deutsche Festnetznummer bekommt keine SMS, weil sie vorgelesen würde
-(J38). Versendet werden SMS bisher nicht.
+(J38). Hat die Praxis ihre Nummer schon aus einem früheren Termin, fragt John nicht noch einmal, sondern
+übernimmt sie in den neuen Termin – die SMS-Erinnerung nur, wenn sie früher schon zugestimmt hat (J66).
+Versendet werden SMS bisher nicht.
 
 ### 9. Die Patientin kommt später – gebaut
 

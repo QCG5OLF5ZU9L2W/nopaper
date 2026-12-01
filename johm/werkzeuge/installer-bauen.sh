@@ -7,6 +7,10 @@ HIER="$(cd "$(dirname "$0")/.." && pwd)"
 ZIEL="${1:-$HIER/johm-kalender-install.sh}"
 {
   cat "$HIER/installer/kopf.sh"
+  # J40: the commit this installer was built from, written into the release directory and shown after installing.
+  stand="$(git -C "$HIER" rev-parse --short=12 HEAD 2>/dev/null || echo unbekannt)"
+  git -C "$HIER" diff --quiet HEAD -- . 2>/dev/null || stand="$stand+geaendert"
+  printf 'JOHM_COMMIT=%q\n' "$stand"
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
     printf 'cat > "$tmp/%s" <<'"'"'JOHM_FILE'"'"'\n' "$name"

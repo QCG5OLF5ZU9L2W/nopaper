@@ -4,9 +4,15 @@ Neueste Fassung zuerst. Die Nummern J1–J66 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **Bekannte Telefonnummer nicht noch einmal erfragen** (J66, 2026-12-01): Steht für die Person schon eine Nummer im Kalender (Termine dieser Mailadresse, VisitPlan-Vorlage, sonst Vor- und Nachname), entfällt die Telefonfrage in Entwurf, Angebot und Bestätigung; John übernimmt die Nummer in den neuen Termin, „SMS-Erinnerung: ja“ nur, wenn sie im alten Termin „ja“ war.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.13 (2026-12-01)
+
+Auf Anweisung des Verantwortlichen („bau alles offene“). Nur offline geprüft.
+
+- **Bekannte Telefonnummer nicht noch einmal erfragen** (J66): Steht für die Person schon eine Nummer im Kalender – aus Terminen dieser Mailadresse, der VisitPlan-Vorlage mit dieser Adresse, sonst aus Einträgen mit Vor- und Nachnamen; zwölf Monate zurück, sechs voraus; nur bei genau einer Nummer –, entfällt der Telefonabsatz im Antwortentwurf und im Angebot. Bei der Buchung übernimmt John die Nummer in den neuen Termin, „SMS-Erinnerung: ja“ nur, wenn sie dort schon „ja“ war. Die Bestätigung nennt die letzten drei Ziffern und wie man eine andere Nummer angibt.
+- **Installierter Commit wird vermerkt** (J40): Das Installationsskript trägt den Commit, aus dem es gebaut wurde; die Installation legt ihn als `COMMIT` ins Release-Verzeichnis und nennt ihn in der Schlussmeldung.
 
 ## 0.10.12 (2026-12-01)
 

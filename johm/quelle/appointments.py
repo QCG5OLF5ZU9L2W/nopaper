@@ -1813,7 +1813,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                     if second.get("cal")!=s.get("cal") or second["start"]!=s["end"]:raise ValueError("Doppeltermin nicht mehr zusammenhängend. Bitte Termine neu suchen.")
                     s=dict(s,pair=second)
                 s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],note=notes[p["index"]],
-                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_known","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 # J64: both halves carry the note; VisitPlan shows which half it is.
                 if s.get("pair"):s["note"]=" · ".join(x for x in (s["note"],"Doppeltermin 1/2") if x)
                 code=secrets.token_hex(5).upper()
@@ -1844,7 +1844,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
             verify_holds(dav,rows)
             waiting=Waiting(dav,fresh,ctx,waitlist,recipient,lang,True) if waitlist else None
             original=msg.get_content().rstrip()
-            contact_given=wording.draft_phrases(lang)["contact"] in original
+            contact_given=wording.draft_phrases(lang)["contact"] in original or phone_known(ctx)   # J66: no phone line when known
             token="[[JOHM_TERMINE]]"
             before,after=original.split(token,1) if token in original else (original+"\n\n","")
             if not re.search(wording.CLOSING,original) and words["bye"].split("\n")[0] not in original:after=after.rstrip()+"\n\n"+words["bye"]
@@ -2062,6 +2062,52 @@ def shorten_waiting(db,dav,source,start):
         except ValueError as error:
             text="Nachrückliste: Termin gebucht, das späteste Datum ließ sich nicht anpassen. "+str(error)
         with db:db.execute("INSERT INTO notice VALUES(?,?)",(int(time.time()),text))
+
+_phones={}
+
+def known_phone(dav,db,address,name,now):
+    """J66: the phone number the practice already has for this person: entries of appointments John booked for this
+    address, VisitPlan entries with this e-mail, else entries with first and last name as whole words (J28). Twelve
+    months back and six ahead. One number or none; "SMS ja" only if an entry with that number says so. Cached ten minutes."""
+    address=str(address or "").strip().casefold()
+    parts=sorted({p.casefold() for p in re.findall(r"[^\W\d_]{3,}",str(name or "")) if p.casefold() not in ("frau","herr","herrn","dr")})
+    key=hashlib.sha256((address+"|"+" ".join(parts)).encode()).hexdigest()
+    hit=_phones.get(key)
+    if hit and hit[0]>time.monotonic():return hit[1]
+    if not address and len(parts)<2:return None
+    rows=[]
+    for step in range(9):
+        a=int(now)-365*86400+step*61*86400
+        rows+=dav.contacts(a,a+61*86400)
+    mine=set()
+    if db is not None and address:
+        for r in db.execute("SELECT slot,recipient FROM offer WHERE state IN ('booked','cancelled')"):
+            if r["recipient"].casefold()!=address:continue
+            s=json.loads(r["slot"])
+            mine|={(s.get("cal"),s.get("start"))}|({(s["pair"].get("cal"),s["pair"].get("start"))} if s.get("pair") else set())
+    by_address=[r for r in rows if (address and r["email"]==address) or (r["cal"],r["start"]) in mine]
+    whole=lambda title:sum(1 for p in parts if re.search(r"(?<![^\W\d_])"+re.escape(p)+r"(?![^\W\d_])",title.casefold()))>=2
+    found=by_address or ([r for r in rows if not r["title"].casefold().startswith("reserviert") and whole(r["title"])] if len(parts)>=2 else [])
+    numbers={re.sub(r"\D","",r["phone"]):r["phone"] for r in found}
+    out=None
+    if len(numbers)==1:
+        digits,phone=next(iter(numbers.items()))
+        out={"phone":phone,"sms":any(r["sms"]=="ja" for r in found if re.sub(r"\D","",r["phone"])==digits),"source":"Adresse" if by_address else "Name"}
+    if len(_phones)>500:_phones.clear()
+    _phones[key]=(time.monotonic()+600,out)
+    return out
+
+def phone_known(ctx):
+    """J66: whether the reply to this mail can leave out the question for a phone number. Never raises."""
+    from email.utils import parseaddr
+    try:
+        if not enabled():return False
+        name,address=parseaddr(str(ctx.get("to","") or ctx.get("sender","")))
+        with contextlib.closing(journal()) as db:
+            return known_phone(client(),db,address,name,int(time.time())) is not None
+    except Exception as error:
+        print("Bekannte Telefonnummer:",type(error).__name__,flush=True)
+        return False
 
 def mobile_number(raw):
     """A phone number as written, and whether a text message can reach it (J38: never a German landline)."""
@@ -3376,6 +3422,14 @@ def maintain(mailbox):
                             cmd=parse_reply(text,code,r["name"]) or free.get(code)
                             if not cmd:continue
                             handled.add(code)
+                            took=None
+                            if cmd[0]=="book" and not cmd[2]:
+                                # J66: the number the practice already has goes into the new appointment; "SMS ja" only as before.
+                                try:took=known_phone(dav,db,r0["recipient"],cmd[1],now)
+                                except Exception as error:print("Bekannte Telefonnummer:",type(error).__name__,flush=True)
+                                number,mobile=mobile_number(took["phone"]) if took else ("",False)
+                                if number:cmd=("book",cmd[1],number,"ja" if took["sms"] and mobile else "offen")
+                                else:took=None
                             if cmd[0]=="release":
                                 release(db,r,dav)
                                 continue
@@ -3418,6 +3472,9 @@ def maintain(mailbox):
                             if code in nameless:
                                 lines.append(dict(wording.DE,**words)["name_ask"])
                                 with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+" gebucht. In der Antwort stand kein Name; John hat den Namen aus der Reservierung übernommen. Bitte Namen prüfen."))
+                            if took:
+                                lines.append(dict(wording.DE,**words)["phone_known"].format(last=re.sub(r"\D","",cmd[2])[-3:]))
+                                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+": Telefon aus einem früheren Termin übernommen"+(", SMS-Erinnerung ja." if cmd[3]=="ja" else ".")))
                             if not cmd[2]:lines.append(words["missing"])
                             elif cmd[3]=="offen":lines.append(dict(wording.DE,**words)["sms_ask"])
                             # J38: this confirmation says what a phone number is used for; a later number needs no extra mail.
