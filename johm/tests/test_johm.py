@@ -90,7 +90,9 @@ class Suche(unittest.TestCase):
     def setUp(self):
         self.plaetze, self.merkmale, self.schwanger, self.wuensche = [], [], "none", []
         self.alt_dt, A.dt = A.dt, types.SimpleNamespace(datetime=FesteZeit, timedelta=dt.timedelta, date=dt.date, time=dt.time)
-        self.alt = {name: getattr(A, name) for name in ("client", "wishes", "reading", "wording", "offered_before", "time")}
+        self.alt = {name: getattr(A, name) for name in ("client", "wishes", "reading", "wording", "offered_before", "time", "mail_facts")}
+        self.fakten = {}
+        A.mail_facts = lambda *args: dict(self.fakten)
         self.cfg, self.geplant, self.gesucht = CFG, None, []
         A.client = lambda: types.SimpleNamespace(
             zone=ZONE, cfg=self.cfg, agenda=lambda a, b: [], planned=self.geplant,
@@ -184,6 +186,91 @@ class Suche(unittest.TestCase):
         self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0)]
         self.assertEqual(self.suche()["wishes"], [])
         self.assertEqual(self.suche({"doctors": ["Dr. Beispiel"]})["wishes"], [])
+
+    SCHW = dict(CFG, free_titles=CFG["free_titles"] + ["Schw:"],
+                appointment_types=dict(CFG["appointment_types"], schwanger={"label": "Schwangerschaft", "free_titles": ["Schw:"], "pregnancy": True}))
+
+    def test_schwangerschaft_im_raster_fuer_schwangere_ab_ssw_6_plus_1(self):
+        # J69: letzte Periode 20.10.2026, heute 27.11.2026 = SSW 5+3; Fenster 6+1 (02.12.) bis 8+0 (15.12.).
+        self.cfg, self.schwanger = self.SCHW, "reported"
+        self.fakten = {"period": "2026-10-20", "period_quote": "letzte Periode ab 20.10.26"}
+        self.wuensche = [dict(self.wunsch(), kind="manuell", pregnant=True)]
+        self.plaetze = [platz("schw:", 2026, 12, 1, 9, 0), platz("schw:", 2026, 12, 2, 9, 0), platz("termin:", 2026, 12, 3, 9, 0),
+                        platz("schw:", 2026, 12, 15, 9, 0), platz("schw:", 2026, 12, 16, 9, 0)]
+        ergebnis = self.suche()
+        wunsch = ergebnis["wishes"][0]
+        self.assertEqual(wunsch["kind"], "schwanger")
+        self.assertEqual([o["day"] for o in wunsch["options"]][:2], ["Mi 02.12.", "Di 15.12."])
+        self.assertFalse(wunsch["fallback"])
+        self.assertTrue(wunsch["hint"].startswith("Schwangerschaft – Zeitpunkt prüfen"))
+        self.assertNotIn("Schwangerschaft", " ".join(o["label"] for o in wunsch["options"]))   # nie in der Liste für die Patientin
+        for teil in ("heute SSW 5+3", "errechneter Termin 27.07.2027", "Termine ab 02.12.2026 (SSW 6+1) bis 15.12.2026 (SSW 8+0)", "„letzte Periode ab 20.10.26“"):
+            self.assertIn(teil, ergebnis["pregnancyInfo"])
+        self.assertFalse(wunsch["double"])
+        # Feststellung der Schwangerschaft: Doppeltermin vorbelegt, abwählbar.
+        self.fakten["confirm"] = "hatte heute meinen ersten positiven Test"
+        self.plaetze.append(platz("schw:", 2026, 12, 2, 9, 15))
+        self.assertTrue(self.suche()["wishes"][0]["double"])
+        ctx = {"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org"}
+        self.assertFalse(A.search(ctx, 90, None, {"0": False})["wishes"][0]["double"])
+
+    def test_schwangerschaft_ohne_periode_nur_auf_anweisung_der_mfa(self):
+        self.cfg, self.schwanger = self.SCHW, "uncertain"
+        self.wuensche = [dict(self.wunsch(), kind="manuell", pregnant=True)]
+        self.plaetze = [platz("schw:", 2026, 12, 1, 9, 0), platz("termin:", 2026, 12, 1, 10, 0)]
+        ergebnis = self.suche()
+        self.assertEqual((ergebnis["wishes"][0]["kind"], ergebnis["wishes"][0]["options"]), ("manuell", []))
+        self.assertIn("letzte Periode nicht angegeben", ergebnis["pregnancyInfo"])
+        # Die MFA lässt suchen: nur im Raster für Schwangere, auch „ohne Rücksicht auf die Terminart“.
+        for vorgabe in ({"doctors": []}, {"kind": A.ALL}):
+            wunsch = self.suche(vorgabe)["wishes"][0]
+            self.assertEqual([(o["day"], o["time"]) for o in wunsch["options"]], [("Di 01.12.", "09:00")])
+            self.assertIn("SSW unbekannt – frühestens SSW 6+1 prüfen", wunsch["hint"])
+
+    def test_schwangerschaft_mfa_datum_vor_der_fruehesten_woche_wird_angehoben(self):
+        self.cfg, self.schwanger = self.SCHW, "reported"
+        self.fakten = {"period": "2026-10-20", "period_quote": "letzte Periode ab 20.10.26"}
+        self.wuensche = [dict(self.wunsch(), kind="manuell", pregnant=True)]
+        self.plaetze = [platz("schw:", 2026, 11, 30, 9, 0), platz("schw:", 2026, 12, 2, 9, 0), platz("schw:", 2027, 1, 20, 9, 0)]
+        wunsch = self.suche({"date_from": "2026-11-28", "date_to": "2027-01-31"})["wishes"][0]
+        self.assertEqual([o["day"] for o in wunsch["options"]], ["Mi 02.12.", "Mi 20.01."])
+        self.assertIn("früheste Woche: ab 02.12.2026", wunsch["hint"])
+
+    def test_schwangerschaft_zweiter_wunsch_einer_anderen_person_bleibt_manuell(self):
+        self.cfg, self.schwanger = self.SCHW, "reported"
+        self.fakten = {"period": "2026-10-20", "period_quote": "letzte Periode ab 20.10.26"}
+        self.wuensche = [dict(self.wunsch(), kind="manuell", pregnant=True), dict(self.wunsch(), person="Tochter")]
+        self.plaetze = [platz("schw:", 2026, 12, 2, 9, 0), platz("termin:", 2026, 12, 2, 10, 0)]
+        wuensche = self.suche()["wishes"]
+        self.assertEqual([(w["kind"], len(w["options"])) for w in wuensche], [("schwanger", 1), ("manuell", 0)])
+
+    def test_schwangerschaft_im_chat_und_im_entwurf(self):
+        self.cfg, self.schwanger = self.SCHW, "reported"
+        self.fakten = {"period": "2026-10-20", "period_quote": "letzte Periode ab 20.10.26", "medical": "muss ich beim Sport etwas beachten?"}
+        self.wuensche = [dict(self.wunsch(), kind="manuell", pregnant=True)]
+        self.plaetze = [platz("schw:", 2026, 12, 2, 9, 0)]
+        ctx = {"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org"}
+        antwort = A.availability_answer(ctx, 90, {"doctors": []})
+        self.assertTrue(antwort.startswith("Schwangerschaft · letzte Periode ab 20.10.2026"))
+        self.assertIn("Mi 02.12.2026 09:00", antwort)
+        regel = A.reply_rule(ctx, 90)
+        self.assertIn("Beantworte sie nie", regel)
+        self.assertIn(A.MEDICAL_DE, regel)
+        self.assertIn("Nenne keine Schwangerschaftswoche", regel)
+        # Ohne Terminart für Schwangere: wie bisher (J4).
+        self.cfg = CFG
+        self.assertEqual(A.availability_answer(ctx, 90, {"doctors": []}), "Schwangerschaft angegeben oder noch zu prüfen. Die MFA vergibt den Termin manuell.")
+
+    def test_rueckruf_und_medizinische_frage(self):
+        self.cfg = dict(CFG, medical_reply="Fragen beantwortet die Ärztin persönlich.")
+        self.fakten = {"callback": "Gerne könnt ihr mich auch kurz zurückrufen!", "medical": "muss ich beim Sport etwas beachten?"}
+        self.wuensche = [self.wunsch()]
+        self.plaetze = [platz("termin:", 2026, 12, 1, 9, 0)]
+        ctx = {"subject": "Termin", "original": "Bitte zurückrufen: 0151 2345678", "sender": "e@example.org", "to": "e@example.org"}
+        ergebnis = A.search(ctx, 90, None)
+        self.assertEqual(ergebnis["callback"], {"quote": "Gerne könnt ihr mich auch kurz zurückrufen!", "phone": "0151 2345678", "source": "aus der Mail"})
+        self.assertEqual(ergebnis["draftPhrases"]["medical"], "Fragen beantwortet die Ärztin persönlich.")
+        self.assertEqual(ergebnis["medical"], "muss ich beim Sport etwas beachten?")
 
     def test_suche_der_mfa_ersetzt_den_wunsch_aus_der_mail(self):
         self.wuensche = [dict(self.wunsch(weekdays=[4]), kind="manuell", action="verschieben")]
@@ -913,6 +1000,47 @@ class Nachrueckliste(unittest.TestCase):
         self.assertEqual(A.mobile_number("+49 30 1234567"), ("+49 30 1234567", False))  # Festnetz: keine SMS (J38)
         self.assertEqual(A.mobile_number("+43 664 1234567"), ("+43 664 1234567", True))
         self.assertEqual(A.mobile_number("abc"), ("", False))
+
+
+class Schwangerschaft(unittest.TestCase):
+    """J69: Woche, Periode mit Beleg, Einstellungen."""
+
+    def test_woche_und_periode(self):
+        self.assertEqual((A.week_days("6+1", 0), A.week_days(" 8 + 0 ", 0), A.week_days("6+7", 99), A.week_days("", 43)), (43, 56, 99, 43))
+        heute = dt.datetime(2026, 12, 1, 9, 0, tzinfo=ZONE)
+        self.assertEqual(A.period_start("2026-11-02", "Meine letzte Periode ging vom 02.11.26-08.11.26", heute), "2026-11-02")
+        self.assertEqual(A.period_start("2026-11-02", "letzte Periode am 2. November", heute), "2026-11-02")
+        self.assertEqual(A.period_start("2026-11-08", "Meine letzte Periode ging vom 02.11.26-08.11.26", heute), "2026-11-08")  # steht im Beleg; die Regel im Prompt sagt „erster Tag“
+        self.assertEqual(A.period_start("2026-11-03", "Meine letzte Periode ging vom 02.11.26-08.11.26", heute), "")   # nicht im Beleg
+        self.assertEqual(A.period_start("2026-12-05", "Periode ab 05.12.", heute), "")                                # Zukunft
+        self.assertEqual(A.period_start("2025-12-01", "Periode ab 01.12.25", heute), "")                              # über 300 Tage
+        fakten = A.pregnancy_facts(dict(CFG, appointment_types={"s": {"label": "Schwangerschaft", "free_titles": ["Termin:"], "pregnancy": True}}),
+                                   {"period": "2026-11-02", "period_quote": "vom 02.11.26-08.11.26"}, dt.date(2026, 12, 1))
+        self.assertIn("heute SSW 4+1 · errechneter Termin 09.08.2027 · Termine ab 15.12.2026 (SSW 6+1) bis 28.12.2026 (SSW 8+0)", fakten["line"])
+
+    def test_lesen_mit_beleg(self):
+        text = "Hallo, ich hatte heute meinen ersten positiven Schwangerschaftstest. Meine letzte Periode ging vom 02.11.26-08.11.26. Wann wäre ein Termin möglich? Gerne könnt ihr mich auch kurz zurückrufen!"
+        MODEL.update(reply={"termine": [{"person": "Absenderin", "art": "allgemein", "aktion": "neu", "jahr": 0, "schwanger": "ja"}], "weitere_anliegen": True, "nachruecken": "",
+                            "letzte_periode": "2026-11-02", "periode_beleg": "Meine letzte Periode ging vom 02.11.26-08.11.26",
+                            "feststellung_beleg": "ersten positiven Schwangerschaftstest", "rueckruf_beleg": "Gerne könnt ihr mich auch kurz zurückrufen!",
+                            "medizin_beleg": "Darf ich noch joggen?"}, fail=False)
+        gelesen = A.read_wishes(text, dt.datetime(2026, 12, 1, 9, 0, tzinfo=ZONE), CFG, True, True)
+        self.assertEqual(gelesen["facts"]["period"], "2026-11-02")
+        self.assertEqual(gelesen["facts"]["confirm"], "ersten positiven Schwangerschaftstest")
+        self.assertEqual(gelesen["facts"]["medical"], "")          # nicht wörtlich in der Mail
+        self.assertTrue(gelesen["wishes"][0]["pregnant"])
+        MODEL.update(reply=None)
+
+    def test_einstellungen(self):
+        import admin
+        basis = dict(CFG, appointment_types=dict(CFG["appointment_types"], schwanger={"label": "Schwangerschaft", "free_titles": ["Termin:"], "pregnancy": True}))
+        self.assertTrue(admin.validate(basis))
+        for falsch in ({"pregnancy_from": "6"}, {"pregnancy_from": "9+0", "pregnancy_to": "8+0"}, {"medical_reply": "a\nb"}):
+            with self.assertRaises(ValueError):
+                admin.validate(dict(basis, **falsch))
+        zwei = dict(basis, appointment_types=dict(basis["appointment_types"], vorsorge=dict(basis["appointment_types"]["vorsorge"], pregnancy=True)))
+        with self.assertRaises(ValueError):
+            admin.validate(zwei)
 
 
 class Antworten(unittest.TestCase):

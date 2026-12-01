@@ -4,6 +4,7 @@
 #translated{background:transparent;padding:0;margin:.5em 0 0}
 #pregflag{padding:12px 16px;border-left:5px solid #925500;background:#fff0cc;color:#523000;font-weight:600;white-space:pre-line}
 #pregflag[data-state="reported"]{background:#efe5ff;color:#48216b;border-color:#7139a0}
+#calfacts{padding:8px 12px;border-left:5px solid #7139a0;background:#f6f0ff;color:#48216b;white-space:pre-line;font-weight:600}
 
 #wishes h4{margin:1em 0 .4em}.slots{display:flex;flex-wrap:wrap;gap:.5em;margin:.6em 0}
 .slots button{color:#174a42;background:white;border:1px solid #70938c;font-weight:600}

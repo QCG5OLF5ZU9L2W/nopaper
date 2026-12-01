@@ -12,7 +12,7 @@ them.
 
 All examples are invented. They contain no data of real people, practices or emails.
 
-**Status:** 1 December 2026, version 0.10.15. Built within a few days at a reference installation in a
+**Status:** 1 December 2026, version 0.10.16. Built within a few days at a reference installation in a
 medical practice. Only what is marked below has been confirmed on the real system; everything else has
 been checked with offline tests and simulated data.
 
@@ -57,7 +57,7 @@ others.
 ## What John never does
 
 - no medical information, no findings, no assessment of symptoms;
-- no appointment proposals when a pregnancy is mentioned – the practice assigns those itself (J4);
+- with a pregnancy, no proposals outside the slot type the practice has set aside for it and never before the earliest week; without such a type the practice assigns the appointment itself (J4, J69);
 - no booking over an occupied slot and no overbooking; acute slots stay reserved for acute cases (J53);
 - no disclosure of other people's appointments;
 - no decision that a human has to take – for example, whether someone may come later.
@@ -177,7 +177,19 @@ Staff check and send (J65).
 everything John read from the mail (J16, J46) – **confirmed**. From the chat she can also enter and
 remove appointments, each only after a confirmation dialogue (J33, J34).
 
-### 12. John on the phone – designed, nothing built
+### 12. A positive pregnancy test – built
+
+*Example:* "I had my first positive test today, my last period began on 2 November. When can I come, and
+should I be careful with sport? Feel free to call me back."
+
+Staff see, without doing the sums: week 4+1 today, the estimated due date, the earliest appointment at 6+1
+and the window for the first examination, each with the passage from the mail. John proposes only slots
+of the type the practice has set aside for pregnant patients, never before the earliest week, and
+preselects a double appointment. The call-back request is shown at the top with the phone number. John
+does not answer the question about sport; the draft only says that the practice will discuss the
+questions in person. Week and due date never appear in a mail to the patient (J69).
+
+### 13. John on the phone – designed, nothing built
 
 The counterpart for calls: answer, write down the request, offer and hold slots; booked only after
 confirmation; forwarded to staff whenever John gets stuck. If John fails, the phone rings as before.

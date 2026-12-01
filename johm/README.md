@@ -76,6 +76,8 @@ gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „
 | `fax_address` | Adresse eines Faxgateways, an die nie geantwortet wird. Leer, wenn es keines gibt. |
 | `freed_color` | Optional: Farbe eines Platzes, der nach einer Absage per Mail frei wurde, bis er wieder belegt ist (J45). Standard `lightskyblue`, leer = keine. |
 | `late_color` | Optional: Farbe eines Termins, zu dem eine Verspätung per Mail gemeldet wurde, bis zum Folgetag (J63). Ohne Eintrag `orange`, leer = keine. |
+| `pregnancy_from`, `pregnancy_to` | Optional: Zeitfenster für den ersten Termin in der Schwangerschaft, als Woche+Tag ab dem ersten Tag der letzten Periode; Vorgabe `6+1` und `8+0` (J69). Gilt nur, wenn eine Terminart in `appointment_types` `"pregnancy": true` hat; ohne sie vergibt die MFA den Termin (J4). |
+| `medical_reply` | Optional: der Satz im Entwurf, wenn die Mail eine medizinische Frage stellt; John beantwortet sie nie. Leer = „Ihre Fragen besprechen wir gern mit Ihnen persönlich, beim Rückruf oder beim Termin.“ (J69). |
 | `double_extras` | Optional: Wörter für Zusätze, die einen Doppeltermin brauchen, z. B. `["Brustultraschall"]` (J64). Leer = John schlägt von sich aus keinen vor; die MFA kann ihn trotzdem wählen. |
 | `privacy_url` | Optional: Adresse der Datenschutzhinweise der Praxis (https). Erscheint unter dem KI-Hinweis jeder Mail, die John selbst schreibt (J56). |
 | `visitplan_types` | Optional: Terminart von johm → Kürzel in VisitPlan für die Nachrückliste (J48), z. B. `{"vorsorge": "KV"}`. Ohne Eintrag nimmt John das Kürzel, das als freies Raster der Terminart eingetragen ist. Das Konto braucht in Nextcloud Bearbeitungsrecht auf die Nachrücklisten der Behandler. |

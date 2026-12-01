@@ -96,6 +96,65 @@ def urgent_kind(cfg):
 
 ALL="alle"
 
+def pregnancy_kind(cfg):
+    """J69: the appointment type for pregnant patients, if the practice has set one up."""
+    return next((key for key,value in kinds(cfg).items() if value.get("pregnancy") is True),"")
+
+def week_days(value,default):
+    """J69: "6+1" (weeks+days) as days since the first day of the last period."""
+    m=re.fullmatch(r"\s*(\d{1,2})\s*\+\s*([0-6])\s*",str(value if value is not None else ""))
+    return int(m.group(1))*7+int(m.group(2)) if m else default
+
+def ssw(days):return f"{days//7}+{days%7}"
+
+MEDICAL_DE="Ihre Fragen besprechen wir gern mit Ihnen persönlich, beim Rückruf oder beim Termin."
+MEDICAL_EN="We will be glad to discuss your questions with you personally, when we call you back or at your appointment."
+
+def pregnancy_facts(cfg,facts,today):
+    """J69: week today, due date (Naegele, first day + 280 days, no cycle correction) and the window for a first
+    appointment, computed here from the first day the model read with its quote. For staff only."""
+    low,high=week_days(cfg.get("pregnancy_from","6+1"),43),week_days(cfg.get("pregnancy_to","8+0"),56)
+    label=kinds(cfg).get(pregnancy_kind(cfg),{}).get("label","")
+    out={"period":"","floor":"","end":"","line":"","low":low,"high":high,"confirm":bool((facts or {}).get("confirm"))}
+    first=(facts or {}).get("period") or ""
+    if not first:
+        out["line"]="Schwangerschaft · letzte Periode nicht angegeben – keine eigenen Vorschläge; auf Anweisung sucht John im Raster „"+label+"“, frühestens SSW "+ssw(low)+" bitte prüfen"
+        return out
+    lmp=dt.date.fromisoformat(first)
+    day=lambda d:d.strftime("%d.%m.%Y")
+    floor=max(lmp+dt.timedelta(days=low),today)
+    end=lmp+dt.timedelta(days=high)
+    out.update(period=first,floor=floor.isoformat(),end=end.isoformat() if end>=floor else "")
+    out["line"]=("Schwangerschaft · letzte Periode ab "+day(lmp)+" („"+facts.get("period_quote","")+"“) · heute SSW "+ssw((today-lmp).days)
+                 +" · errechneter Termin "+day(lmp+dt.timedelta(days=280))+" · Termine ab "+day(floor)+" (SSW "+ssw((floor-lmp).days)+")"
+                 +(" bis "+day(end)+" (SSW "+ssw(high)+")" if out["end"] else " · Zeitfenster bis SSW "+ssw(high)+" überschritten")+" im Raster „"+label+"“")
+    return out
+
+def pregnancy_floor(w,preg):
+    """J69: never before the earliest week, also not on request of staff; an earlier day is raised and said."""
+    if not preg or not preg["floor"]:
+        if preg and "SSW unbekannt" not in w["hint"]:w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"SSW unbekannt – frühestens SSW "+ssw(preg["low"])+" prüfen"
+        return
+    if not w.get("date_from") or w["date_from"]<preg["floor"]:
+        if w.get("date_from"):w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"früheste Woche: ab "+dt.date.fromisoformat(preg["floor"]).strftime("%d.%m.%Y")
+        w["date_from"]=preg["floor"]
+    if w.get("date_to") and w["date_to"]<w["date_from"]:w["date_to"]=""
+
+def callback_of(ctx,dav,facts,now):
+    """J69: a call back the mail asks for, with the number from the mail (exactly one) or from the calendar (J66)."""
+    if not (facts or {}).get("callback"):return {}
+    found=phones_in(own_text(ctx.get("original","")))
+    number,source=(found[0],"aus der Mail") if len(found)==1 else ("","")
+    if not number:
+        from email.utils import parseaddr
+        name,address=parseaddr(str(ctx.get("sender") or ctx.get("to") or ""))
+        try:
+            with contextlib.closing(journal()) as db:known=known_phone(dav,db,address,wording.full_name(name),now)
+        except Exception as error:
+            print("Rückruf, Nummer:",type(error).__name__,flush=True);known=None
+        if known:number,source=known["phone"],"aus dem Kalender"
+    return {"quote":facts["callback"],"phone":number,"source":source}
+
 def lead_hours(cfg,kind):
     """Hours a patient has to confirm. Slots that start earlier are not offered. A type may set its own.
     A search of staff over every raster (J46) takes the shortest time any type allows, so short-notice slots show."""
@@ -147,7 +206,8 @@ def first_wished(w,today):
         if w["month"] and (d.month!=w["month"] or (w["day"] and d.day!=w["day"])):continue
         return d
     return today
-WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
+WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken","letzte_periode","periode_beleg","feststellung_beleg","rueckruf_beleg","medizin_beleg"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},
+    "letzte_periode":{"type":"string"},"periode_beleg":{"type":"string"},"feststellung_beleg":{"type":"string"},"rueckruf_beleg":{"type":"string"},"medizin_beleg":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
     "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit"],
     "properties":{"person":{"type":"string"},"art":{"type":"string"},
         "aktion":{"type":"string","enum":["neu","verschieben","absagen","verspaetet","auskunft"]},"jahr":{"type":"integer"},
@@ -168,13 +228,39 @@ def wishes(text,today,cfg,hinted=False):
     for expired in [k for k,(end,_) in _wishes.items() if end<=time.monotonic()]:del _wishes[expired]
     if key not in _wishes:
         if len(_wishes)>=32:del _wishes[next(iter(_wishes))]
-        _wishes[key]=(time.monotonic()+90,json.dumps(read_wishes(text,today,cfg,hinted)))
-    return json.loads(_wishes[key][1])
+        _wishes[key]=(time.monotonic()+90,json.dumps(read_wishes(text,today,cfg,hinted,True)))
+    return json.loads(_wishes[key][1])["wishes"]
 
-def read_wishes(text,today,cfg,hinted=False):
+def mail_facts(text,today,cfg,hinted=False):
+    """J69: what the same reading found besides the wishes (last period, positive test, call back, medical question)."""
+    wishes(text,today,cfg,hinted)
+    key=hashlib.sha256((text+"\0"+today.date().isoformat()+"\0"+str(hinted)+"\0"+json.dumps(cfg["appointment_types"],sort_keys=True)).encode()).digest()
+    return json.loads(_wishes[key][1])["facts"] if key in _wishes else {}
+
+def read_wishes(text,today,cfg,hinted=False,with_facts=False):
+    found,facts=_read_wishes(text,today,cfg,hinted)
+    return {"wishes":found,"facts":facts} if with_facts else found
+
+def own_quote(value,text):
+    """J69: a literal place in the writer's own text, at least six characters; nothing else."""
+    flat=lambda v:" ".join(str(v or "").split()).casefold()
+    return " ".join(value.split())[:200] if isinstance(value,str) and len(flat(value))>=6 and flat(value) in flat(own_text(text)) else ""
+
+MONTHS_DE=("januar","februar","märz","april","mai","juni","juli","august","september","oktober","november","dezember")
+
+def period_start(value,quote,today):
+    """J69: the first day of the last period, only if the quote names it, not in the future, at most 300 days back."""
+    try:d=dt.date.fromisoformat(value) if isinstance(value,str) and value else None
+    except ValueError:return ""
+    if not d or not quote or not 0<=(today.date()-d).days<=300:return ""
+    q=quote.casefold()
+    if re.search(rf"(?<!\d)0?{d.day}\.\s*0?{d.month}(?!\d)",q) or re.search(rf"(?<!\d)0?{d.day}\.?\s*{MONTHS_DE[d.month-1]}",q):return d.isoformat()
+    return ""
+
+def _read_wishes(text,today,cfg,hinted=False):
     import urllib.request
     # The keyword pattern is only a second net. The reading step decides by meaning.
-    if not hinted and not re.search(cfg["request_pattern"],text,re.I):return []
+    if not hinted and not re.search(cfg["request_pattern"],text,re.I):return [],{}
     weekday=("Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag")[today.weekday()]
     names=[d["name"] for d in doctors(cfg)]
     rules=f"""Extrahiere alle Terminanliegen der schreibenden Person aus der Mail. Heute ist {weekday}, der {today.strftime("%d.%m.%Y")}.
@@ -218,7 +304,11 @@ Antworte als JSON {{"termine":[{{"person":"Absenderin","art":"vorsorge","aktion"
 Ohne Terminanliegen ist termine leer. Person ist eine kurze Rollenbezeichnung ohne Namen. schwanger: ja, nein (ohne Hinweis), unklar.
 nachruecken: die Stelle der Mail, wörtlich und unverändert, an der die Person um einen früheren Termin bittet, auf eine Warte- oder
 Nachrückliste möchte oder anbietet, kurzfristig zu kommen, wenn etwas frei wird; sonst leer.
-weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas anderes bittet oder etwas fragt (z. B. Rezept, Befund, Rückruf); Dank, Gruß und Entschuldigung zählen nicht."""
+weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas anderes bittet oder etwas fragt (z. B. Rezept, Befund, Rückruf); Dank, Gruß und Entschuldigung zählen nicht.
+Belege sind Stellen der Mail, wörtlich und unverändert, sonst leer. letzte_periode: erster Tag der letzten Periode der schreibenden
+Person als JJJJ-MM-TT, nur wenn genannt, sonst leer; periode_beleg: die Stelle. feststellung_beleg: die Stelle mit einem positiven
+Schwangerschaftstest oder der Bitte, eine Schwangerschaft festzustellen. rueckruf_beleg: die Stelle mit der Bitte um einen Rückruf.
+medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden, Medikamente, Befunde)."""
     payload={"model":MODEL,"messages":[{"role":"system","content":rules},{"role":"user","content":text[:18000]}],
              "format":WISH_SCHEMA,"stream":False,"think":False,"options":{"temperature":0,"num_ctx":32768,"num_predict":1100}}
     req=urllib.request.Request(API+"/api/chat",json.dumps(payload).encode(),{"Content-Type":"application/json"})
@@ -234,6 +324,12 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
         # Without a clear answer the mail counts as having more to do: nothing is filed away automatically (J41).
         more=answer.get("weitere_anliegen") is not False
         waitlist_quote=quote_of(answer.get("nachruecken"),text)
+        # J69: every fact counts only with its literal place in the mail.
+        period_quote=own_quote(answer.get("periode_beleg"),text)
+        facts={"period":period_start(answer.get("letzte_periode"),period_quote,today),"period_quote":period_quote,
+               "confirm":own_quote(answer.get("feststellung_beleg"),text),"callback":own_quote(answer.get("rueckruf_beleg"),text),
+               "medical":own_quote(answer.get("medizin_beleg"),text)}
+        if not facts["period"]:facts["period_quote"]=""
     except (KeyError,TypeError,ValueError,AttributeError):
         raise ValueError("Terminwünsche bitte manuell prüfen.") from None
     if not isinstance(found,list) or len(found)>10 or not all(isinstance(row,dict) and {"person","art","jahr"}<=set(row) for row in found):raise ValueError("Terminwünsche bitte manuell prüfen.")
@@ -321,7 +417,7 @@ weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas and
                        "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,"extras":extras,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""}})
-    return late_guard(split_cannot(result,text),text,today)
+    return late_guard(split_cannot(result,text),text,today),facts
 
 def late_guard(result,text,today):
     """J63: someone who will be late has not cancelled. With a word for being late and no explicit cancellation word,
@@ -907,7 +1003,8 @@ Termin finden, keinen Termin vorschlagen); suche, wenn sie freie Plätze für ei
             "date_to":found.get("datum_bis"),"from":found.get("von"),"to":found.get("bis")}
 
 def staff_search(ctx,days,instruction,shown=None):
-    """The MFA asks John to look for appointments. Her request overrides a manual classification, never a pregnancy block."""
+    """The MFA asks John to look for appointments. Her request overrides a manual classification, never a pregnancy block;
+    with a type for pregnant patients (J69) it searches that raster."""
     if not enabled():return {"text":"Für dieses Postfach ist die Kalendersuche nicht aktiviert."}
     cfg=settings()
     try:
@@ -1002,9 +1099,31 @@ def search(ctx,days=None,override=None,double=None):
     days=int(days if days is not None else dav.cfg["default_days"])
     if not 1<=days<=dav.cfg["max_days_mfa"]:raise ValueError("Suchzeitraum außerhalb des konfigurierten Bereichs.")
     info=reading.analyse(ctx)
-    wants=wishes(ctx["subject"]+"\n"+(info["translation"] or ctx["original"]),today,dav.cfg,info.get("appointment")!="none")
+    read=ctx["subject"]+"\n"+(info["translation"] or ctx["original"])
+    wants=wishes(read,today,dav.cfg,info.get("appointment")!="none")
+    facts=mail_facts(read,today,dav.cfg,info.get("appointment")!="none")
+    preg_kind=pregnancy_kind(dav.cfg)
+    preg=None
     # A pregnancy blocks every proposal (J4). A cancellation is still a cancellation (J41).
-    if info["pregnancy"]!="none":wants=[w for w in wants if w["action"] in NOSEARCH]
+    if info["pregnancy"]!="none" and not preg_kind:wants=[w for w in wants if w["action"] in NOSEARCH]
+    elif info["pregnancy"]!="none":
+        # J69: only in the raster for pregnant patients, by itself only with a known last period, never before the
+        # earliest week. Other wishes of the mail stay manual (indices stay as read).
+        preg=pregnancy_facts(dav.cfg,facts,today.date())
+        movable=[w for w in wants if w["action"] in ("neu","verschieben")]
+        if not movable and not any(w["action"] in NOSEARCH for w in wants):
+            wants.append(dict(blank_wish("Absenderin"),pregnant=True,windows=[],exceptions={},extras=[],waitlist_quote="",more=True,
+                              said={"day":0,"month":0,"from":"","to":""}))
+            movable=wants[-1:]
+        targets=[w for w in movable if w.get("pregnant")] or movable
+        for w in movable:
+            if w not in targets:w["kind"]="manuell";continue
+            w["preg"]=True
+            w["kind"]=preg_kind if preg["period"] else "manuell"
+            w["hint"]="Schwangerschaft – Zeitpunkt prüfen"+(" · "+w["hint"] if w["hint"] else "")
+            if preg["period"]:
+                pregnancy_floor(w,preg)
+                if not w.get("date_to") and preg["end"]:w["date_to"]=preg["end"]
     settle_wishes(ctx,dav,wants,int(today.timestamp()))
     # Urgency is read with its quote in the reading step and shown to staff. Here it only selects the slots:
     # the urgent type and the earliest free ones.
@@ -1027,23 +1146,28 @@ def search(ctx,days=None,override=None,double=None):
         wants=[dict(blank_wish("Patientin"),action="auskunft",kind="manuell",period=period,windows=[],exceptions={},extras=[],waitlist_quote="",more=True)]
         settle_wishes(ctx,dav,wants,int(today.timestamp()))
         override=None
-    if override is not None and info["pregnancy"]=="none":
+    if override is not None and (info["pregnancy"]=="none" or preg_kind):
         # A cancellation stays what it is; the search of staff applies to a new request (J41).
         if not any(w["action"] not in NOSEARCH for w in wants):
             wants.append(blank_wish("Patientin"))
         for w in wants:
-            if w.get("pregnant") or w["action"] in NOSEARCH:continue
+            if w["action"] in NOSEARCH or (w.get("pregnant") and not w.get("preg")) or (preg and not w.get("preg")):continue
             # The search of staff replaces every filter John read from the mail (J16, J46, binding rules with VisitPlan
             # of 2026-11-30): only what she names is filtered. Without a named type every free raster counts.
             w["kind"]=override["kind"] or ALL
             # The request of staff replaces every time wish read from the mail, also when it names none.
             w.update({"weekdays":override["weekdays"],"day":0,"month":0,"year":0,"from":override["from"],"to":override["to"],"all":override["all"],"weekdays_soft":False,"staff":True})
             w.update(doctors=override["doctors"],date_from=override["date_from"],date_to=override["date_to"],hint=staff_hint(override))
+            if w.get("preg"):
+                # J69: the request of staff stays in the raster for pregnant patients, never before the earliest week.
+                w["kind"]=preg_kind
+                w["hint"]="Schwangerschaft – Zeitpunkt prüfen"+(" · "+w["hint"] if w["hint"] else "")
+                pregnancy_floor(w,preg)
     # J64: a double appointment, from an extra in the mail (setting double_extras), from the chat or the switch of staff.
     for i,w in enumerate(wants):
         w["double"]=False
         if w["action"] in NOSEARCH or w["kind"]=="manuell" or kinds(dav.cfg).get(w["kind"],{}).get("urgent"):continue
-        w["double"]=double_wanted(dav.cfg,w.get("extras") or [])
+        w["double"]=double_wanted(dav.cfg,w.get("extras") or []) or bool(w.get("preg") and preg and preg["confirm"])
         if override is not None and isinstance(override.get("double"),bool):w["double"]=override["double"]
         if isinstance(double,dict) and isinstance(double.get(str(i)),bool):w["double"]=double[str(i)]
     begin=int(today.timestamp())
@@ -1053,6 +1177,9 @@ def search(ctx,days=None,override=None,double=None):
         # A period wished in the mail may lie beyond the usual window.
         if w.get("date_to") and w["kind"]!="manuell":
             until=max(until,instant(min(dt.date.fromisoformat(w["date_to"]),horizon)+dt.timedelta(days=1),dav.zone))
+        # J69: the earliest week may lie beyond the usual window.
+        if w.get("preg") and w.get("date_from") and w["kind"]!="manuell":
+            until=max(until,instant(min(dt.date.fromisoformat(w["date_from"])+dt.timedelta(days=days),horizon+dt.timedelta(days=1)),dav.zone))
         w["old_options"]=[];w["old_pick"]="";w["old_refs"]={}
         if w["action"]=="verschieben":
             try:
@@ -1202,7 +1329,14 @@ def search(ctx,days=None,override=None,double=None):
         phrases["salutation"]=wording.salutation(info["lang"],ctx.get("to",""))
         phrases["intro"]=wording.addressed(phrases["intro"],info["lang"],ctx.get("to",""))
         phrases["deadline"]=phrases["deadline"].format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
-    return {"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
+        # J69: a medical question is never answered; the draft gets the sentence of the practice.
+        if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"])
+    callback=callback_of(ctx,dav,facts,int(today.timestamp()))
+    return {"pregnancyInfo":preg["line"] if preg else "","callback":callback,"medical":facts.get("medical",""),"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
+
+def medical_sentence(cfg,lang):
+    if lang.split("-")[0]!="de":return MEDICAL_EN
+    return " ".join(str(cfg.get("medical_reply") or "").split()) or MEDICAL_DE
 
 def double_wanted(cfg,extras):
     """J64: an extra from the mail (with its quote, J36) that names a word of the setting double_extras."""
@@ -1504,9 +1638,10 @@ def availability_answer(ctx,days=None,override=None):
     except (ValueError,OSError,KeyError) as error:
         print("Kalenderabfrage im Mailchat:",type(error).__name__,flush=True)
         return "Die Kalendersuche konnte nicht abgeschlossen werden"+(": "+str(error) if type(error) is ValueError else ".")+" Es liegt keine bestätigte Auskunft über freie Termine vor."
-    if result["pregnancy"]!="none":return "Schwangerschaft angegeben oder noch zu prüfen. Die MFA vergibt den Termin manuell."
+    if result["pregnancy"]!="none" and not result.get("pregnancyInfo"):return "Schwangerschaft angegeben oder noch zu prüfen. Die MFA vergibt den Termin manuell."
     if not result["wishes"]:return "Kein zuordenbarer Terminwunsch in der Originalmail. Bitte Terminart prüfen."
-    lines=[]
+    lines=[result["pregnancyInfo"]+"."] if result.get("pregnancyInfo") else []
+    if result.get("callback"):lines.append(callback_line(result["callback"]))
     for wish in result["wishes"]:
         prefix=wish["person"]+" · "+wish["label"]+((" · " if wish["hint"].startswith("Vorgabe") else " · Wunsch: ")+wish["hint"] if wish["hint"] else "")
         if wish["action"]=="auskunft":
@@ -1540,6 +1675,15 @@ REPLY_RULE=("Terminregel: Sage niemals, ein Termin sei eingeplant, vorgemerkt, r
     "oder Uhrzeiten als Angebot oder Zusage und knüpfe keine Bedingungen an einen Termin. Ausnahme sind nur Angaben, die die MFA in ihrer "
     "Anweisung ausdrücklich vorgibt. Konkrete Terminvorschläge fügt die Anwendung als Liste ein, sobald die MFA Plätze auswählt.")
 
+def callback_line(c):
+    return "Rückruf erbeten („"+c["quote"]+"“)"+(" · Telefon "+c["phone"]+" ("+c["source"]+")" if c.get("phone") else " · keine Nummer bekannt")
+
+def medical_rule(result):
+    """J69: John never answers a medical question; the draft says the sentence of the practice instead."""
+    if not result.get("medical"):return ""
+    return (" Die Mail stellt eine medizinische Frage. Beantworte sie nie, gib keine Hinweise zu Verhalten, Beschwerden oder Medikamenten."
+            " Schreibe dazu stattdessen genau diesen Satz: "+medical_sentence(settings(),result.get("lang","de")))
+
 def reply_rule(ctx,days=None,override=None,lookup=None):
     """Checked calendar facts for a drafted reply. The model never states appointments on its own."""
     if not enabled():return REPLY_RULE
@@ -1548,7 +1692,8 @@ def reply_rule(ctx,days=None,override=None,lookup=None):
     except (ValueError,OSError,KeyError,TypeError) as error:
         print("Kalenderabfrage für Antwortvorschlag:",type(error).__name__,flush=True)
         return REPLY_RULE+" Der Kalender konnte nicht geprüft werden. Schreibe zum Termin nur [VON DER MFA ZU ERGÄNZEN]."
-    if result["pregnancy"]!="none" or not result["wishes"]:return REPLY_RULE
+    extra=medical_rule(result)+(" Nenne keine Schwangerschaftswoche und keinen errechneten Termin." if result.get("pregnancyInfo") else "")
+    if (result["pregnancy"]!="none" and not result.get("pregnancyInfo")) or not result["wishes"]:return REPLY_RULE+extra
     notes=[]
     for i,w in enumerate(result["wishes"]):
         if w["action"]=="auskunft":
@@ -1578,7 +1723,7 @@ def reply_rule(ctx,days=None,override=None,lookup=None):
             notes.append(who+"Im gewünschten Zeitraum ist kein Platz frei. Schreibe das in einem Satz und dass wir stattdessen die nächsten freien Termine anbieten. Die Liste selbst fügt die Anwendung ein.")
         else:
             notes.append(who+"Im gewünschten Zeitraum sind Plätze frei. Schreibe nur, dass wir gern Termine anbieten. Die Liste selbst fügt die Anwendung ein.")
-    return REPLY_RULE+" Geprüfter Kalenderstand: "+" ".join(notes)
+    return REPLY_RULE+extra+" Geprüfter Kalenderstand: "+" ".join(notes)
 
 def when_text(ts,zone,words):
     """Readable date for the patient. Weekday names only where the template language is known."""
