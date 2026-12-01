@@ -1,12 +1,16 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J59 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J60 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Freie Antworten auf Johns Mails über das Modell mit Beleg** (J58, 2026-12-01): wo kein Link greift, liest das Modell die Antwort auf eine Mail von John und liefert eine Handlung mit wörtlichem Beleg; ausgeführt wird wie beim Link, Unklares bleibt bei der MFA.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Hinweis auf einen angehängten Zusatztermin** (Teil 2 von J36, 2026-11-30).
+
+## 0.10.5 (2026-12-01)
+
+- **Statuszeile auch für Antworten auf Angebote** (J60): Über der Mail steht, was John mit der Antwort getan hat, z. B. „John: Angebot abgelehnt: 2 Reservierungen aufgehoben · neuer Wunsch … – bitte lesen“ oder „1 Termin gebucht (Bestätigung gesendet)“; ebenso für Absage und Verlegung per Link und nachgereichte Telefonnummern. Noch nicht verarbeitete Antworten zeigen „Reservierung noch aktiv“.
 
 ## 0.10.4 (2026-12-01)
 
