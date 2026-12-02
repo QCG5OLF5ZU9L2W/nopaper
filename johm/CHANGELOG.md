@@ -4,7 +4,7 @@ Neueste Fassung zuerst. Die Nummern J1–J78 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **Nextcloud schneller** (J77, J78, 2026-12-02): Suchzeitraum nie länger als in `/admin`; nur die Jahreskalender, die das Fenster berührt; Zeitprotokoll je Schritt. Lokaler Kalenderspiegel mit Änderungsabgleich; Serien rechnet John selbst aus; geschrieben wird weiter nur nach frischem Lesen mit If-Match. Erste Woche parallel mit Abweichungsprotokoll.
+- **Nextcloud schneller** (J77, J78, 2026-12-02): Suchzeitraum nie länger als in `/admin`; nur die Jahreskalender, die das Fenster berührt; Zeitprotokoll je Schritt. Kalenderkopie nur im Arbeitsspeicher des John-Servers, geladen beim ersten Bedarf der MFA, verworfen zusammen mit dem Modell; Serien rechnet John selbst aus; beim Senden werden nur die geklickten Termine frisch geprüft (If-Match). Hintergrund liest den Kalender nur, wenn eine Mail es verlangt; Intervall in `/admin`. Erste Woche parallel mit Abweichungsprotokoll.
 - **Freie Absagemail absichern** (J76, 2026-12-01): sofort frei nur, wenn Absenderadresse und Name zum Termin passen (Termine ohne Adresse wie bisher); sonst Bestätigungslink an die hinterlegte Adresse, gültig bis Terminbeginn. Termindaten gehen nur an die hinterlegte Adresse.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
