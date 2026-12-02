@@ -2292,13 +2292,14 @@ def plan_code(cfg,plan,kind):
     return hits[0] if len(hits)==1 else ""
 
 def plan_practitioner(plan,names):
-    """VisitPlan's practitioner for the doctors named in the wish, matched by surname; one with lists if only one has any."""
-    listed=[p for p in plan["practitioners"] if isinstance(p,dict) and p.get("waitlists")]
+    """VisitPlan's practitioner for the doctors named in the wish, matched by surname. J88: without a named doctor
+    "*" (any practitioner); the old rule "the only one with lists" is gone with the old lists."""
+    listed=[p for p in plan["practitioners"] if isinstance(p,dict) and p.get("id")]
     for name in names or []:
         last=[w for w in re.findall(r"[^\W\d_]{3,}",name) if w.casefold() not in ("dr","med","prof")]
         hits=[p for p in listed if last and last[-1].casefold() in str(p.get("name","")).casefold()]
         if len(hits)==1:return hits[0]["id"]
-    return listed[0]["id"] if len(listed)==1 else ""
+    return "*"
 
 def waitlist_options(ctx,index,days=None,override=None,prefs=None):
     """What staff confirm before the entry is written: VisitPlan's types and practitioners, prefilled from the wish."""
@@ -2312,10 +2313,9 @@ def waitlist_options(ctx,index,days=None,override=None,prefs=None):
     w=fresh["wishes"][index]
     if not w["waitlist"].get("offer"):raise ValueError("Für diesen Wunsch ist keine Nachrückliste vorgesehen (Absage, Schwangerschaft, manuelle Vergabe oder Suche über alle Raster).")
     plan=nachruecker.planning(dav,fresh=True)
-    practitioners=[{"id":p["id"],"name":p.get("name","")} for p in plan["practitioners"] if isinstance(p,dict) and p.get("waitlists")]
-    if not practitioners:raise nachruecker.Fehler("In VisitPlan gibt es noch keine Nachrückliste. VisitPlan legt die Liste eines Behandlers für ein Jahr erst an, "
-                                                  "wenn dort der erste Nachrücker eingetragen wird. Bitte in VisitPlan je Behandler und Jahr einen Nachrücker eintragen "
-                                                  "(darf danach wieder gelöscht werden) und die Liste in Nextcloud für „"+dav.cfg.get("username","")+"“ mit Bearbeitungsrecht freigeben.")
+    # J88: one list for everyone; the practitioner is a wish in the entry ("*": any practitioner, no field).
+    nachruecker.practice_lists(dav,plan)
+    practitioners=[{"id":"*","name":"Jeder Behandler"}]+[{"id":p["id"],"name":p.get("name","")} for p in plan["practitioners"] if isinstance(p,dict) and p.get("id")]
     today=dt.datetime.now(dav.zone).date()
     name,first=split_name(wording.full_name(parseaddr(ctx.get("sender",""))[0]))
     email=parseaddr(ctx.get("to",""))[1]
@@ -2355,7 +2355,8 @@ class Waiting:
         kind=choice.get("type")
         if kind not in {t.get("code") for t in plan["types"] if isinstance(t,dict)}:raise ValueError("Nachrückliste: Terminart nicht in VisitPlan. Bitte neu auswählen.")
         pid=choice.get("practitioner")
-        if not nachruecker.practitioner(plan,pid):raise ValueError("Nachrückliste: Behandler nicht in VisitPlan. Bitte neu auswählen.")
+        # J88: "*" is "any practitioner" (no field in the entry).
+        if pid!="*" and not nachruecker.practitioner(plan,pid):raise ValueError("Nachrückliste: Behandler nicht in VisitPlan. Bitte neu auswählen.")
         name,vorname=clean(choice.get("name",""),60),clean(choice.get("vorname",""),60)
         if not name:raise ValueError("Nachrückliste: Bitte den Namen eintragen.")
         self.code=secrets.token_hex(5).upper()
@@ -2420,7 +2421,7 @@ def booked_waiter(db,dav,r,cmd,now):
         raster=str(s.get("title","")).split(":")[0].strip()
         kind=next((c for c in codes if c.casefold()==raster.casefold()),"") or plan_code(dav.cfg,plan,s.get("kind","allgemein"))
         pid=plan_practitioner(plan,[s.get("doctor","")])
-        if not kind or not pid:raise nachruecker.Fehler("Terminart oder Behandler in VisitPlan nicht eindeutig.")
+        if not kind:raise nachruecker.Fehler("Terminart in VisitPlan nicht eindeutig.")
         name,first=split_name(cmd[1])
         number,sms=mobile_number(cmd[2]) if cmd[2] else ("",False)
         sms=sms and cmd[3]=="ja"
@@ -2876,15 +2877,12 @@ def nr_offers(db,mailbox,now):
     except ValueError:return
     year=dt.datetime.now(dav.zone).year
     found=[]
-    for p in plan["practitioners"]:
-        if not isinstance(p,dict):continue
-        for y,key in sorted((p.get("waitlists") or {}).items()):
-            if not str(y).isdigit() or int(y)<year:continue
-            try:
-                url=nachruecker.list_url(dav,key,p.get("name",""))
-                found+=[(dav.base+href if href.startswith("/") else href,props) for href,props in nachruecker.entries(dav,url)]
-            except ValueError as error:
-                print("Angebot an Nachrücker:",type(error).__name__,flush=True)
+    # J88: only the list from `waitlist`; entries in the old lists are no longer offered from here.
+    try:
+        for url in nachruecker.practice_lists(dav,plan).values():
+            found+=[(dav.base+href if href.startswith("/") else href,props) for href,props in nachruecker.entries(dav,url)]
+    except ValueError as error:
+        print("Angebot an Nachrücker:",type(error).__name__,flush=True)
     if not found:return
     from outbound import special
     with mailbox() as (c,cfg,_):
@@ -3673,13 +3671,17 @@ def sweep_cancellations():
                 try:dav.refresh_copy(name,hrefs+gone)
                 except Exception as error:print("Kalenderkopie:",type(error).__name__,flush=True)
             for href in ([] if blocks else hrefs):
+                # J86: the changed entry is read once; the clean-up uses the same answer. After a reset the entry
+                # carries its free raster title again, so there is nothing left to clean.
                 try:
-                    done=dav.reset_cancelled(name,href)
+                    fetched=dav.fetch_entry(name,href) if hasattr(dav,"fetch_entry") else None
+                    done=dav.reset_cancelled(name,href,fetched) if fetched else dav.reset_cancelled(name,href)
                 except (OSError,ValueError,KeyError) as error:
                     print("Absage im Kalender:",type(error).__name__,flush=True)
                     complete=False
                     continue
-                try:dav.clean_rebooked(name,href)
+                try:
+                    if not done:dav.clean_rebooked(name,href,fetched) if fetched else dav.clean_rebooked(name,href)
                 except (OSError,ValueError,KeyError) as error:
                     print("Frei gewordener Termin:",type(error).__name__,flush=True)
                     complete=False

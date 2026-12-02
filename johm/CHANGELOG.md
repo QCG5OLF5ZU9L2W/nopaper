@@ -1,13 +1,19 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J88 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J89 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
-- **Eine Nachrückliste `waitlist`** (J88, 2026-12-02): neue Nachrücker nur dorthin, Arztwunsch als `X-VISITPLAN-PRACTITIONER` (ohne Wunsch kein Feld), alte Listen nicht mehr nutzen (Laufendes zu Ende führen), Arzt nie gemerkt. Form von `waitlist` in den Planungsdaten noch offen.
-- **Startreihenfolge und ein Abruf je geändertem Eintrag** (J86, 2026-12-02): beim Start zuerst die Suchkopien, dann die für die Nummernsuche; im Abgleich ein `GET` statt zwei je geändertem Eintrag.
+
+## 0.10.41 (2026-12-02)
+
+Freigabe „dann bau bitte alles“. Nur offline geprüft.
+
+- **Eine Nachrückliste `waitlist`** (J88): Neue Nachrücker gehen nur in die Liste aus `waitlist` der Planungsdaten (ein Schlüssel oder je Jahr). Mit Arztwunsch steht `X-VISITPLAN-PRACTITIONER` im Eintrag, ohne fehlt das Feld („Jeder Behandler“ im Formular). Die alten Listen je Behandler und je Jahr liest John nicht mehr; was er über die Adresse eines Eintrags schon verfolgt, läuft zu Ende. Den Arzt eines Eintrags liest John bei jedem Lesen aus dem Eintrag.
+- **Regelwerk aus dem Kollektiv** (J89): Im Chat bekommt John die freigegebenen Regeln aus dem Nextcloud-Kollektiv, die zur Frage passen, und nennt Regel und Quelle; ohne passende Regel sagt er das. Einstellung `rules_path` in `/admin`.
+- **Start und Abgleich** (J86): Beim Start lädt John zuerst die Kopien für die Suche, dann die für die Nummernsuche; der Abgleich liest einen geänderten Eintrag nur einmal.
 
 ## 0.10.40 (2026-12-02)
 

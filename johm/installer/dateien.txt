@@ -11,6 +11,7 @@ probe.py
 admin.py
 anhaenge.py
 nachruecker.py
+regelwerk.py
 admin.html
 admin.js
 app.js

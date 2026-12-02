@@ -17,6 +17,7 @@ import outbound
 import admin
 import anhaenge
 import appointments
+import regelwerk
 import caldav_slots
 import reading
 import wording
@@ -373,6 +374,9 @@ def discuss(item,p):
     # J52: the specialty of the practice also for the chat and the draft (J42 had it only in the reading step).
     area=" ".join(str(appointments.settings().get("fachgebiet","") or "").split())[:80]
     if area:prompt+="\nDie Praxis ist eine Praxis für "+area+". Nenne nur Anlässe, Untersuchungen und Vorsorgen dieses Fachgebiets; frage nicht nach anderen."
+    # J89: the practice's rule book (Nextcloud collective), only released rules that fit the question.
+    try:prompt+=regelwerk.prompt_for(appointments.client(),appointments.settings(),instruction+" "+ctx.get("subject",""),internal=not patient_reply)
+    except Exception as e:print("Regelwerk:",type(e).__name__,flush=True)
     # J52: facts about the waiting list when the MFA asks about it, so John answers from them instead of guessing.
     if appointments.WAIT_WORDS.search(instruction) and appointments.enabled():
         prompt+="\n"+appointments.waitlist_facts(ctx,p.get("days"),p.get("override"))

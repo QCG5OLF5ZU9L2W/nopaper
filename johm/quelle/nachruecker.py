@@ -124,20 +124,44 @@ def practitioner(plan, pid):
     return next((p for p in plan["practitioners"] if isinstance(p, dict) and p.get("id") == pid), None)
 
 
-def waitlist_for(dav, plan, pid, year):
-    p = practitioner(plan, pid)
-    if not p:
-        raise Fehler("Behandler nicht mehr in den Planungsdaten von VisitPlan. Bitte neu auswählen.")
-    lists = p.get("waitlists") if isinstance(p.get("waitlists"), dict) else {}
-    if not lists:
-        raise Fehler(f"In VisitPlan gibt es für {p.get('name', '')} noch keine Nachrückliste. VisitPlan legt sie erst an, wenn dort der erste "
-                     f"Nachrücker für diesen Behandler eingetragen wird; danach die Liste für „{dav.cfg.get('username', '')}“ freigeben.")
-    key = lists.get(str(year))
-    if not key:
-        raise Fehler(f"In VisitPlan gibt es für {p.get('name', '')} noch keine Nachrückliste für {year} (vorhanden: {', '.join(sorted(lists))}). "
-                     f"VisitPlan legt sie an, wenn dort der erste Nachrücker mit einem spätesten Datum in {year} eingetragen wird; danach freigeben. "
+ANY = "*"
+
+
+def practice_lists(dav, plan):
+    """J88: the one waiting list from `waitlist` in the planning data: a key "owner/id", or year -> key. Returns
+    {year or "": url}; years before the current one are left out. The old lists per practitioner and year
+    (`practitioners[].waitlists`) and per year (`waitlists`) are no longer read."""
+    raw = plan.get("waitlist")
+    user = dav.cfg.get("username", "")
+    if not raw:
+        raise Fehler("VisitPlan liefert noch keine Nachrückliste `waitlist` in den Planungsdaten. VisitPlan aktualisieren, "
+                     f"die Liste anlegen und für „{user}“ mit Bearbeitungsrecht freigeben.")
+    if isinstance(raw, str):
+        return {"": list_url(dav, raw, "der Praxis")}
+    if isinstance(raw, dict):
+        now = dt.date.today().year
+        out = {str(y): list_url(dav, k, "der Praxis " + str(y)) for y, k in sorted(raw.items()) if str(y).isdigit() and int(y) >= now}
+        if out:
+            return out
+    raise Fehler("Nachrückliste `waitlist` in den Planungsdaten: unbekannte Form oder kein aktuelles Jahr. johm aktualisieren oder VisitPlan prüfen.")
+
+
+def list_for(dav, plan, year):
+    """J88: the list a new entry goes into; with lists per year the one of its latest date."""
+    lists = practice_lists(dav, plan)
+    if "" in lists:
+        return lists[""]
+    url = lists.get(str(year))
+    if not url:
+        raise Fehler(f"In VisitPlan gibt es noch keine Nachrückliste für {year} (vorhanden: {', '.join(sorted(lists))}). "
                      f"Oder hier ein spätestes Datum im vorhandenen Jahr wählen.")
-    return list_url(dav, key, p.get("name", ""))
+    return url
+
+
+def who_waits_for(plan, props):
+    """J88: the practitioner an entry waits for, read from the entry every time (an entry can change its practitioner)."""
+    pid = get(props, "X-VISITPLAN-PRACTITIONER")
+    return (practitioner(plan, pid) or {}).get("name", "") if pid else "jeder Behandler"
 
 
 # ---------------------------------------------------------------- iCalendar, nur was die Liste braucht
@@ -252,7 +276,9 @@ def new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone=
     for n, p, v in (("UID", "", uid), ("DTSTAMP", "", now), ("CREATED", "", now), ("SUMMARY", "", kind + ": " + " ".join(x for x in (vorname, name) if x)),
                     ("DTSTART", "VALUE=DATE", first.replace("-", "")), ("DUE", "VALUE=DATE", last.replace("-", "")),
                     ("PRIORITY", "", "1" if urgent else "5"), ("STATUS", "", "NEEDS-ACTION"), ("DESCRIPTION", "", desc),
-                    ("X-VISITPLAN-KIND", "", "waiter"), ("X-VISITPLAN-TYPE", "", kind), ("X-VISITPLAN-PRACTITIONER", "", pid),
+                    ("X-VISITPLAN-KIND", "", "waiter"), ("X-VISITPLAN-TYPE", "", kind),
+                    # J88: a wish for a practitioner as X-VISITPLAN-PRACTITIONER; without a wish the field is left out.
+                    *((("X-VISITPLAN-PRACTITIONER", "", pid),) if pid and pid != ANY else ()),
                     ("X-VISITPLAN-BY", "", "johm"), ("X-JOHM-CODE", "", code), *(((k, "", v) for k, v in (extra or {}).items()))):
         put(props, n, v, p)
     return uid, render(["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//johm//Nachrueckliste//DE", "BEGIN:VTODO"], props, ["END:VTODO", "END:VCALENDAR"])
@@ -261,9 +287,10 @@ def new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone=
 # ---------------------------------------------------------------- Lesen und Schreiben
 
 def create(dav, plan, code, kind, pid, first, last, urgent, name, vorname, email, phone="", consent=None, extra=None, note=""):
-    """Write the entry into the list of the year of its latest date. Returns its address."""
-    who = (practitioner(plan, pid) or {}).get("name", "")
-    url = waitlist_for(dav, plan, pid, int(last[:4]))
+    """J88: write the entry into the list from `waitlist` (with lists per year: the year of its latest date). pid ""
+    or "*": no wish for a practitioner. Returns its address."""
+    who = "der Praxis"
+    url = list_for(dav, plan, int(last[:4]))
     uid, body = new_entry(code, kind, pid, first, last, urgent, name, vorname, email, phone, consent, extra, note)
     target = url + uid + ".ics"
     call(dav, "PUT", target, body, {"Content-Type": "text/calendar; charset=utf-8", "If-None-Match": "*"}, "Eintrag in die Nachrückliste",
@@ -332,19 +359,17 @@ def _entries(dav, url):
 
 
 def existing(dav, plan, email, max_age=0):
-    """Open entries for this address in every list the account sees. Returns (hits, problems)."""
+    """Open entries for this address in the waiting list (J88: only `waitlist`). Returns (hits, problems)."""
     hits, problems = [], []
-    today = dt.date.today().year
-    for p in plan["practitioners"]:
-        if not isinstance(p, dict):
-            continue
-        for year, key in sorted((p.get("waitlists") or {}).items()):
-            if not str(year).isdigit() or int(year) < today:
-                continue
-            try:
-                for _, props in entries(dav, list_url(dav, key, p.get("name", "")), **({"max_age": max_age} if max_age else {})):
-                    if get(props, "STATUS") in ("NEEDS-ACTION", "IN-PROCESS") and template_get(get(props, "DESCRIPTION")).get("E-Mail", "").casefold() == email.casefold():
-                        hits.append({"practitioner": p.get("name", ""), "summary": get(props, "SUMMARY"), "from": get(props, "DTSTART"), "to": get(props, "DUE")})
-            except Fehler as error:
-                problems.append(str(error))
+    try:
+        lists = practice_lists(dav, plan)
+    except Fehler as error:
+        return hits, [str(error)]
+    for url in lists.values():
+        try:
+            for _, props in entries(dav, url, **({"max_age": max_age} if max_age else {})):
+                if get(props, "STATUS") in ("NEEDS-ACTION", "IN-PROCESS") and template_get(get(props, "DESCRIPTION")).get("E-Mail", "").casefold() == email.casefold():
+                    hits.append({"practitioner": who_waits_for(plan, props), "summary": get(props, "SUMMARY"), "from": get(props, "DTSTART"), "to": get(props, "DUE")})
+        except Fehler as error:
+            problems.append(str(error))
     return hits, problems

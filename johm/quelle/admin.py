@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -125,6 +125,9 @@ def validate(cfg):
     minutes = cfg.get("background_minutes", 2)
     if type(minutes) is not int or not 1 <= minutes <= 15:
         fail("Hintergrundprüfung: 1 bis 15 Minuten.")
+    rules = cfg.get("rules_path", "Kollektive/Praxis/Praxis-Regelwerk")
+    if not isinstance(rules, str) or len(rules) > 200 or any(ord(ch) < 32 for ch in rules) or ".." in rules.split("/"):
+        fail("Regelwerk: Ordner in den Dateien des Kontos, z. B. Kollektive/Praxis/Praxis-Regelwerk, höchstens 200 Zeichen, ohne „..“.")
     link = cfg.get("pregnancy_info_url", "")
     if not isinstance(link, str) or len(link) > 300 or (link and not re.fullmatch(r"https://[^\s<>\"']+", link)):
         fail("Infolink Schwangerschaft: eine Adresse, die mit https:// beginnt, höchstens 300 Zeichen.")
