@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Offline-Tests der Kalender-Erweiterung. Postfach, Kalender und Sprachmodell sind Stellvertreter.
 Es werden ausschliesslich erfundene Daten verwendet."""
+import base64
 import contextlib
 import io
 import datetime as dt
@@ -1081,6 +1082,19 @@ class Kalender(unittest.TestCase):
         self.assertTrue(C.day_block({"day_blocks": ["Betriebsausflug"]}, "betriebsausflug team"))
         self.assertFalse(C.day_block({"day_blocks": ["Betriebsausflug"]}, "urlaub"))
         C.drop_copy()
+
+    def test_link_auf_den_eintrag_in_nextcloud(self):
+        # J95: Kalender-App, Editor, Base64 des CalDAV-Pfads; Serie mit Start in Sekunden, Einzeltermin „next“.
+        dav = C.DAV(dict(CFG), "geheim")
+        start = int(dt.datetime(2026, 12, 24, 8, 30, tzinfo=ZONE).timestamp())
+        href = "/remote.php/dav/calendars/praxis/termine_a/abc.ics"
+        kennung = base64.b64encode(href.encode()).decode()
+        self.assertNotIn("/", kennung)
+        self.assertEqual(dav.web_link(href, start), dav.base + "/index.php/apps/calendar/timeGridDay/2026-12-24/edit/full/" + kennung + "/next")
+        self.assertTrue(dav.web_link(href, start, start).endswith("/" + kennung + "/" + str(start)))
+        schraeg = next(h for h in ("/remote.php/dav/calendars/praxis/termine_a/" + "x" * k + "???.ics" for k in range(3)) if "/" in base64.b64encode(h.encode()).decode())
+        self.assertEqual(dav.web_link(schraeg, start), dav.base + "/index.php/apps/calendar/timeGridDay/2026-12-24")
+        self.assertEqual(dav.web_link("", start), dav.day_link(start))
 
     def test_kalenderkopie_im_arbeitsspeicher(self):
         # J78: einmal laden, danach aus der Kopie; Reservierungen lesen Nextcloud; Geschriebenes wird nachgelesen.
@@ -3247,6 +3261,14 @@ class ChatWerkzeug(unittest.TestCase):
         self.assertEqual(self.zeit("2026-12-01", "2026-12-03"), ("2026-12-01", "2026-12-03"))
         self.assertEqual(self.zeit(""), ("2026-11-27", "2026-12-03"))
         self.assertEqual(self.zeit("nächsten Monat"), ("2026-12-01", "2026-12-31"))
+
+    def test_links_im_werkzeug(self):
+        # J95: jede Uhrzeit als Link auf den Eintrag, nur https und ohne Zeichen, die Markdown brechen.
+        self.assertEqual(self.W.linked("08:30", "https://nc.example.org/index.php/apps/calendar/timeGridDay/2026-12-24/edit/full/abc/next"),
+                         "[08:30](https://nc.example.org/index.php/apps/calendar/timeGridDay/2026-12-24/edit/full/abc/next)")
+        self.assertEqual(self.W.linked("08:30", ""), "08:30")
+        self.assertEqual(self.W.linked("08:30", "javascript:alert(1)"), "08:30")
+        self.assertEqual(self.W.linked("08:30", "https://x.example.org/a)(b"), "08:30")
 
     def test_eintrag_tag_und_uhrzeit(self):
         heute = dt.date(2026, 11, 27)

@@ -939,11 +939,25 @@ class DAV:
                         blocked.append((a,b))
                     # J72: the e-mail of the booked person (VisitPlan template or the line John writes).
                     mail=vp_fields(ev.get("DESCRIPTION","")).get("email","") if is_vp(ev) else next((l.split(":",1)[1].strip() for l in str(ev.get("DESCRIPTION","")).splitlines() if re.match(r"\s*E-Mail:",l)),"")
-                    rows.append(dict(start=a,end=b,title=title,calendar=entry["label"],raster=not entry.get("blocks_only"),path=name,href=href,email=str(mail).strip().casefold()))
+                    rid=instant(ev.decoded("RECURRENCE-ID"),self.zone) if "RECURRENCE-ID" in ev else None
+                    rows.append(dict(start=a,end=b,title=title,calendar=entry["label"],raster=not entry.get("blocks_only"),path=name,href=href,rid=rid,email=str(mail).strip().casefold()))
         for r in rows:
             # Free means: an untouched raster entry such as "Termin:" that no block note covers.
             r["free"]=bool(r["raster"] and re.fullmatch(r"[^\s:]{1,12}:",r["title"]) and not self.closed(r["start"]) and not any(r["start"]<b and a<r["end"] for a,b in blocked))
         return sorted(rows,key=lambda r:(r["start"],r["calendar"]))
+    def web_link(self,href,start,rid=None):
+        """J95: address of the entry in the Nextcloud calendar app, opened in its editor. The app names an entry by the
+        base64 of its CalDAV path; one occurrence of a series by its start (Unix seconds), a single entry by "next".
+        The app does not accept "/" in that part of the address; for such a path the link opens the day instead."""
+        day=datetime.fromtimestamp(start,self.zone).date().isoformat()
+        view=self.base+"/index.php/apps/calendar/timeGridDay/"+day
+        if not isinstance(href,str) or not href.startswith("/"):return view
+        obj=base64.b64encode(href.encode()).decode()
+        if "/" in obj:return view
+        return view+"/edit/full/"+obj+"/"+(str(int(rid)) if rid is not None else "next")
+    def day_link(self,start):
+        """J95: the day in the Nextcloud calendar app."""
+        return self.base+"/index.php/apps/calendar/timeGridDay/"+datetime.fromtimestamp(start,self.zone).date().isoformat()
     def contacts(self,start,end):
         """J66: booked entries with a phone number in the window: start, title, calendar, VisitPlan e-mail, phone, SMS line.
         Read only; series and free slots are left out."""
