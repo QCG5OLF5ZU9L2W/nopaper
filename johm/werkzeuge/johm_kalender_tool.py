@@ -1,7 +1,7 @@
 """
 title: Praxiskalender (Johm)
 author: Praxis
-version: 3.4
+version: 3.5
 description: Liest den Nextcloud-Praxiskalender über Johm, trägt nach Bestätigung im Dialog Patientinnen und Patienten in freie Plätze ein und gibt Termine wieder frei.
 """
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -178,7 +178,9 @@ def table_page(head, groups, free_only):
         return (f'<div class=f data-day="{e(date)}" data-doctor="{e(doctor)}" data-raster="{e(raster.rstrip(":"))}">'
                 + (f"<select class=t>{options}</select>" if len(times) > 1 else f'<input type=hidden class=t value="{e(times[0])}">')
                 + '<input class=n placeholder="Vor- und Nachname" maxlength=80>'
-                  '<input class=p placeholder="Telefon (optional)" maxlength=30 inputmode=tel>'
+                  '<input class=p placeholder="Telefon" maxlength=30 inputmode=tel>'
+                  '<select class=s><option value="">SMS-Erinnerung?</option><option value=ja>SMS ja</option><option value=nein>SMS nein</option></select>'
+                  '<input class=e placeholder="E-Mail (optional)" maxlength=120 inputmode=email>'
                   '<button type=button>Eintragen</button><span class=m></span></div>')
     body = []
     for (day, doctor, kind), items in groups.items():
@@ -197,9 +199,12 @@ def table_page(head, groups, free_only):
         "f.querySelectorAll('input').forEach(function(i){i.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();b.click();}});});"
         "b.addEventListener('click',function(){"
         "var clean=function(v,re,max){return (v||'').replace(/\\s+/g,' ').trim().replace(re,'').slice(0,max)};"
-        "var n=clean(f.querySelector('.n').value,/[^\\p{L}\\p{M} .'-]/gu,80),p=clean(f.querySelector('.p').value,/[^0-9+()\\/ -]/g,30),t=f.querySelector('.t').value,m=f.querySelector('.m');"
+        "var n=clean(f.querySelector('.n').value,/[^\\p{L}\\p{M} .'-]/gu,80),p=clean(f.querySelector('.p').value,/[^0-9+()\\/ -]/g,30),t=f.querySelector('.t').value,m=f.querySelector('.m'),s=f.querySelector('.s').value,e=clean(f.querySelector('.e').value,/[^A-Za-z0-9._%+@-]/g,120);"
         "if(n.split(' ').filter(Boolean).length<2){m.textContent=' Bitte Vor- und Nachnamen eingeben.';return;}"
-        "var d=f.dataset,text='Trage '+n+' am '+d.day+' um '+t+' Uhr bei '+d.doctor+' im Raster '+d.raster+' ein'+(p?', Telefon '+p:'')+'.';"
+        "if(p.replace(/[^0-9]/g,'').length<5){m.textContent=' Bitte die Telefonnummer eingeben.';return;}"
+        "if(!s){m.textContent=' Bitte SMS-Erinnerung ja oder nein wählen.';return;}"
+        "if(e&&!/^[^@]+@[^@]+[.][A-Za-z]{2,}$/.test(e)){m.textContent=' Die E-Mail-Adresse stimmt nicht.';return;}"
+        "var d=f.dataset,text='Trage '+n+' am '+d.day+' um '+t+' Uhr bei '+d.doctor+' im Raster '+d.raster+' ein, Telefon '+p+', SMS-Erinnerung '+s+(e?', E-Mail '+e:'')+'.';"
         "window.parent.postMessage({type:'input:prompt:submit',text:text},'*');"
         "m.textContent=' Auftrag an den Chat geschickt. Bitte im Chat bestätigen.';b.disabled=true;});});</script>")
     page = ("<!doctype html><html><head><meta charset=utf-8><style>"
@@ -207,10 +212,10 @@ def table_page(head, groups, free_only):
             "p{margin:0 0 6px;color:#555}table{border-collapse:collapse;width:100%}td,th{padding:4px 8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}"
             "td.t a{display:inline-block;margin:0 6px 2px 0}a{color:#0b5cad}"
             "div.f{margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}div.f input,div.f select,div.f button{font:inherit;padding:2px 6px}"
-            "div.f input.n{min-width:12em}div.f input.p{width:9em}.m{color:#555}"
+            "div.f input.n{min-width:12em}div.f input.p{width:9em}div.f input.e{width:13em}.m{color:#555}"
             "@media (prefers-color-scheme:dark){body{color:#ddd}td,th{border-color:#444}a{color:#7ab7ff}p,.m{color:#aaa}}"
             f"</style></head><body><p>{e(head)} Klick auf eine Uhrzeit öffnet den Eintrag in Nextcloud. "
-            "Eintragen: Uhrzeit wählen, Namen eingeben, „Eintragen“; John bucht nach der Bestätigung im Chat.</p><table>"
+            "Eintragen: Uhrzeit wählen, Name, Telefon und SMS-Erinnerung angeben (E-Mail freiwillig), „Eintragen“; John bucht nach der Bestätigung im Chat.</p><table>"
             + ("<tr><th>Tag</th><th>Behandler</th><th>Raster</th><th>Uhrzeiten</th></tr>" if free_only else
                "<tr><th>Tag</th><th>Behandler</th><th>Eintrag</th><th>Uhrzeit</th></tr>")
             + "".join(body) + "</table>" + script + "</body></html>")
@@ -326,6 +331,7 @@ class Tools:
         art: str = "",
         telefon: str = "",
         sms: str = "",
+        email: str = "",
         __user__: dict = None,
         __event_call__=None,
     ) -> str:
@@ -340,6 +346,7 @@ class Tools:
         :param art: Terminraster, falls genannt (Titel vor dem Doppelpunkt). Sonst leer.
         :param telefon: Telefonnummer, falls genannt. Sonst leer.
         :param sms: "ja" oder "nein", nur wenn eine SMS-Erinnerung ausdrücklich gewünscht oder abgelehnt wurde.
+        :param email: E-Mail-Adresse, falls genannt. Sonst leer.
         """
         if not self.valves.johm_key:
             return "Das Kalender-Werkzeug ist nicht eingerichtet: In den Einstellungen des Werkzeugs fehlt der Schlüssel."
@@ -351,8 +358,26 @@ class Tools:
             at = clock(uhrzeit)
         except ValueError as error:
             return f"{error} Bitte Datum und Uhrzeit genauer angeben."
+        # J97: what John asks for in his own bookings is asked here too, in Open WebUI, before anything is checked or written.
+        async def ask(title, message, placeholder):
+            answer = await __event_call__({"type": "input", "data": {"title": title, "message": message, "placeholder": placeholder}})
+            return answer.strip() if isinstance(answer, str) else None
+        if not str(telefon or "").strip():
+            telefon = await ask("Telefonnummer", f"Telefonnummer von {name} (für Rückfragen und die SMS-Erinnerung). Leer lassen, wenn sie nachgereicht wird.", "z. B. 0151 2345678")
+            if telefon is None:
+                return "Nichts eingetragen: Abfrage abgebrochen."
+        sms = {"ja": "ja", "j": "ja", "yes": "ja", "nein": "nein", "n": "nein", "no": "nein"}.get(str(sms or "").strip().casefold(), "")
+        if not sms:
+            answer = await ask("SMS-Erinnerung", f"Möchte {name} eine SMS-Erinnerung? Bitte „ja“ oder „nein“.", "ja oder nein")
+            if answer is None:
+                return "Nichts eingetragen: Abfrage abgebrochen."
+            sms = {"ja": "ja", "j": "ja", "nein": "nein", "n": "nein"}.get(answer.casefold(), "")
+        if not str(email or "").strip():
+            email = await ask("E-Mail", f"E-Mail-Adresse von {name}, falls bekannt. Sonst leer lassen.", "name@example.org")
+            if email is None:
+                return "Nichts eingetragen: Abfrage abgebrochen."
         user = __user__ or {}
-        body = {"name": name, "datum": day.isoformat(), "uhrzeit": at, "arzt": arzt, "art": art, "telefon": telefon, "sms": sms}
+        body = {"name": name, "datum": day.isoformat(), "uhrzeit": at, "arzt": arzt, "art": art, "telefon": telefon, "sms": sms, "email": email}
 
         def post(data):
             request = urllib.request.Request(
@@ -394,6 +419,8 @@ class Tools:
             details.append(f"Telefon: {telefon}")
         if sms:
             details.append(f"SMS-Erinnerung: {sms}")
+        if email:
+            details.append(f"E-Mail: {email}")
         confirmed = await __event_call__({
             "type": "confirmation",
             "data": {"title": "Termin eintragen?", "message": "\n".join(details)},
