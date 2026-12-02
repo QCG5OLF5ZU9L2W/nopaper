@@ -31,20 +31,16 @@ def instant(value,zone):
     if value.tzinfo is None:value=value.replace(tzinfo=zone)
     return int(value.timestamp())
 
-# J94: an all-day entry in a calendar is a note unless it says clearly that the day is closed. Only these words
-# (setting day_blocks, as whole words or word beginnings, any case) make it block the slots of its calendar.
-DAY_BLOCKS=("urlaub","geschlossen","praxis zu","betriebsferien","fortbildung","kongress","krank","abwesend",
-            "nichts eintragen","keine termine","keine sprechstunde","feiertag","brückentag")
-
 def all_day(event):
     """J94: an entry without a time of day (DTSTART is a date), one or several days."""
     start=event.decoded("DTSTART")
     return not isinstance(start,datetime)
 
 def day_block(cfg,notice):
-    """J94: does the text of an all-day entry clearly close the day?"""
+    """J94: does the text of an all-day entry clearly close the day? Only the words the practice set in /admin
+    (day_blocks, as whole words or word beginnings, any case) count; without words no all-day entry blocks."""
     words=cfg.get("day_blocks")
-    if not isinstance(words,(list,tuple)):words=DAY_BLOCKS
+    if not isinstance(words,(list,tuple)):return False
     return any(re.search(r"(?<!\w)"+re.escape(" ".join(str(w).casefold().split())),notice) for w in words if str(w).strip())
 
 def interval(event,zone):
