@@ -9,6 +9,7 @@ import io
 import datetime as dt
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -1227,6 +1228,14 @@ class Wochen(unittest.TestCase):
         self.assertEqual(w["hint"], "01.03.2027–31.03.2027 Mo 08:45–18:00; Di 13:30–18:00 nicht am 08.03.2027 16.03.2027 ab 11:00")
         self.assertEqual(falsch["kind"], "manuell")                         # ungültiges Fenster: wie bisher manuell
 
+    def test_alle_modellaufrufe_mit_gleichem_kontext(self):
+        # 0.10.55: Ollama lädt das Modell neu, sobald sich num_ctx ändert; alle Aufrufe nutzen deshalb 32768.
+        import glob
+        groessen = set()
+        for datei in glob.glob(str(ROOT / "quelle" / "*.py")):
+            groessen |= set(re.findall(r'"num_ctx"\s*:\s*(\w+)', open(datei, encoding="utf-8").read()))
+        self.assertTrue(groessen <= {"32768", "CONTEXT"}, groessen)
+
     def test_chatfeld_denkt_und_liest_die_absicht(self):
         # J98: im Chatfeld mit Denkmodus (Einstellung, Vorgabe an); die Absicht liest das Modell, Unbekanntes wird „frage“.
         alt_http, alt_settings = A.HTTP, A.settings
@@ -1244,6 +1253,7 @@ class Wochen(unittest.TestCase):
                 self.assertEqual(A.chat_intent("hat Dr. Beispiel am Dienstag noch was?", "Termin", CFG), "suche")
             self.assertTrue(gesendet[-1]["think"])
             self.assertGreaterEqual(gesendet[-1]["options"]["num_predict"], 8000)            # Denken zählt mit
+            self.assertEqual(gesendet[-1]["options"]["num_ctx"], 32768)                      # gleiche Größe: kein Umladen
             self.assertIn("Chatmodell: Absicht gelesen · mit Denken", aus.getvalue())
             self.assertNotIn("Dienstag", aus.getvalue())                                     # keine Inhalte im Protokoll
             A.HTTP = oeffnen({"absicht": "irgendwas"})
