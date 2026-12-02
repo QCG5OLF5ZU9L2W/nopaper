@@ -1,0 +1,8 @@
+# Änderungen – johp (John am Papier)
+
+Neueste Fassung zuerst. Die Nummern P1 ff. verweisen auf die Entscheidungen in `AGENTS.md`.
+
+## Entschieden, nicht gebaut
+
+- **Johp als drittes Vorhaben der John-Familie** (P1, 2026-12-02): John am Papier neben johm und johv, eigenes Verzeichnis `johp/`.
+- **Erste Aufgabe: Patientendaten mit NuExtract lesen** (P2, 2026-12-02), damit Dokumente im Archiv der richtigen Person zugeordnet abgelegt werden können. Pflichtenheft mit Vorschlägen und offenen Punkten in `AGENTS.md`; kein Code.

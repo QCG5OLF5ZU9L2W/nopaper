@@ -1,0 +1,168 @@
+# AGENTS.md – johp (John am Papier)
+
+Diese Datei hält fest, **was** John am Papier tun soll und **welche Entscheidungen gefallen sind**.
+Abweichungen nur nach Rücksprache mit dem Projektverantwortlichen. Für das ganze Repository gilt die
+`AGENTS.md` im Wurzelverzeichnis, vor allem Abschnitt 2 (Rahmenbedingungen) und 9 (Sicherheit und
+Datenschutz), dazu die Grundsätze in `VORHABEN.md` Abschnitt 2.
+
+Stand: 2026-12-02. **Nichts gebaut.** Pflichtenheft auf Grundlage der Angaben des Verantwortlichen
+(P1, P2); alles in Abschnitt 3 ist Vorschlag, bis es als Entscheidung in Abschnitt 2 steht.
+
+---
+
+## 1. Ziel
+
+Gegenstück zu Mail (`johm`) und Telefon (`johv`) für gescannte Schreiben: John liest auf einem
+Dokument, **um welche Patientin oder welchen Patienten es geht**, damit das Dokument im Archiv der
+richtigen Person zugeordnet abgelegt werden kann. Das setzt Punkt 16 k der Wurzel-`AGENTS.md` um
+(„Patientenzuordnung gescannter Schreiben – eigenes Vorhaben außerhalb von nopaper“) und ist die
+Grundlage für V-2 in `VORHABEN.md` (Eingangsbefunde vorsortieren).
+
+Johp bereitet vor, ein Mensch entscheidet (VORHABEN Grundsatz 1). **Die schlimmste Fehlerart ist
+ein Dokument bei der falschen Person.** Ein leeres Feld ist immer besser als ein falsches.
+
+## 2. Entscheidungen
+
+| # | Entscheidung |
+|---|---|
+| P1 | **Johp ist das dritte Vorhaben der John-Familie** (entschieden 2026-12-02): John am Papier, neben John am Mail (`johm`) und am Telefon (`johv`). Eigenes Verzeichnis `johp/`, eigene Entscheidungen (P1 ff.), eigene Tests. |
+| P2 | **Erste Aufgabe: Patientendaten mit NuExtract aus dem Dokument lesen** (entschieden 2026-12-02: „via nuextract die Patientendaten auf dem Dokumenten [auslesen], damit diese dann zur Ablage in einem Archiv verwendet werden können“). Gelesen wird mit `numind/nuextract3` über das lokale Ollama, wie im Rechnungsweg von nopaper (E28). Die Ablage selbst ist ein späterer Schritt (3.7). |
+
+## 3. Entwurf (noch nicht entschieden)
+
+### 3.1 Wo Johp läuft und wie es ausgelöst wird
+
+**Vorschlag: nach dem Muster „erst paperless“ (nopaper E61).** Der Scanner liefert an paperless;
+ein Arbeitsablauf in paperless oder ein Mensch setzt den Auslöser-Tag von Johp (Name z. B. `topat`).
+Johp holt das Original über die API, liest es, schreibt die Ergebnisse als Felder zurück und
+entfernt den Tag. Johp hält keinen eigenen Bestand (VORHABEN Grundsatz 5); Arbeitsdateien leben nur
+während eines Durchlaufs.
+
+**Eigener Auslöser, nicht der von nopaper.** nopaper ist buchhaltungsneutral, öffentlich und liest
+bewusst keine Personendaten (E13, E66 Punkt 2; der NuExtract-Prompt von nopaper schließt sie aus).
+Die Patientenzuordnung ist ein anderer Zweck. Getrennte Auslöser, Felder und Protokolle halten das
+auseinander. Johp nutzt aber die Bausteine von nopaper: den paperless-Client, Texterkennung und
+Seitenbilder sowie den Aufruf von NuExtract.
+
+**Abzuwägen (offen, 4.5):** Als eigener Dienst holt Johp das Original ein zweites Mal und erzeugt
+Texterkennung und Seitenbilder erneut. Als zusätzlicher Schritt im Lauf von nopaper wäre das
+gespart, aber Patientendaten lägen dann im Code und in der Konfiguration von nopaper.
+
+### 3.2 Was gelesen wird (Datenminimierung)
+
+| Gruppe | Angaben | Zweck |
+|---|---|---|
+| **Kern** | Nachname, Vorname, Geburtsdatum | Zuordnung zur Person |
+| Zusatz (je nach Entscheidung 4.1) | Versichertennummer der eGK (10 Zeichen), Patientennummer der Praxis, falls auf Rückläufern gedruckt | sichere Zuordnung |
+| Ablage (keine Patientendaten) | Dokumentart, Dokumentdatum, Absender (Einrichtung, nicht Ärztin oder Arzt als Person) | Einordnen im Archiv |
+
+**Nie gelesen:** Diagnosen, Befundinhalte, Medikation, Laborwerte, Anschrift und Telefon der
+Patientin, Angehörige, Arbeitgeber. Das gilt für Schema, Anweisung und Ausgabe gleichermaßen. Was
+das Modell trotzdem liefert, verwirft der Code, ohne es irgendwo abzulegen.
+
+Vorschlag Dokumentarten: `arztbrief`, `entlassbrief`, `befund`, `laborbefund`, `ueberweisung`,
+`bescheinigung` (Formular, AU, Atteste), `kostentraeger` (Schreiben von Krankenkasse oder
+Versicherung), `anfrage` (z. B. Rentenversicherung, Gutachten), `sonstiges`. Die endgültige Liste
+richtet sich nach dem Archiv (4.2).
+
+### 3.3 Lesen mit NuExtract
+
+Bild-Modus wie bei nopaper (E28, E30): die ersten Seiten als Bild, dazu der Text der
+Texterkennung für die Prüfung. Schema-Entwurf:
+
+```json
+{
+  "dokumentart": ["arztbrief", "entlassbrief", "befund", "laborbefund", "ueberweisung",
+                  "bescheinigung", "kostentraeger", "anfrage", "sonstiges"],
+  "dokumentdatum": "date",
+  "absender": "verbatim-string",
+  "patienten": [{
+    "nachname": "verbatim-string",
+    "vorname": "verbatim-string",
+    "geburtsdatum": "date",
+    "versichertennummer": "verbatim-string",
+    "patientennummer": "verbatim-string"
+  }]
+}
+```
+
+**`patienten` ist bewusst eine Liste.** Das Modell soll jede Person nennen, um die es im Dokument
+geht. Ob das genau eine ist, entscheidet der Code (3.4), nicht das Modell.
+
+Kern der Anweisung: Die Patientin ist die Person, **über die** das Dokument spricht („Patient/in“,
+„Name, Vorname, geb.“, Betreff „Ihre Patientin …“, Kopf eines Laborbefunds), nicht die Empfängerin
+(die Praxis und ihre Ärztinnen und Ärzte), nicht die Absenderin, nicht Angehörige,
+Erziehungsberechtigte oder Versicherungsnehmer. Namen genau wie gedruckt. Keine Diagnosen, Befunde
+oder sonstigen Inhalte übernehmen.
+
+### 3.4 Prüfung im Code
+
+Anweisungen an das Modell sind keine Sicherung (johm Abschnitt 5). Johp übernimmt eine Person nur,
+wenn alle Regeln erfüllt sind:
+
+| Code | Regel |
+|---|---|
+| `PATIENT_NAME_NICHT_IM_TEXT` | Nach- und Vorname stehen wörtlich im Text der Texterkennung (Groß- und Kleinschreibung, ß/ss und Umlaut-Schreibweisen gleich; **nicht unscharf** wie beim Rechnungssteller, weil ein ähnlicher Name ein anderer Mensch sein kann). |
+| `GEBURTSDATUM_NICHT_IM_TEXT` | Das Datum steht im Text in einer üblichen Schreibweise (TT.MM.JJJJ, TT.MM.JJ, mit oder ohne führende Null). |
+| `GEBURTSDATUM_UNPLAUSIBEL` | gültiges Datum, nicht in der Zukunft, nicht vor 1900, nicht nach dem Dokumentdatum. |
+| `GEBURTSDATUM_IST_DOKUMENTDATUM` | Das Datum ist im Text nur als Datum des Schreibens, Eingangs oder einer Untersuchung bezeichnet (Gegenstück zu nopaper E66 Punkt 2). |
+| `VERSICHERTENNUMMER_FORMAT` | ein Buchstabe und neun Ziffern, Prüfziffer nach dem Verfahren des GKV-Spitzenverbands; sonst verworfen. |
+| `MEHRERE_PATIENTEN` | mehr als eine verschiedene Person besteht die Regeln (z. B. Sammelbefund, Mutter und Kind) ⇒ **keine** Person wird übernommen. |
+| `KEIN_PATIENT` | keine Person besteht die Regeln. |
+| `PATIENT_NUR_BILD` | Name oder Geburtsdatum steht nicht im Text (Handschrift, schlechter Scan), aber zwei verschiedene Bildmodelle lesen unabhängig denselben Wert (Muster nopaper E64/E66 Punkt 3) ⇒ übernommen **mit Prüf-Tag**. |
+
+Was eine Regel nicht besteht, bleibt leer. Das Dokument bekommt den Prüf-Tag, außer bei
+`KEIN_PATIENT` für Dokumentarten, die keine Patientin haben müssen (z. B. Rundschreiben; Liste
+offen).
+
+### 3.5 Ausgabe in paperless
+
+Felder mit dem Präfix „Erkannt: “ (nopaper E35), vom Verantwortlichen von Hand angelegt (nopaper
+E40). Johp legt nichts an und schreibt nur Felder, die eingerichtet sind:
+
+| Schlüssel | Feld (Vorschlag) | Typ |
+|---|---|---|
+| `patient_name` | Erkannt: Patient | Text, „Nachname, Vorname“ |
+| `patient_geburtsdatum` | Erkannt: Geburtsdatum | Datum |
+| `patient_versichertennummer` | Erkannt: Versichertennummer | Text |
+| `patient_nummer` | Erkannt: Patientennummer | Text |
+| `dokumentart` | Erkannt: Dokumentart | Auswahl |
+| `absender` | Erkannt: Absender | Text |
+
+Dazu der Prüf-Tag (eigener Tag von Johp). Titel, Korrespondent, Dokumenttyp und Dokumentdatum
+bleiben in der ersten Stufe unverändert (vgl. nopaper 16 e). Volltext und Rechnungsfelder fasst
+Johp nicht an; das bleibt nopaper. **Johp ergänzt nur und ersetzt nichts:** Es schreibt nur in leere
+Felder und hängt Tags an. Steht in einem Feld schon ein Wert, auch ein eigener aus einem früheren
+Lauf, bleibt er stehen. Weicht der neue Wert ab, setzt Johp den Prüf-Tag (`PATIENT_ABWEICHEND`).
+
+### 3.6 Datenschutz
+
+- **Protokolle** nur mit paperless-ID, Codes, Laufzeit; nie Name, Geburtsdatum, Nummern, Absender, Text (Wurzel-`AGENTS.md` Abschnitt 9).
+- **Sichtbarkeit:** Die Felder stehen am Dokument und sind für jeden sichtbar, der das Dokument sieht. Neu sind sie als Daten nicht, durchsuchbar und filterbar werden sie aber erst durch Johp. Die Rechte in paperless sind deshalb vorher zu prüfen (4.6).
+- **Netz:** nur localhost (Ollama) und der paperless-Host, durchgesetzt wie bei nopaper (E47).
+- **Tests nur mit erfundenen Dokumenten** und erfundenen Personen; Soll-Dateien vom Papier, nicht aus der Texterkennung (nopaper E46). Keine Bilder echter Schreiben im Chat.
+
+### 3.7 Zweiter Schritt: Zuordnung und Ablage (nicht Teil der ersten Aufgabe)
+
+Zur Abgrenzung skizziert, damit die erste Stufe dafür taugt:
+- **Abgleich mit dem Patientenstamm**, nur lesend. Als sicher gilt nur ein **genauer** Treffer auf Name **und** Geburtsdatum (zusätzlich Versichertennummer, wenn gelesen). Ähnliche Treffer sind nur Vorschläge.
+- **Ablage erst nach Bestätigung** durch die MFA, mit Anzeige genau dessen, was abgelegt wird (VORHABEN Grundsatz 4, Muster johm J33). Ob sichere Treffer später ohne Klick abgelegt werden dürfen, wird erst nach einer Messung entschieden.
+- Ziel und Weg hängen am Archiv (4.2) und an der Schnittstelle der Praxissoftware (VORHABEN Abschnitt 5).
+
+### 3.8 Messung vor dem Betrieb
+
+Testsatz aus 30–50 **erfundenen** Schreiben der wichtigsten Dokumentarten, mit Soll-Werten. Gemessen
+wird je Feld: richtig, leer, falsch. **Ziel für „falsch“ beim Kern ist null**; die Quote „leer“
+sagt, wie viel Handarbeit bleibt. Werkzeug nach dem Vorbild von `nopaper test`.
+
+## 4. Offene Punkte
+
+1. **Umfang der Angaben (3.2):** Reichen Name und Geburtsdatum, oder gehören Versichertennummer und Patientennummer dazu? Steht auf Rückläufern (z. B. Laborbefunden) eine Patientennummer aus VisitPlan?
+2. **Archiv:** Was ist „das Archiv“: paperless selbst (z. B. Speicherpfad oder Tag je Person), die Patientenakte in VisitPlan oder etwas Drittes? Davon hängen Dokumentarten, Felder und der zweite Schritt ab.
+3. **Patientenstamm:** Gibt es einen lesenden Zugang zu VisitPlan (Schnittstelle, Export) für den Abgleich (3.7)?
+4. **Mutter und Kind, Sammelbefunde:** Wie wird ein Dokument abgelegt, das zwei Personen betrifft (Neugeborenes, Mutterschaft, Partneruntersuchung)? Vorschlag bis dahin: `MEHRERE_PATIENTEN`, Handarbeit.
+5. **Eigener Dienst oder Schritt in nopaper (3.1)**, und auf welchem Rechner (nopaper-VM nur mit CPU oder `llm` mit Grafikkarte). Auf CPU braucht NuExtract im Bild-Modus rund drei Minuten je Dokument (nopaper Abschnitt 12, Punkt 14).
+6. **Rechte in paperless:** Wer sieht Dokumente und Felder? Braucht Johp einen eigenen API-Benutzer?
+7. **Rechnungen mit Patientenbezug** (z. B. Laborrechnungen je Patientin): Läuft Johp auch auf Dokumenten, die nopaper als Rechnung verarbeitet? Vorschlag: zuerst nicht.
+8. **Namen der Tags und Felder** in paperless.
+9. **Später:** Fax- und PDF-Anhänge aus johm (johm Abschnitt 7, Punkt 7) über denselben Leser.

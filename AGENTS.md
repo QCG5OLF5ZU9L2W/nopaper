@@ -398,6 +398,7 @@ Ergebnis: NuExtract im Bild-Modus ist gleichauf mit qwen, mit den Korrekturen au
     i. **Ausgangsrechnungen:** nopaper ist für Eingangsbelege gebaut und setzt den Empfänger aus der Konfiguration; bei einer eigenen Rechnung der Praxis sind Aussteller und Empfänger dann gleich.
     j. **Negative Beträge** (E60): ob paperless und kumero sie in den Feldern annehmen, ist nicht am Echtsystem bestätigt.
     k. **Patientenzuordnung gescannter Schreiben** – eigenes Vorhaben außerhalb von nopaper; offen sind Praxissoftware, Zugriff auf den Patientenstamm und der Ablageweg.
+       Ergänzt 2026-12-02: Pflichtenheft in `johp/AGENTS.md` (John am Papier), nichts gebaut.
 
 17. **Rechnungspositionen für die Warenwirtschaft in kumero – in nopaper gebaut mit 1.9.0 (E72), in kumero noch zu lesen; Integrationstest steht aus.** Ziel des Verantwortlichen: permanente Inventur zur Optimierung der Beschaffung; die Warenwirtschaft in kumero entsteht erst.
     a. **Aufteilung:** nopaper liest und prüft, kumero entscheidet. nopaper liefert die Positionen so, wie sie gedruckt sind (E38); Artikelstamm, Zuordnung „Lieferant + Artikelnummer → eigener Artikel“, Bestandseinheit und die Frage, was überhaupt Bestand ist, liegen in kumero.
@@ -438,5 +439,7 @@ Im Verzeichnis `johm/` liegt die Kalender-Erweiterung des Mailarbeitsplatzes `no
 Die Abschnitte 2 und 9 dieser Datei gelten dort ebenso. Abweichend von Abschnitt 11 nutzt der Mailarbeitsplatz Bibliotheken aus den Paketen der Distribution (`aiohttp`, `imapclient`, `icalendar`). Die Basis `nopaper-mail` selbst liegt noch nicht in diesem Repository.
 
 Das Telefon-Gegenstück **johv** (John am Telefon an FreePBX) ist entworfen, nicht gebaut: `johv/AGENTS.md`.
+
+Das Papier-Gegenstück **johp** (John am Papier: Patientendaten auf gescannten Schreiben für die Ablage) hat ein Pflichtenheft, nichts gebaut: `johp/AGENTS.md`.
 
 Was ein lokales Sprachmodell in der Praxis darüber hinaus übernehmen könnte, mit Grundsätzen und vorgeschlagener Reihenfolge: `VORHABEN.md` (nichts davon entschieden).
