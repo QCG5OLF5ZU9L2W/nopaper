@@ -304,6 +304,23 @@ systemctl daemon-reload && systemctl restart ollama
 
 If the models do not fit into memory together, Ollama unloads the least recently used one by itself. `ollama ps` shows what is loaded. To undo: delete the file and run the same two commands.
 
+
+On John's machine, where Open WebUI and johm use the same Ollama, the file looks like this (E83): one context size for all calls so Ollama does not reload, the model loaded all day, and a smaller context cache so it fits one card more easily.
+
+```bash
+cat > /etc/systemd/system/ollama.service.d/30-gpu.conf <<'EOF'
+[Service]
+Environment="OLLAMA_MAX_LOADED_MODELS=1"
+Environment="OLLAMA_KEEP_ALIVE=24h"
+Environment="OLLAMA_CONTEXT_LENGTH=32768"
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+EOF
+systemctl daemon-reload && systemctl restart ollama
+```
+
+The PROCESSOR column of `ollama ps` should then show "100% GPU"; `nvidia-smi` shows whether one or two cards are used.
+
 ## Invoice line items for an inventory system
 
 By default nopaper reads only the header data of an invoice. With

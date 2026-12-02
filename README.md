@@ -302,6 +302,23 @@ systemctl daemon-reload && systemctl restart ollama
 
 Passen die Modelle nicht gemeinsam in den Speicher, entlädt Ollama von selbst das am längsten unbenutzte. Was geladen ist, zeigt `ollama ps`. Rückgängig: die Datei löschen und dieselben zwei Befehle ausführen.
 
+
+Auf dem Rechner von John, wo Open WebUI und johm dasselbe Ollama nutzen, sieht die Datei so aus (E83): eine Kontextgröße für alle Aufrufe, damit Ollama nicht umlädt, das Modell den ganzen Tag geladen und ein kleinerer Kontextspeicher, damit es eher auf eine Karte passt.
+
+```bash
+cat > /etc/systemd/system/ollama.service.d/30-gpu.conf <<'EOF'
+[Service]
+Environment="OLLAMA_MAX_LOADED_MODELS=1"
+Environment="OLLAMA_KEEP_ALIVE=24h"
+Environment="OLLAMA_CONTEXT_LENGTH=32768"
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+EOF
+systemctl daemon-reload && systemctl restart ollama
+```
+
+In der Spalte PROCESSOR von `ollama ps` steht dann im besten Fall „100% GPU“; ob eine oder zwei Karten belegt sind, zeigt `nvidia-smi`.
+
 ## Rechnungspositionen für die Warenwirtschaft
 
 Standardmäßig liest nopaper nur die Kopfdaten einer Rechnung. Mit
