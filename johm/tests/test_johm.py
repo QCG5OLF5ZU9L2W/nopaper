@@ -1271,6 +1271,28 @@ class Mailadresse(unittest.TestCase):
         self.assertEqual(A.locate(dav, "2027-02-04", "10:15", ["beispiel"], jetzt, "erika@example.org")[1]["href"], "/a.ics")
 
 
+class VerlegenPerLink(unittest.TestCase):
+    """0.10.32: [VERLEGEN Code] findet den gebuchten Termin über das Journal, nicht über den Namen im Titel."""
+
+    def test_bisheriger_termin_ueber_den_code(self):
+        start = stempel(2026, 12, 7, 13, 45)
+        slot = {"cal": "termine_a", "href": "/x/termine_a/t7.ics", "start": start, "end": start + 900}
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("DELETE FROM offer")
+            db.execute("INSERT INTO offer VALUES(?,?,?,?,?,?,?,?,?,?,?)", ("2B91A93EAE", "1-1", json.dumps(slot), "A", "", "anja@example.org", "<m@x>", 0, 0, "booked", ""))
+        zeilen = [dict(start=start, end=start + 900, title="Reservierung", calendar="A", raster=True, free=False, path="termine_a", href="/x/termine_a/t7.ics", email=""),
+                  dict(start=start, end=start + 900, title="Termin: Max Muster", calendar="B", raster=True, free=False, path="termine_b", href="/x/termine_b/m.ics", email="")]
+        dav = types.SimpleNamespace(zone=ZONE, agenda=lambda a, b: [dict(z) for z in zeilen if a <= z["start"] < b])
+        ctx = {"subject": "Terminverlegung [VERLEGEN 2B91A93EAE]", "sender": "Anja Beispiel <anja@example.org>"}
+        gefunden = A.old_from_code(dav, ctx)
+        self.assertEqual([(g["href"], g["sure"]) for g in gefunden], [("/x/termine_a/t7.ics", True)])
+        # Fremde Adresse oder unbekannter Code: nichts (dann sucht John wie bisher über den Namen).
+        self.assertEqual(A.old_from_code(dav, dict(ctx, sender="fremd@example.org")), [])
+        self.assertEqual(A.old_from_code(dav, dict(ctx, subject="Terminverlegung [VERLEGEN 0000000000]")), [])
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("DELETE FROM offer")
+
+
 class Antworten(unittest.TestCase):
     """Die Bearbeitung von Antworten auf ein Angebot, mit nachgestelltem Postfach und Kalender."""
     ANGEBOT = "<angebot@example.org>"
