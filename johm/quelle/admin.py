@@ -120,7 +120,7 @@ def validate(cfg):
         weeks[key] = int(m.group(1)) * 7 + int(m.group(2))
     if weeks["pregnancy_from"] > weeks["pregnancy_to"]:
         fail("Schwangerschaft: „frühestens“ darf nicht nach „spätestens“ liegen.")
-    if cfg.get("calendar_copy", "probe") not in ("an", "probe", "aus"):
+    if cfg.get("calendar_copy", "an") not in ("an", "probe", "aus"):
         fail("Kalenderkopie: an, probe oder aus.")
     minutes = cfg.get("background_minutes", 2)
     if type(minutes) is not int or not 1 <= minutes <= 15:

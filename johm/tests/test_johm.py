@@ -733,13 +733,21 @@ class Kalender(unittest.TestCase):
         belegt = self.ablage[self.url]
         self.visitplan()
         frei = self.ablage[self.url]
-        antwort = lambda daten: ("<d:response><d:href>" + self.href + "</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><c:calendar-data>"
-                                 + daten.decode().replace("&", "&amp;").replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>")
+        antwort = lambda daten, href: ("<d:response><d:href>" + href + "</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><c:calendar-data>"
+                                       + daten.decode().replace("&", "&amp;").replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>")
         self.dav.request = lambda methode, url, body=None, headers=None: (
-            ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + (antwort(frei) + antwort(belegt) if url.endswith("termine_a/") else "")
+            ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + (antwort(frei, self.href) + antwort(belegt, self.href.replace("a.ics", "b.ics")) if url.endswith("termine_a/") else "")
              + "</d:multistatus>").encode(), {})
         self.dav.scan(platz_vp["start"] - 86400, platz_vp["start"] + 3 * 86400)
         self.assertEqual(self.dav.planned, {("2027-02-04", "kv:", "A"), ("2027-02-05", "termin:", "A")})
+
+    def test_jahr_nie_aus_dem_pfad(self):
+        # 0.10.29: zufällige Zeichen im Pfad („…a2041b…“) ließen Kalender aus jeder Suche fallen.
+        self.assertIsNone(self.dav.year_of({"path": "visitplan-3fa2041bc", "label": "A"}))
+        self.assertIsNone(self.dav.year_of({"path": "termine-2027", "label": "A"}))
+        self.assertEqual(self.dav.year_of({"path": "x", "label": "A 2027"}), 2027)
+        self.assertIsNone(self.dav.year_of({"path": "x", "label": "A2027"}))
+        self.assertEqual(self.dav.year_of({"path": "x", "label": "A", "year": 2026}), 2026)
 
     def test_kalenderkopie_im_arbeitsspeicher(self):
         # J78: einmal laden, danach aus der Kopie; Reservierungen lesen Nextcloud; Geschriebenes wird nachgelesen.
