@@ -6,7 +6,12 @@ Neueste Fassung zuerst. Die Nummern J1–J85 verweisen auf die Entscheidungen in
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
-- **Zusage auf ein von Hand geschriebenes Angebot** (J84, 2026-12-02): John findet den zugesagten Termin mit dem Namen aus J83 und schlägt eine Bestätigung vor.
+
+## 0.10.37 (2026-12-02)
+
+Auf eine Zusage zu einem von Hand geschriebenen Angebot („Kein Terminanliegen erkannt“). Nur offline geprüft.
+
+- **Zusage** (J84): „Ich bestätige den Termin am …“ ist jetzt ein Anliegen. Steht der Termin unter ihrem Namen im Kalender, zeigt John ihn und schlägt eine kurze Bestätigung vor; sonst den einen Termin zu dieser Zeit (ohne Vorwahl) oder die freien Plätze um die zugesagte Zeit.
 
 ## 0.10.36 (2026-12-02)
 
