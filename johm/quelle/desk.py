@@ -140,12 +140,16 @@ def context(c,folder,item,*,pdf_config=None):
     if not all(texts) or any(len(t)>32000 for t in texts):
         raise ValueError("Kein geeigneter Mailtext. Bitte im Mailprogramm öffnen.")
     ctx=dict(revision=rev+orev,source=f"{iv}-{source}",original=texts[0],draft=texts[1],
-                      subject=str(original.get("Subject","")),sender=str(original.get("From","")),to=str(draft.get("To","")),received=received(original),mid=str(original.get("Message-ID","")).strip())
+                      subject=str(original.get("Subject","")),sender=str(original.get("From","")),to=str(draft.get("To","")),received=received(original),mid=str(original.get("Message-ID","")).strip(),refs=references(original))
     if pdf_config is not None:
         ctx["fax"]=faxocr.for_original(c,pdf_config,ctx["source"],original,size)
     # Names of the PDF attachments for the "PDF anzeigen" links (J47); the files themselves are fetched on click.
     ctx["pdfs"]=anhaenge.names(original) if size<=MAX_BYTES else []
     return draft,ctx
+
+def references(msg):
+    """J92: the Message-IDs this mail answers (In-Reply-To and References), to find John's offer it replies to."""
+    return re.findall(r"<[^<>\s]{1,500}>",str(msg.get("In-Reply-To",""))+" "+str(msg.get("References","")))[-30:]
 
 def received(msg):
     """J49: when the mail was written, in the practice's time, e.g. "Mo 30.11.2026 17:45". Empty without a usable Date."""
@@ -183,7 +187,7 @@ def review_context(c,cfg,folder,item,*,include_pdf=False):
     source=f"{valid}-{uid}"
     if review.linked(c,folder,source,m):raise Conflict("Ein Entwurf ist schon vorhanden. Liste aktualisieren.")
     ctx=dict(source=source,original=original,draft="",revision=revision,kind="review",
-                  subject=str(m.get("Subject","")),sender=str(m.get("From","")),to=str(addr or "Empfänger in Mailcow prüfen"),received=received(m),mid=str(m.get("Message-ID","")).strip())
+                  subject=str(m.get("Subject","")),sender=str(m.get("From","")),to=str(addr or "Empfänger in Mailcow prüfen"),received=received(m),mid=str(m.get("Message-ID","")).strip(),refs=references(m))
     if include_pdf:
         ctx["fax"]=faxocr.for_original(c,cfg,source,m,size)
     ctx["pdfs"]=anhaenge.names(m) if size<=MAX_BYTES else []
@@ -480,7 +484,7 @@ async def _route(req,action):
                             "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(list_mail)
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
-    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist") and req.method=="POST":
+    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book") and req.method=="POST":
         p=await req.json()
         item=p["id"]
         if action=="open":
@@ -528,6 +532,19 @@ async def _route(req,action):
                 return appointments.mark_late_choice(ctx,p.get("index"),p.get("old"))
             async with write_lock():
                 value=await asyncio.to_thread(marked)
+        elif action=="held-book":
+            # J92: staff book the reservation John holds for this patient; the background books and confirms it.
+            if not appointments.enabled():raise web.HTTPForbidden()
+            code=p.get("code")
+            if not isinstance(code,str) or not re.fullmatch(r"[0-9A-F]{10}",code):raise ValueError("Ungültige Reservierung.")
+            def booked():
+                with mailbox() as (c,cfg,folder):
+                    ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+                if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
+                return appointments.staff_book(ctx,code)
+            async with write_lock():
+                value=await asyncio.to_thread(booked)
+            wake_background()
         elif action=="chat":value=await asyncio.to_thread(discuss,item,p)
         elif action=="forward":
             note=p.get("note","")
@@ -823,6 +840,11 @@ async def fax_worker(app):
     with contextlib.suppress(asyncio.CancelledError): await task
 
 SUMMARY={"at":time.monotonic()}
+# J92: a booking by staff should not wait for the next round of the background work.
+WAKE={"event":None}
+
+def wake_background():
+    if WAKE["event"] is not None:WAKE["event"].set()
 
 async def calendar_worker(app):
     async def run():
@@ -855,7 +877,10 @@ async def calendar_worker(app):
             # J78: interval of the background work from /admin (minutes), formerly 30 seconds.
             try:minutes=int(appointments.settings().get("background_minutes",2))
             except (ValueError,TypeError,OSError):minutes=2
-            await asyncio.sleep(60*min(max(minutes,1),15))
+            WAKE["event"]=WAKE["event"] or asyncio.Event()
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(WAKE["event"].wait(),60*min(max(minutes,1),15))
+            WAKE["event"].clear()
     task=asyncio.create_task(run())
     yield
     task.cancel()

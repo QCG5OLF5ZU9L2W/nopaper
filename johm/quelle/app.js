@@ -2,6 +2,25 @@
 const el=id=>document.getElementById(id);
 let current=null, item=null, thread=[], saveKey=null, busy=false, dirty=false;
 function notice(text){el("status").textContent=text;}
+function heldView(held,source){
+  const box=document.createElement("div");box.className="held";
+  const head=document.createElement("h4");head.textContent="Reserviert für diese Absenderin";box.append(head);
+  held.forEach(h=>{
+    const line=document.createElement("p");
+    line.textContent=h.when+(h.who?" · "+h.who:"")+" · "+h.label+(h.name?" · "+h.name:"")+" · reserviert bis "+h.until+(h.state==="manual"?" · liegt bei der MFA":"");
+    if(h.asked){line.textContent+=" · Buchung läuft, Bestätigung geht gleich hinaus.";box.append(line);return;}
+    const go=document.createElement("button");go.type="button";go.textContent="Buchen und bestätigen";
+    go.onclick=async()=>{
+      go.disabled=true;
+      try{const r=await api("held-book",{id:source.id,revision:source.revision,code:h.code});
+        line.textContent="Termin "+r.when+" wird gebucht. John sendet die Bestätigung an die Patientin und legt die Mail ab.";
+        notice("Buchung vorgemerkt. John bucht im Hintergrund und bestätigt per Mail.");}
+      catch(e){go.disabled=false;notice(e.message||String(e));}
+    };
+    line.append(" ",go);box.append(line);
+  });
+  return box;
+}
 function reset(){
   clearCalendar();
   for(const id of ["pregflag","translation"])el(id).hidden=true;
@@ -424,6 +443,8 @@ async function loadCalendar(source,days,override,double){
     // J69: week, window and call back for staff only; never in the draft.
     const facts=[result.pregnancyInfo,result.callback&&result.callback.quote?"Rückruf erbeten („"+result.callback.quote+"“)"+(result.callback.phone?" · Telefon "+result.callback.phone+" ("+result.callback.source+")":" · keine Nummer bekannt"):"",result.medical?"Medizinische Frage („"+result.medical+"“) · John beantwortet sie nicht.":""].filter(Boolean);
     el("calfacts").textContent=facts.join("\n");el("calfacts").hidden=!facts.length;
+    // J92: a reservation John holds for this patient; staff book it here, the background books and confirms it.
+    if((result.held||[]).length)el("wishes").append(heldView(result.held,source));
     if(!result.wishes.length){el("calstatus").textContent=result.pregnancy!=="none"?"Schwangerschaft angegeben. Ohne Terminart für Schwangere (Einstellungen) vergibt die MFA den Termin.":"Kein Terminanliegen erkannt. Bitte im Original gegenlesen.";return;}
     el("caldays").value=result.days;el("caldays").max=result.maxDays;el("more").hidden=false;
     const onlyCancel=result.wishes.every(w=>w.action==="absagen"||w.action==="verspaetet"||w.action==="auskunft");

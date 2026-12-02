@@ -70,6 +70,10 @@ def journal():
     db.execute("CREATE TABLE IF NOT EXISTS john_mail(mid TEXT PRIMARY KEY, kind TEXT, code TEXT, at INTEGER)")
     # J62: offers taken up once more because the patient confirmed by link while they stood on "manual".
     db.execute("CREATE TABLE IF NOT EXISTS reopened(code TEXT PRIMARY KEY, at INTEGER)")
+    # J92: offers that went to staff because an answer was unclear; a later answer is read again.
+    db.execute("CREATE TABLE IF NOT EXISTS unclear_offer(code TEXT PRIMARY KEY, at INTEGER)")
+    # J92: staff confirmed this reservation for the patient's mail (Message-ID) in johm; the background books it.
+    db.execute("CREATE TABLE IF NOT EXISTS staff_ok(code TEXT PRIMARY KEY, msgid TEXT, at INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS phone_fixed(code TEXT PRIMARY KEY, at INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS cancel_confirm(token TEXT PRIMARY KEY, source TEXT, idx INTEGER, ref TEXT, address TEXT, until INTEGER, at INTEGER, state TEXT)")
     # J63: entries marked for a late arrival, so that their colour goes back after the day. Address and start only.
@@ -1240,6 +1244,10 @@ def settle_wishes(ctx,dav,wants,now):
                     print("Terminauskunft:",type(error).__name__,flush=True)
                     w["lookup"]={"state":"fehler","options":[],"pick":"","period":""}
                 w["kind"]="manuell";w["hint"]=w["lookup"].get("period","")
+                if w.get("confirms") and not w["lookup"].get("options") and held_for(ctx,now):
+                    # J92: she confirms the slot John reserved for her: booked with "Buchen und bestätigen", nothing searched.
+                    w["hint"]="Zusage zur Reservierung · oben „Buchen und bestätigen“"
+                    continue
                 if w.get("confirms") and not w["lookup"].get("options"):
                     # J84: not in the calendar under her name: the confirmed time is searched like a wish, so a free
                     # slot there comes first and a taken one shows the nearest free ones.
@@ -1322,10 +1330,15 @@ def search(ctx,days=None,override=None,double=None,fresh=False):
     list of slots, the suggested reply and sending ask for it in turn. fresh=True reads the calendar again."""
     key=hashlib.sha256(json.dumps([{k:ctx.get(k) for k in ("subject","original","sender","to","source")},days,override,double],sort_keys=True,default=str).encode()).hexdigest()
     for stale in [k for k,(end,_) in _searches.items() if end<=time.monotonic()]:del _searches[stale]
-    if not fresh and key in _searches:return copy.deepcopy(_searches[key][1])
-    result=_search(ctx,days,override,double)
-    if len(_searches)>=16:del _searches[next(iter(_searches))]
-    _searches[key]=(time.monotonic()+120,copy.deepcopy(result))
+    if not fresh and key in _searches:result=copy.deepcopy(_searches[key][1])
+    else:
+        result=_search(ctx,days,override,double)
+        if len(_searches)>=16:del _searches[next(iter(_searches))]
+        _searches[key]=(time.monotonic()+120,copy.deepcopy(result))
+    # J92: open reservations for this patient, read fresh each time (staff may just have booked one).
+    try:result["held"]=held_for(ctx)
+    except Exception as error:
+        print("Reservierungen zur Mail:",type(error).__name__,flush=True);result["held"]=[]
     return result
 
 def _search(ctx,days=None,override=None,double=None):
@@ -3792,6 +3805,100 @@ def reopen_link_confirmations(db,mailbox,now):
                 db.execute("DELETE FROM reply_log WHERE mid=?",(str(msg.get("Message-ID","")).strip(),))
             print("Zusage nachholen: aufgenommen",flush=True)
 
+def reopen_after_unclear(db,mailbox,now):
+    """J92: an offer went to staff because the patient's answer was unclear ("Um wie viel Uhr wäre der Termin?"). When she
+    writes again, from the address the offer went to, before the reservation ends, the offer is taken up again, so the
+    new answer is read like any first one: a clear yes is booked, anything unclear goes back to staff. Each answer is
+    read once (reply_done); an offer taken up this way is never released silently at the deadline (reopened)."""
+    rows=[r for r in db.execute("SELECT o.*,u.at AS unclear_at FROM offer o JOIN unclear_offer u ON u.code=o.code WHERE o.state='manual' AND o.deadline>?",(now,))
+          if json.loads(r["slot"])["start"]>now]
+    if not rows:return
+    groups={}
+    for r in rows:groups.setdefault(r["mid"],[]).append(r)
+    dav=client()
+    with mailbox() as (c,cfg,_):
+        c.normalise_times=False
+        for mid,group in groups.items():
+            if db.execute("SELECT 1 FROM offer WHERE mid=? AND state IN ('booked','confirming','ack_pending')",(mid,)).fetchone():continue
+            fresh=False
+            for folder in dav.cfg["reply_folders"]:
+                if fresh or not c.folder_exists(folder):continue
+                c.select_folder(folder,readonly=True)
+                hits=set(c.search(["HEADER","In-Reply-To",mid]))|set(c.search(["HEADER","References",mid]))
+                for r in group:hits|=set(c.search(["SUBJECT",r["code"]]))
+                for uid in sorted(hits):
+                    meta=c.fetch([uid],["INTERNALDATE","RFC822.SIZE"]).get(uid)
+                    if not meta or meta[b"RFC822.SIZE"]>12*1024*1024:continue
+                    arrived=meta[b"INTERNALDATE"].timestamp()
+                    if not min(r["unclear_at"] for r in group)-5<=arrived<=group[0]["deadline"]:continue
+                    msg=BytesParser(policy=policy.default).parsebytes(c.fetch([uid],["BODY.PEEK[]"])[uid][b"BODY[]"])
+                    senders=msg.get_all("From",[])
+                    if (len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
+                            or senders[0].addresses[0].addr_spec.casefold()!=group[0]["recipient"].casefold()
+                            or str(msg.get("Auto-Submitted","no")).casefold()!="no"):continue
+                    key=hashlib.sha256((mid+"\0"+str(msg.get("Message-ID") or folder+":"+str(uid))).encode()).hexdigest()
+                    if db.execute("SELECT 1 FROM reply_done WHERE key=?",(key,)).fetchone():continue
+                    fresh=True;break
+            if not fresh:continue
+            with db:
+                db.executemany("UPDATE offer SET state='sent' WHERE code=? AND state='manual'",[(r["code"],) for r in group])
+                db.executemany("INSERT OR IGNORE INTO reopened VALUES(?,?)",[(r["code"],now) for r in group])
+                db.executemany("DELETE FROM unclear_offer WHERE code=?",[(r["code"],) for r in group])
+            print("Antwort nach Rückfrage: aufgenommen",flush=True)
+
+def held_for(ctx,now=None):
+    """J92: open reservations of John's offers for the sender of this mail, when the mail answers that offer (in the thread
+    of the offer or with its code in the subject). Staff can book them in johm."""
+    from email.utils import parseaddr
+    from zoneinfo import ZoneInfo
+    now=int(now or time.time())
+    address=parseaddr(str(ctx.get("sender","")))[1].casefold()
+    refs=set(ctx.get("refs") or [])
+    subject=str(ctx.get("subject","")).upper()
+    if not address:return []
+    zone=ZoneInfo(settings()["timezone"])
+    out=[]
+    with contextlib.closing(journal()) as db:
+        for r in db.execute("SELECT * FROM offer WHERE state IN ('sent','manual') AND deadline>? ORDER BY deadline",(now,)).fetchall():
+            s=json.loads(r["slot"])
+            if r["recipient"].casefold()!=address or s["start"]<=now or (r["mid"] not in refs and r["code"] not in subject):continue
+            wish=s.get("wish_index",r["code"])
+            same=[g for g in db.execute("SELECT code,state,slot FROM offer WHERE mid=?",(r["mid"],)) if json.loads(g["slot"]).get("wish_index",g["code"])==wish]
+            if any(g["state"] in ("booked","confirming","ack_pending") for g in same):continue
+            at=dt.datetime.fromtimestamp(s["start"],zone)
+            out.append({"code":r["code"],"label":r["label"],"name":r["name"] or "","who":s.get("doctor",""),"state":r["state"],
+                        "when":WEEKDAYS_LONG[at.weekday()]+at.strftime(", %d.%m.%Y, %H:%M Uhr"),
+                        "until":dt.datetime.fromtimestamp(r["deadline"],zone).strftime("%d.%m.%Y %H:%M"),
+                        "asked":bool(db.execute("SELECT 1 FROM staff_ok WHERE code=?",(r["code"],)).fetchone())})
+    return out
+
+def staff_book(ctx,code,now=None):
+    """J92: staff book a reservation for the patient whose mail is open ("Buchen" in johm). Only a reservation shown by
+    held_for, still exactly as John held it. The booking itself runs in the background like a confirmation by link:
+    name, phone and SMS from the mail, the confirmation mail, filing the answer. The other slots of the same wish are released there."""
+    now=int(now or time.time())
+    if not enabled():raise ValueError("Für dieses Postfach ist die Kalendersuche nicht aktiviert.")
+    if code not in {h["code"] for h in held_for(ctx,now)}:raise ValueError("Diese Reservierung ist nicht mehr offen oder gehört nicht zu dieser Mail.")
+    msgid=str(ctx.get("mid","")).strip()
+    if not re.fullmatch(r"<[^<>\s]{1,500}>",msgid):raise ValueError("Die Mail hat keine Kennung. Bitte im Kalender von Hand buchen.")
+    with contextlib.closing(journal()) as db:
+        r=db.execute("SELECT * FROM offer WHERE code=?",(code,)).fetchone()
+        s=json.loads(r["slot"])
+        if not held_both(client(),s,code,r["fingerprint"]):
+            raise ValueError("Der Kalendereintrag wurde seit der Reservierung geändert. Bitte im Kalender prüfen und von Hand buchen.")
+        wish=s.get("wish_index",code)
+        same=[g["code"] for g in db.execute("SELECT code,slot,state FROM offer WHERE mid=?",(r["mid"],))
+              if json.loads(g["slot"]).get("wish_index",g["code"])==wish and g["state"] in ("sent","manual")]
+        with db:
+            db.execute("DELETE FROM staff_ok WHERE code IN ("+",".join("?"*len(same))+")",same)
+            db.execute("INSERT INTO staff_ok VALUES(?,?,?)",(code,msgid,now))
+            db.executemany("UPDATE offer SET state='sent' WHERE code=? AND state='manual'",[(g,) for g in same])
+            db.executemany("INSERT OR IGNORE INTO reopened VALUES(?,?)",[(g,now) for g in same])
+            db.execute("DELETE FROM reply_done WHERE key=?",(hashlib.sha256((r["mid"]+"\0"+msgid).encode()).hexdigest(),))
+    at=dt.datetime.fromtimestamp(s["start"],client().zone)
+    print("Buchung durch die MFA: vorgemerkt",flush=True)
+    return {"when":WEEKDAYS_LONG[at.weekday()]+at.strftime(", %d.%m.%Y, %H:%M Uhr")}
+
 def fill_missing_phone(db,mailbox,now):
     """J68: a booked appointment that still says "Telefon: bitte nachreichen" although the patient's answer gave the
     number in the prepared lines (J67; until 0.10.13 a number in the SMS line was missed): the number is written in,
@@ -3915,6 +4022,8 @@ def maintain(mailbox):
             except Exception as error:print("Antwort eines Nachrückers:",type(error).__name__,flush=True)
             try:reopen_link_confirmations(db,mailbox,now)
             except Exception as error:print("Zusage nachholen:",type(error).__name__,flush=True)
+            try:reopen_after_unclear(db,mailbox,now)
+            except Exception as error:print("Antwort nach Rückfrage:",type(error).__name__,flush=True)
             try:fill_missing_phone(db,mailbox,now)
             except Exception as error:print("Telefon nachtragen:",type(error).__name__,flush=True)
             rows=db.execute("SELECT * FROM offer WHERE state='sent' ORDER BY created").fetchall()
@@ -3978,6 +4087,18 @@ def maintain(mailbox):
                         # The prepared link mail carries the decision in its subject. No interpretation needed.
                         direct=subject_commands(str(msg.get("Subject","")))
                         direct_hit=any(r["code"] in direct for r in open_rows)
+                        # J92: staff confirmed a reservation for exactly this mail in johm: booked as if confirmed by link.
+                        staffed=set() if direct_hit else {row[0] for row in db.execute("SELECT code FROM staff_ok WHERE msgid=?",(str(msg.get("Message-ID","")).strip(),))}&{r["code"] for r in open_rows}
+                        if staffed:
+                            interpreted=True
+                            typed=reply_fields(text,json.loads(open_rows[0]["slot"]).get("fields"))
+                            sender_name=wording.full_name(senders[0].addresses[0].display_name or "")
+                            for r in open_rows:
+                                if r["code"] not in staffed:continue
+                                patient=typed["name"] or r["name"] or sender_name
+                                if not patient:patient=reserved_name(dav,r);nameless.add(r["code"])
+                                free[r["code"]]=("book",patient,typed["phone"],typed["sms"])
+                            print("Buchung durch die MFA:",len(staffed),"Reservierung(en)",flush=True)
                         if direct_hit:
                             interpreted=True
                             typed=reply_fields(text,json.loads(open_rows[0]["slot"]).get("fields"))
@@ -3997,7 +4118,7 @@ def maintain(mailbox):
                             if unclear:
                                 with db:db.executemany("UPDATE offer SET state='manual' WHERE code=?",[(r["code"],) for r in unclear])
                                 handled.update(r["code"] for r in unclear)
-                        if not direct_hit and not strict and not stale and open_rows and text:
+                        if not direct_hit and not staffed and not strict and not stale and open_rows and text:
                             if db.execute("SELECT 1 FROM reply_done WHERE key=?",(reply_key,)).fetchone():
                                 interpreted=True
                             elif _retry.get(reply_key,0)<=time.monotonic():
@@ -4025,6 +4146,7 @@ def maintain(mailbox):
                                     if unclear:
                                         with db:
                                             db.executemany("UPDATE offer SET state='manual' WHERE code=?",[(r["code"],) for r in unclear])
+                                            db.executemany("INSERT OR REPLACE INTO unclear_offer VALUES(?,?)",[(r["code"],now) for r in unclear])
                                             db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(reply_key,now))
                                         handled.update(r["code"] for r in unclear)
                         for r in group:
