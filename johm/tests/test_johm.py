@@ -3291,6 +3291,12 @@ class ChatWerkzeug(unittest.TestCase):
             self.assertNotIn("javascript", seite.content)
             self.assertIn("08:30", seite.content)
             self.assertIn("Kopf &lt;b&gt;", seite.content)
+            # J96: ein Formular je Zeile mit freien Plätzen; Auftrag an den Chat, gebucht wird nach dem Dialog.
+            self.assertIn('<form class=f data-day="04.01.2027" data-doctor="Dr. Muster" data-raster="sKV">', seite.content)
+            self.assertIn("<select name=t><option>08:15</option><option>08:30</option></select>", seite.content)
+            self.assertIn("input:prompt:submit", seite.content)
+            belegt = self.W.table_page("Kopf", self.W.grouped([dict(zeilen[0], free=False, title="sKV: Erika Beispiel")], False), False)
+            self.assertNotIn("<form", belegt.content)
             self.assertEqual(self.W.plain_lines(gruppen, True), ["Mo 04.01.2027 · Dr. Muster · sKV: 08:15, 08:30"])
         finally:
             for k, v in alt.items():
