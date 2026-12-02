@@ -70,6 +70,7 @@ def journal():
     # J62: offers taken up once more because the patient confirmed by link while they stood on "manual".
     db.execute("CREATE TABLE IF NOT EXISTS reopened(code TEXT PRIMARY KEY, at INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS phone_fixed(code TEXT PRIMARY KEY, at INTEGER)")
+    db.execute("CREATE TABLE IF NOT EXISTS cancel_confirm(token TEXT PRIMARY KEY, source TEXT, idx INTEGER, ref TEXT, address TEXT, until INTEGER, at INTEGER, state TEXT)")
     # J63: entries marked for a late arrival, so that their colour goes back after the day. Address and start only.
     db.execute("CREATE TABLE IF NOT EXISTS late_mark(cal TEXT, href TEXT, start INTEGER, at INTEGER, done INTEGER)")
     db.execute("CREATE TRIGGER IF NOT EXISTS offer_created AFTER INSERT ON offer BEGIN INSERT INTO history VALUES(strftime('%s','now'),NEW.code,'',NEW.state); END")
@@ -698,11 +699,17 @@ def name_parts(w,sender):
 
 def locate(dav,day,clock,words,now,address=""):
     """Booked raster entries that may be the cancelled appointment. A sure hit (J41): exactly one entry with first and last
-    name as whole words, on the named day and at the named time, or without a day in the next six months. J72: the
-    sender's address in the entry counts like first and last name."""
+    name as whole words, on the named day and at the named time, or without a day in the next six months.
+    J76 (changes J72): an entry that carries an address is sure only for that address and at least one name part; for
+    another address a full name hit is marked "confirm" (the patient confirms by link, nothing is freed). An entry without
+    an address (entered by hand) is sure with first and last name as before."""
     address=str(address or "").strip().casefold()
-    score=lambda row:max(sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold())),
-                         2 if address and row.get("email")==address else 0)
+    named=lambda row:sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold()))
+    def score(row):
+        mail=str(row.get("email") or "").strip().casefold()
+        row["confirm"]=bool(mail) and mail!=address
+        if mail and mail==address:return 2 if named(row)>=1 else 1
+        return named(row)
     booked=lambda r:r["raster"] and not r["free"] and not r["title"].casefold().startswith("reserviert")
     at=lambda r:dt.datetime.fromtimestamp(r["start"],dav.zone).strftime("%H:%M")
     def window(a,b):return [r for r in dav.agenda(a,b) if booked(r) and a<=r["start"]<b]
@@ -722,6 +729,8 @@ def locate(dav,day,clock,words,now,address=""):
             a=int(now)+step*61*86400
             rows+=window(a,a+61*86400)
     full,part=rank(rows)
+    # J76: a single full hit for another address than the one in the entry is returned with "confirm" set; callers that
+    # free or name it must not treat it as sure.
     sure=full[0] if primary and len(full)==1 else None
     # J55: without a day, one name part only (often the surname) is likely another patient: a hint, never a button.
     # With the day (and time) from the mail it stays selectable, as calendars often read "Frau <Name>".
@@ -738,6 +747,7 @@ def locate(dav,day,clock,words,now,address=""):
     found=sorted(found,key=lambda r:r["start"])[:8]
     for r in found:
         r["id"]=hashlib.sha256(json.dumps([r["path"],r["href"],r["start"],r["title"]]).encode()).hexdigest()[:16]
+        r.setdefault("confirm",False)
     return found,(sure if sure in found else None)
 
 def sender_address(sender):
@@ -773,7 +783,9 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     """Handle one cancellation of a free mail. Releases a sure hit at once (J41: cancelled is cancelled), otherwise
     returns the candidates for staff. Only the outcome is kept: state, time, raster."""
     row=db.execute("SELECT * FROM cancel_mail WHERE source=? AND idx=?",(source,index)).fetchone() if source else None
-    if row:return {"state":row["state"],"when":row["old_when"],"raster":row["raster"],"options":[],"refs":{}}
+    # J76: while a confirmation is asked, the entry stays selectable for staff (they may free it after a call).
+    if row and row["state"]!="bestaetigung":return {"state":row["state"],"when":row["old_when"],"raster":row["raster"],"options":[],"refs":{}}
+    asked=bool(row)
     today=dt.datetime.fromtimestamp(now,dav.zone).date()
     day,clock=cancel_when(w,text,today)
     # J55: no day in the own text: what John booked for this address goes before the quoted history.
@@ -781,7 +793,7 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     found,sure=locate(dav,day,clock,name_parts(w,sender),now,sender_address(sender))
     out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
          "options":[{"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":r.get("weak",False)} for r in found],
-         "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"]} for r in found},"pick":sure["id"] if sure else ""}
+         "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"],"email":r.get("email","")} for r in found},"pick":sure["id"] if sure and not sure.get("confirm") else ""}
     if not sure:return out
     out["when"]=dt.datetime.fromtimestamp(sure["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
     if sure["start"]<=now:
@@ -794,15 +806,38 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     if dav.cfg.get("mode")!="live":
         out["state"]="vorschau"
         return out
+    if sure.get("confirm"):
+        # J76: the name fits, the address does not: the patient confirms by a link sent to the address in the entry.
+        return dict(out,state="bestaetigung") if asked else ask_confirm(db,dav,out,sure,source,index,now)
     out=release_old(db,dav,out,sure["id"],source,index,now)
-    if out["state"]=="freigegeben":queue_ack(db,source,index,sender,text,w.get("more") is not False,out["when"],now)
+    if out["state"]=="freigegeben":queue_ack(db,source,index,sender,text,w.get("more") is not False,out["when"],now,stored=sure.get("email",""))
     return out
 
-def queue_ack(db,source,index,sender,text,more,when,now,mid=""):
+def ask_confirm(db,dav,out,row,source,index,now):
+    """J76: one confirmation link per announced cancellation, valid until the appointment begins, sent only to the address
+    in the entry. Nothing is freed until the answer comes from that address."""
+    token=secrets.token_hex(5).upper()
+    ref=out["refs"][row["id"]]
+    with db:db.execute("INSERT INTO cancel_confirm VALUES(?,?,?,?,?,?,?,?)",(token,source,index,json.dumps(ref),row["email"],row["start"],now,"pending"))
+    out=dict(out,state="bestaetigung")
+    note("Absage angekündigt für den Termin am "+out["when"]+" ("+raster_of(row["title"])+"): Die Absenderadresse ist nicht die im Termin hinterlegte. "
+         "John hat einen Bestätigungslink an die hinterlegte Adresse geschickt; der Termin bleibt, bis sie bestätigt.",db,now)
+    record(db,source,index,out)
+    print("Absage per Mail: Bestätigung angefragt",flush=True)
+    return out
+
+def queue_ack(db,source,index,sender,text,more,when,now,mid="",stored=None):
     """J59: the patient gets a confirmation of every cancellation John freed, with the hint that the practice takes care of
-    anything else. German mails only, the text is fixed."""
+    anything else. German mails only, the text is fixed. J76: only to the address in the entry (stored); an entry
+    without an address gets none, staff answer."""
     from email.utils import parseaddr
     name,address=parseaddr(str(sender or ""))
+    if stored is not None:
+        if not stored:
+            note("Absage am "+when+": keine Bestätigung an die Patientin (keine Adresse im Termin) – bitte antworten.",db,now)
+            return
+        if stored.casefold()!=address.casefold():name=""
+        address=stored
     if not address or not source:return
     with db:db.execute("INSERT OR IGNORE INTO cancel_ack VALUES(?,?,?,?,?,?,?,?,?,?)",(source,index,address,wording.full_name(name or ""),mid or "",when,1 if more else 0,1 if GERMAN.search(own_text(text)) else 0,"pending",now))
 
@@ -865,7 +900,9 @@ def lookup_booked(db,dav,w,text,sender,now,period=None):
         who=doctor_of(dav.cfg,raster_of(r["title"]).casefold(),r["calendar"]) or r["calendar"]
         options.append({"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":not whole(r),"start":r["start"],"who":who,
                         "text":WEEKDAYS_LONG[at.weekday()]+at.strftime(", %d.%m.%Y, %H:%M Uhr")+(" bei "+who if who else "")})
-    return {"state":"gefunden" if options else "nicht_gefunden","options":options,"pick":full[0]["id"] if len(full)==1 else "",
+    # J76: an entry with another address than the sender's is never preselected; staff decide whether to name it.
+    mine=lambda r:not r.get("email") or r["email"]==parseaddr(str(sender or ""))[1].casefold()
+    return {"state":"gefunden" if options else "nicht_gefunden","options":options,"pick":full[0]["id"] if len(full)==1 and mine(full[0]) else "",
             "period":("Tage laut Mail: "+shown) if shown and not period else ("Zeitraum der MFA: "+shown if period else "Suche nach dem Namen, sechs Monate")}
 
 WEEKDAYS_LONG=("Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag")
@@ -1512,7 +1549,8 @@ def release_cancel(ctx,index,choice):
             raise ValueError("Bei diesem Eintrag passt nur ein Teil des Namens; es kann eine andere Patientin sein. Bitte im Kalender prüfen und dort freigeben.")
         if out["refs"][choice]["start"]<=now:raise ValueError("Der Termin hat schon begonnen.")
         out=release_old(db,dav,out,choice,ctx.get("source",""),index,now)
-        if out["state"]=="freigegeben":queue_ack(db,ctx.get("source",""),index,ctx.get("sender",""),ctx.get("original",""),len(wants)>1 or wants[index].get("more") is not False,out["when"],now)
+        stored=out["refs"][choice].get("email","")
+        if out["state"]=="freigegeben":queue_ack(db,ctx.get("source",""),index,ctx.get("sender",""),ctx.get("original",""),len(wants)>1 or wants[index].get("more") is not False,out["when"],now,stored=stored)
     if out["state"]!="freigegeben":raise ValueError("Der Kalender hat die Freigabe abgelehnt (Eintrag geändert oder Serie). Bitte im Kalender prüfen.")
     return {"state":out["state"],"when":out["when"]}
 
@@ -1661,6 +1699,7 @@ def mail_status(source,mid="",subject=""):
                              {"sent":"Absage bestätigt","pending":"Bestätigung geht gleich hinaus","failed":"Bestätigung nicht gesendet – bitte antworten","skipped":"keine automatische Bestätigung (Sprache) – bitte antworten"}.get(r["ack"],"keine Bestätigung")+
                              (" · weitere Anliegen offen" if r["more"] else ""))
             elif r["state"]=="vorbei":parts.append("Absage nach Terminbeginn ("+r["old_when"]+") – nichts freigegeben")
+            elif r["state"]=="bestaetigung":parts.append("Absage für "+r["old_when"]+" angekündigt – Bestätigungslink an die im Termin hinterlegte Adresse; Termin bleibt bis zur Bestätigung")
             elif r["state"]=="verspaetung":parts.append("Verspätung gemeldet – Termin "+r["old_when"]+" markiert, nicht abgesagt · bitte antworten")
     return ("John: "+" | ".join(parts)) if parts else ""
 
@@ -2462,6 +2501,70 @@ def change_pairs(cfg,code,s,zone,words):
             (w["mv_link"],mail_link(own,w["mv_subject"]+" [VERLEGEN "+code+"]",wording.polite(w,w["mv_body"].format(when=when),"\n")))]
 
 _links={"next":0}
+
+CONFIRM_SUBJECT="Terminabsage bestätigen"
+
+def confirm_cancels(db,mailbox,now):
+    """J76: send the confirmation links that are asked, free the appointment on the answer from the address in the entry,
+    and let a link lapse when the appointment begins. Nothing to do: no mailbox, no calendar."""
+    from outbound import special
+    rows=db.execute("SELECT * FROM cancel_confirm WHERE state IN ('pending','sent')").fetchall()
+    if not rows:return
+    from zoneinfo import ZoneInfo
+    zone=ZoneInfo(settings()["timezone"])
+    for r in rows:
+        if r["until"]<=now:
+            with db:db.execute("UPDATE cancel_confirm SET state='expired' WHERE token=?",(r["token"],))
+            note("Angekündigte Absage für den Termin am "+dt.datetime.fromtimestamp(r["until"],zone).strftime("%d.%m.%Y %H:%M")
+                 +" wurde nicht bestätigt. Der Termin besteht weiter; bitte bei Bedarf nachfragen.",db,now)
+    rows=[r for r in rows if r["until"]>now]
+    if not rows:return
+    dav=None
+    with mailbox() as (c,cfg,drafts):
+        c.normalise_times=False
+        password=boxes.credential("password").rstrip("\r\n")
+        for r in [x for x in rows if x["state"]=="pending"]:
+            when=when_text_long(r["until"],zone)
+            words=dict(wording.DE,subject="Ihr Termin am "+dt.datetime.fromtimestamp(r["until"],zone).strftime("%d.%m.%Y")+": Absage bestätigen?")
+            line=("Wir haben eine Absage für Ihren Termin am "+when+" erhalten, allerdings nicht von dieser E-Mail-Adresse. "
+                  "Möchten Sie den Termin absagen, klicken Sie bitte auf „Absage bestätigen“ und senden Sie die vorbereitete Mail ab. "
+                  "Wenn nicht, brauchen Sie nichts zu tun: Ihr Termin bleibt bestehen.")
+            link=mail_link(sender_address(cfg["sender"]),CONFIRM_SUBJECT+" [ABSAGE-OK "+r["token"]+"]",wording.polite(words,words["cx_body"].format(when=when)))
+            try:
+                if r["address"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+                sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+                msg=ack(cfg,password,r["address"],None,[line],words,links=[(line,[("Absage bestätigen",link)])])
+                if sent:c.append(sent,msg.as_bytes(),flags=[b"\\Seen"])
+                with db:db.execute("UPDATE cancel_confirm SET state='sent' WHERE token=?",(r["token"],))
+                print("Absage bestätigen: Link gesendet",flush=True)
+            except Exception as error:
+                print("Absage bestätigen:",type(error).__name__,flush=True)
+                with db:db.execute("UPDATE cancel_confirm SET state='failed' WHERE token=?",(r["token"],))
+                note("Angekündigte Absage: Der Bestätigungslink konnte nicht gesendet werden. Bitte die Patientin anrufen.",db,now)
+        open_rows={r["token"]:r for r in db.execute("SELECT * FROM cancel_confirm WHERE state='sent'")}
+        if not open_rows:return
+        c.select_folder("INBOX")
+        since=dt.datetime.fromtimestamp(now-14*86400).date()
+        for uid in c.search(["UNDELETED","SINCE",since,"SUBJECT","ABSAGE-OK"]):
+            data=c.fetch([uid],["BODY.PEEK[HEADER.FIELDS (SUBJECT FROM AUTO-SUBMITTED)]"]).get(uid)
+            if not data:continue
+            head=BytesParser(policy=policy.default).parsebytes(next(iter(v for k,v in data.items() if k.startswith(b"BODY")),b""))
+            token=next(iter(re.findall(r"\[ABSAGE-OK\s+([0-9A-F]{10})\s*\]",str(head.get("Subject","")))),"")
+            r=open_rows.get(token)
+            senders=head.get_all("From",[])
+            # Only from the address in the entry, only this token, only before the appointment begins.
+            if (not r or len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
+                    or senders[0].addresses[0].addr_spec.casefold()!=r["address"].casefold()
+                    or str(head.get("Auto-Submitted","no")).casefold()!="no"):continue
+            with db:
+                if db.execute("UPDATE cancel_confirm SET state='done' WHERE token=? AND state='sent'",(token,)).rowcount!=1:continue
+            dav=dav or client()
+            out={"state":"bestaetigung","when":"","raster":"","refs":{"x":json.loads(r["ref"])},"options":[]}
+            out=release_old(db,dav,out,"x",r["source"],r["idx"],now)
+            if out["state"]=="freigegeben":
+                queue_ack(db,r["source"],r["idx"],r["address"],"Absage",False,out["when"],now,stored=r["address"])
+                file_done(c,drafts,uid,"Absage bestätigt")
+            del open_rows[token]
 
 def link_changes(db,mailbox,now):
     """[ABSAGE code]: the appointment is freed at once, without the model, on the conditions of J31.
@@ -3586,6 +3689,8 @@ def maintain(mailbox):
             except Exception as error:print("Freie Antwort:",type(error).__name__,flush=True)
             try:link_changes(db,mailbox,now)
             except Exception as error:print("Absage per Link:",type(error).__name__,flush=True)
+            try:confirm_cancels(db,mailbox,now)
+            except Exception as error:print("Absage bestätigen:",type(error).__name__,flush=True)
             try:followups(db,mailbox,now)
             except Exception as error:print("Nachtrag:",type(error).__name__,flush=True)
             try:nr_offers(db,mailbox,now)
