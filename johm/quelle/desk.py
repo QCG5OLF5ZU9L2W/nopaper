@@ -637,6 +637,9 @@ def calendar_enter(p,user):
     phone=str(p.get("telefon","") or "").strip()
     if phone and not re.fullmatch(r"\+?[\d /().-]{5,32}",phone):raise ValueError("Telefonnummer ungültig.")
     sms={"ja":"ja","nein":"nein"}.get(str(p.get("sms","")).casefold(),"offen")
+    # J97: the e-mail John writes into his own bookings (J72), when staff have it.
+    email=str(p.get("email","") or "").strip()
+    if email and (len(email)>120 or not re.fullmatch(r"[^@\s<>()\[\],;:\"]+@[^@\s<>()\[\],;:\"]+\.[A-Za-z]{2,}",email)):raise ValueError("E-Mail-Adresse ungültig.")
     try:
         day=dt.date.fromisoformat(str(p.get("datum","")))
         clock=dt.time.fromisoformat(str(p.get("uhrzeit","")))
@@ -681,7 +684,7 @@ def calendar_enter(p,user):
         except Exception:
             raise ValueError("Der Kalender hat den Eintrag abgelehnt. Bitte im Kalender prüfen.") from None
         try:
-            dav.change(slot,code,"book",name=name,phone=phone,sms=sms,expected=digest,
+            dav.change(slot,code,"book",name=name,phone=phone,sms=sms,expected=digest,email=email,
                        note=f"Eingetragen im Chat von {who} am {dt.datetime.now(dav.zone):%d.%m.%Y %H:%M}")
         except Exception:
             try:dav.change(slot,code,"release",expected=digest)

@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J96 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J97 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.52 (2026-12-02)
+
+Auftrag „die sollten wir in der openwebui mit abfragen.“ Nur offline geprüft (Tabelle im Browser mit der Sandbox von Open WebUI).
+
+- **Telefon, SMS-Erinnerung und E-Mail gleich beim Eintragen** (J97): Das Formular in der Kalendertabelle fragt Telefon und SMS-Erinnerung als Pflicht ab, E-Mail freiwillig. Trägt die MFA im Chat ohne diese Angaben ein, fragt Open WebUI sie per Dialog nach. Die E-Mail steht dann wie bei Johns Buchungen im Eintrag. **Werkzeug in Open WebUI ersetzen** (3.5) und johm neu installieren.
 
 ## 0.10.51 (2026-12-02)
 

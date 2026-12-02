@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Offline-Tests der Kalender-Erweiterung. Postfach, Kalender und Sprachmodell sind Stellvertreter.
 Es werden ausschliesslich erfundene Daten verwendet."""
+import asyncio
 import base64
 import contextlib
 import io
@@ -3306,6 +3307,41 @@ class ChatWerkzeug(unittest.TestCase):
                 else:
                     sys.modules[k] = v
         self.assertIsNone(self.W.table_page("Kopf", {}, True))                     # ohne Open WebUI: Text mit Links
+
+    def test_eintragen_fragt_telefon_sms_und_mail_nach(self):
+        # J97: fehlende Angaben fragt das Werkzeug in Open WebUI ab, bevor geprüft und geschrieben wird.
+        gesendet, dialoge = [], []
+
+        class Opener:
+            def open(self, request, timeout=60):
+                daten = json.loads(request.data)
+                gesendet.append(daten)
+                antwort = {"status": "frei", "text": "Mo 04.01.2027 08:15", "titel": "sKV: Erika Beispiel", "id": "x"} if daten["schritt"] == "pruefen" else {"status": "eingetragen", "text": "ok"}
+                return contextlib.closing(io.BytesIO(json.dumps(antwort).encode()))
+
+        async def dialog(ereignis):
+            dialoge.append(ereignis["data"]["title"])
+            return {"Telefonnummer": "0151 2345678", "SMS-Erinnerung": "Ja", "E-Mail": "", "Termin eintragen?": True}[ereignis["data"]["title"]]
+        werkzeug = self.W.Tools()
+        werkzeug.valves = types.SimpleNamespace(johm_key="k", johm_url="http://127.0.0.1:3301", zeitzone="Europe/Berlin", tabelle=True)
+        alt = self.W.urllib.request.build_opener
+        self.W.urllib.request.build_opener = lambda *a: Opener()
+        try:
+            asyncio.run(werkzeug.termin_eintragen("Erika Beispiel", "04.01.2027", "08:15", __user__={}, __event_call__=dialog))
+        finally:
+            self.W.urllib.request.build_opener = alt
+        self.assertEqual(dialoge, ["Telefonnummer", "SMS-Erinnerung", "E-Mail", "Termin eintragen?"])
+        self.assertEqual({k: gesendet[-1][k] for k in ("telefon", "sms", "email", "schritt")},
+                         {"telefon": "0151 2345678", "sms": "ja", "email": "", "schritt": "eintragen"})
+        dialoge.clear()                                                             # alles schon im Auftrag: keine Rückfrage
+        self.W.urllib.request.build_opener = lambda *a: Opener()
+        try:
+            asyncio.run(werkzeug.termin_eintragen("Erika Beispiel", "04.01.2027", "08:15", telefon="0151 2345678", sms="nein",
+                                                  email="erika@example.org", __user__={}, __event_call__=dialog))
+        finally:
+            self.W.urllib.request.build_opener = alt
+        self.assertEqual(dialoge, ["Termin eintragen?"])
+        self.assertEqual(gesendet[-1]["email"], "erika@example.org")
 
     def test_eintrag_tag_und_uhrzeit(self):
         heute = dt.date(2026, 11, 27)
