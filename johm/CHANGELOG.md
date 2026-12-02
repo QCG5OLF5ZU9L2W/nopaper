@@ -7,6 +7,10 @@ Neueste Fassung zuerst. Die Nummern J1–J96 verweisen auf die Entscheidungen in
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.51 (2026-12-02)
+
+- **„Eintragen“ in der Tabelle wirkt** (J96): Der Klick tat nichts, weil Open WebUI in eingebetteten Seiten keine Formulare zulässt. Jetzt ein Knopf ohne Formular; im Browser mit der Sandbox von Open WebUI geprüft. **Werkzeug in Open WebUI ersetzen** (3.4).
+
 ## 0.10.50 (2026-12-02)
 
 Auftrag „dann bau, dass in dem grid direkt eingetragen werden kann.“ Nur offline geprüft.
