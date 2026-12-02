@@ -1,7 +1,7 @@
 """
 title: Praxiskalender (Johm)
 author: Praxis
-version: 3.5
+version: 3.6
 description: Liest den Nextcloud-Praxiskalender über Johm, trägt nach Bestätigung im Dialog Patientinnen und Patienten in freie Plätze ein und gibt Termine wieder frei.
 """
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -206,7 +206,10 @@ def table_page(head, groups, free_only):
         "if(e&&!/^[^@]+@[^@]+[.][A-Za-z]{2,}$/.test(e)){m.textContent=' Die E-Mail-Adresse stimmt nicht.';return;}"
         "var d=f.dataset,text='Trage '+n+' am '+d.day+' um '+t+' Uhr bei '+d.doctor+' im Raster '+d.raster+' ein, Telefon '+p+', SMS-Erinnerung '+s+(e?', E-Mail '+e:'')+'.';"
         "window.parent.postMessage({type:'input:prompt:submit',text:text},'*');"
-        "m.textContent=' Auftrag an den Chat geschickt. Bitte im Chat bestätigen.';b.disabled=true;});});</script>")
+        "m.textContent=' Auftrag an den Chat geschickt. Bitte im Chat bestätigen.';b.disabled=true;});});"
+        # Without same-origin Open WebUI cannot measure the embed; the page reports its height, also after a message appears.
+        "function h(){parent.postMessage({type:'iframe:height',height:document.documentElement.scrollHeight},'*');}"
+        "addEventListener('load',h);new ResizeObserver(h).observe(document.body);h();</script>")
     page = ("<!doctype html><html><head><meta charset=utf-8><style>"
             "body{font:14px system-ui,sans-serif;margin:0;padding:4px;color:#222;background:transparent}"
             "p{margin:0 0 6px;color:#555}table{border-collapse:collapse;width:100%}td,th{padding:4px 8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}"

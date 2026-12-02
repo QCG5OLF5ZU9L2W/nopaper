@@ -3297,6 +3297,7 @@ class ChatWerkzeug(unittest.TestCase):
             self.assertIn("<select class=t><option>08:15</option><option>08:30</option></select>", seite.content)
             self.assertNotIn("<form", seite.content)                                # ohne allow-forms würde ein Formular nie absenden
             self.assertIn("input:prompt:submit", seite.content)
+            self.assertIn("iframe:height", seite.content)                           # Höhe selbst melden, sonst Bildlaufleiste
             belegt = self.W.table_page("Kopf", self.W.grouped([dict(zeilen[0], free=False, title="sKV: Erika Beispiel")], False), False)
             self.assertNotIn("class=f", belegt.content)
             self.assertEqual(self.W.plain_lines(gruppen, True), ["Mo 04.01.2027 · Dr. Muster · sKV: 08:15, 08:30"])
