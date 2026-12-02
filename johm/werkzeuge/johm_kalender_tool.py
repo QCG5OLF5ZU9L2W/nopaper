@@ -1,13 +1,14 @@
 """
 title: Praxiskalender (Johm)
 author: Praxis
-version: 3.1
+version: 3.2
 description: Liest den Nextcloud-Praxiskalender über Johm, trägt nach Bestätigung im Dialog Patientinnen und Patienten in freie Plätze ein und gibt Termine wieder frei.
 """
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
 import datetime as dt
+import html
 import json
 import re
 import urllib.error
@@ -115,9 +116,76 @@ def one_day(text, today):
 
 def linked(text, url):
     """J95: a Markdown link, if johm sent an address of the Nextcloud calendar; otherwise the text."""
-    if not url or not str(url).startswith("https://") or any(ch in str(url) for ch in " ()[]<>"):
-        return text
-    return f"[{text}]({url})"
+    url = safe_url(url)
+    return f"[{text}]({url})" if url else text
+
+
+def safe_url(url):
+    """J95: only https addresses of the calendar, nothing that breaks Markdown or HTML attributes."""
+    url = str(url or "")
+    return url if url.startswith("https://") and not any(ch in url for ch in ' ()[]<>"\'') else ""
+
+
+def grouped(rows, free_only):
+    """J95: free slots by day, doctor and raster; with booked entries one group per entry."""
+    groups = {}
+    for r in rows:
+        key = (r["day"], r["doctor"], r["raster"]) if free_only else (r["day"], r["doctor"], id(r))
+        groups.setdefault(key, []).append(r)
+    return groups
+
+
+def plain_lines(groups, free_only):
+    if free_only:
+        return [f"{day} · {doctor} · {raster} " + ", ".join(r["time"] for r in items) for (day, doctor, raster), items in groups.items()]
+    return [f"{day} {r['time']} ({r['minutes']} Min) · {doctor} · {r['title'] or '(ohne Titel)'} · " + ("frei" if r["free"] else "belegt")
+            for (day, doctor, _), items in groups.items() for r in items]
+
+
+def day_link_of(items):
+    return next((r.get("day_link") for r in items if r.get("day_link")), "")
+
+
+def linked_lines(groups, free_only):
+    if free_only:
+        return [f"{linked(day, day_link_of(items))} · {doctor} · {raster} " + ", ".join(linked(r["time"], r.get("link")) for r in items)
+                for (day, doctor, raster), items in groups.items()]
+    return [f"{linked(day, r.get('day_link'))} {linked(r['time'], r.get('link'))} ({r['minutes']} Min) · {doctor} · {r['title'] or '(ohne Titel)'} · "
+            + ("frei" if r["free"] else "belegt") for (day, doctor, _), items in groups.items() for r in items]
+
+
+def table_page(head, groups, free_only):
+    """J95: an HTML table for Open WebUI's Rich UI: every time opens its entry in Nextcloud in a new tab. None without
+    FastAPI (outside Open WebUI)."""
+    try:
+        from fastapi.responses import HTMLResponse
+    except ImportError:
+        return None
+    e = html.escape
+
+    def a(text, url):
+        url = safe_url(url)
+        return f'<a href="{e(url)}" target="_blank" rel="noopener noreferrer">{e(text)}</a>' if url else e(text)
+    body = []
+    for (day, doctor, kind), items in groups.items():
+        day_link = day_link_of(items)
+        if free_only:
+            times = " ".join(a(r["time"], r.get("link")) for r in items)
+            body.append(f"<tr><td>{a(day, day_link)}</td><td>{e(doctor)}</td><td>{e(kind)}</td><td class=t>{times}</td></tr>")
+        else:
+            for r in items:
+                body.append(f"<tr><td>{a(day, day_link)}</td><td>{e(doctor)}</td><td>{e(r['title'] or '(ohne Titel)')}</td>"
+                            f"<td class=t>{a(r['time'], r.get('link'))} ({r['minutes']} Min) · {'frei' if r['free'] else 'belegt'}</td></tr>")
+    page = ("<!doctype html><html><head><meta charset=utf-8><style>"
+            "body{font:14px system-ui,sans-serif;margin:0;padding:4px;color:#222;background:transparent}"
+            "p{margin:0 0 6px;color:#555}table{border-collapse:collapse;width:100%}td,th{padding:4px 8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}"
+            "td.t a{display:inline-block;margin:0 6px 2px 0}a{color:#0b5cad}"
+            "@media (prefers-color-scheme:dark){body{color:#ddd}td,th{border-color:#444}a{color:#7ab7ff}p{color:#aaa}}"
+            f"</style></head><body><p>{e(head)} Klick auf eine Uhrzeit öffnet den Eintrag in Nextcloud.</p><table>"
+            + ("<tr><th>Tag</th><th>Behandler</th><th>Raster</th><th>Uhrzeiten</th></tr>" if free_only else
+               "<tr><th>Tag</th><th>Behandler</th><th>Eintrag</th><th>Uhrzeit</th></tr>")
+            + "".join(body) + "</table></body></html>")
+    return HTMLResponse(content=page, headers={"Content-Disposition": "inline"})
 
 
 def clock(text):
@@ -138,6 +206,10 @@ class Tools:
             description="Inhalt der Datei /etc/nopaper-mail/chat-tool.key.",
         )
         zeitzone: str = Field(default="Europe/Berlin", description="Zeitzone der Praxis.")
+        tabelle: bool = Field(
+            default=True,
+            description="J95: Plätze als Tabelle mit Links direkt im Chat anzeigen (Rich UI). Aus: nur Text mit Links, den das Modell wiedergibt.",
+        )
 
     def __init__(self):
         self.valves = self.Valves()
@@ -201,20 +273,17 @@ class Tools:
         rows = result.get("rows") or []
         if not rows:
             return head + ": keine passenden Einträge."
-        lines = []
-        if nur_frei:
-            # One line per day, doctor and raster: easier to read and to answer from than one line per slot.
-            groups = {}
-            for r in rows:
-                groups.setdefault((r["day"], r.get("day_link", ""), r["doctor"], r["raster"]), []).append(linked(r["time"], r.get("link")))
-            for (day, day_link, doctor, raster), times in groups.items():
-                lines.append(f"{linked(day, day_link)} · {doctor} · {raster} {', '.join(times)}")
-        else:
-            for r in rows:
-                lines.append(f"{linked(r['day'], r.get('day_link'))} {linked(r['time'], r.get('link'))} ({r['minutes']} Min) · {r['doctor']} · {r['title'] or '(ohne Titel)'} · "
-                             + ("frei" if r["free"] else "belegt"))
         note = " Die Liste ist gekürzt, bitte den Zeitraum verkleinern." if result.get("truncated") else ""
-        return (f"{head}, {result['count']} Einträge.{note}\n" + "\n".join(lines)
+        groups = grouped(rows, nur_frei)
+        if self.valves.tabelle:
+            page = table_page(f"{head}, {result['count']} Einträge.{note}", groups, nur_frei)
+            if page is not None:
+                # J95: the table with a link per slot is shown by Open WebUI itself; the model gets the plain list to answer from.
+                return page, (f"{head}, {result['count']} Einträge.{note}\n" + "\n".join(plain_lines(groups, nur_frei))
+                              + "\nDiese Einträge stehen dem Nutzer schon als Tabelle mit einem Link je Uhrzeit im Chat. Die Plätze nicht noch einmal"
+                                " auflisten und keine eigene Tabelle bauen; nur kurz bestätigen oder Rückfragen beantworten. Nichts ergänzen."
+                                " Eintragen geht über den Link in Nextcloud; reservieren und Angebote per Mail nur im Mailarbeitsplatz.")
+        return (f"{head}, {result['count']} Einträge.{note}\n" + "\n".join(linked_lines(groups, nur_frei))
                 + "\nNur diese Einträge wiedergeben, nichts ergänzen. Jede Uhrzeit ist ein Link auf den Eintrag in Nextcloud, jedes Datum auf den Tag:"
                   " die Zeilen mit allen Links unverändert übernehmen, keine Zeiten zu Spannen zusammenfassen."
                   " Reservieren und buchen geht nur im Mailarbeitsplatz; eintragen geht auch direkt über den Link in Nextcloud.")
