@@ -101,7 +101,7 @@ function renderCalendars() {
       el("td", {}, entry ? el("select", {"aria-label": "Art", on: {change: e => { entry.blocks_only = e.target.value === "block"; if (!entry.blocks_only) delete entry.blocks_only; changed(); }}}, [
         el("option", {value: "slots", selected: !entry.blocks_only, text: "Termine"}), el("option", {value: "block", selected: !!entry.blocks_only, text: "nur Sperrhinweise"})]) : ""),
       el("td", {}, entry ? el("input", {type: "number", min: 2000, max: 2100, placeholder: "alle", style: "width:6em", value: entry.year ?? "", "aria-label": "Jahr (J77)",
-        title: "Nur in diesem Jahr suchen (J77). Leer: Jahreszahl aus Pfad oder Name, sonst jedes Jahr.",
+        title: "Nur in diesem Jahr suchen (J77). Leer: jedes Jahr (oder eine Jahreszahl als eigenes Wort im Kürzel).",
         on: {input: e => { const y = parseInt(e.target.value, 10); if (y >= 2000 && y <= 2100) entry.year = y; else delete entry.year; changed(); }}}) : ""),
       el("td", {text: f ? (f.writable ? "ja" : "nein") : "?"}),
       el("td", {text: total == null ? "?" : String(total)})]));
@@ -155,8 +155,8 @@ function renderKinds() {
     el("div", {class: "row"}, [
       el("label", {}, ["Kalenderkopie im Arbeitsspeicher (J78) ",
         el("select", {on: {change: e => { s.calendar_copy = e.target.value; changed(); }}}, [
-          ["probe", "Probe: Nextcloud zählt, Abweichungen ins Protokoll"], ["an", "an: Suche aus der Kopie"], ["aus", "aus: jede Suche bei Nextcloud"]]
-          .map(([v, t]) => el("option", {value: v, selected: (s.calendar_copy || "probe") === v, text: t}))), source("calendar_copy")]),
+          ["an", "an: Suche aus der Kopie (schnell)"], ["probe", "Probe: Nextcloud zählt, Abweichungen ins Protokoll (langsam)"], ["aus", "aus: jede Suche bei Nextcloud"]]
+          .map(([v, t]) => el("option", {value: v, selected: (s.calendar_copy || "an") === v, text: t}))), source("calendar_copy")]),
       el("label", {}, ["Hintergrundprüfung alle (Minuten) ", el("input", {type: "number", min: 1, max: 15, value: s.background_minutes ?? 2, style: "width:5em",
         on: {input: e => { const m = parseInt(e.target.value, 10); if (m >= 1 && m <= 15) s.background_minutes = m; else delete s.background_minutes; changed(); }}}), source("background_minutes")])]),
     el("label", {}, ["Infolink Schwangerschaft (J70; steht im Entwurf bei Schwangerschaft und einer Frage zu Verhalten, Ernährung oder Sport; leer = kein Link) ",

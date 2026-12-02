@@ -34,6 +34,7 @@ def interval(event,zone):
     return instant(start,zone),instant(end,zone)
 
 _COPY={}
+_FAILED={}
 _USED={"at":0.0}
 _LOCK=threading.RLock()
 
@@ -228,9 +229,11 @@ class DAV:
                 except Exception as error:print("Kalenderkopie:",type(error).__name__,flush=True);drop_copy("Fehler beim Nachlesen")
                 return
     def year_of(self,entry):
-        """J77: the year a calendar holds, from /admin or a four-digit year in its path or label; None for every year."""
+        """J77: the year a calendar holds, from /admin or a year standing alone in its short label; None for every year.
+        Never from the path: paths of Nextcloud and VisitPlan carry random characters ("…a2041b…"), and a calendar read
+        as the wrong year was left out of every search (0.10.27/0.10.28, fixed in 0.10.29)."""
         if type(entry.get("year")) is int:return entry["year"]
-        found={int(y) for y in re.findall(r"(?<!\d)(20\d\d)(?!\d)",entry.get("path","")+" "+entry.get("label",""))}
+        found={int(y) for y in re.findall(r"(?<![\w])(20\d\d)(?![\w])",entry.get("label",""))}
         return next(iter(found)) if len(found)==1 else None
     def in_window(self,entry,start,end):
         """J77: only the year calendars the window touches (two across the turn of the year); calendars without a year always."""
@@ -283,8 +286,10 @@ class DAV:
         """The span one copy of a calendar holds: from yesterday (a year back for phone numbers) to the upper limit of the
         search (at least half a year ahead for cancellations), within the calendar's year (J77). None: not from a copy."""
         today=datetime.now(self.zone).replace(hour=0,minute=0,second=0,microsecond=0)
-        a=int((today-timedelta(days=1 if expand else 370)).timestamp())
-        b=int((today+timedelta(days=max(int(self.cfg.get("max_days_mfa",90)),190)+2)).timestamp())
+        # 0.10.29: only the search window of /admin (plus a day each side); a phone lookup a year back stays at Nextcloud.
+        if not expand:return None
+        a=int((today-timedelta(days=1)).timestamp())
+        b=int((today+timedelta(days=int(self.cfg.get("max_days_mfa",90))+2)).timestamp())
         year=self.year_of(self.calendars[name])
         if year:
             a=max(a,int(datetime(year,1,1,tzinfo=self.zone).timestamp()));b=min(b,int(datetime(year+1,1,1,tzinfo=self.zone).timestamp()))
@@ -293,15 +298,21 @@ class DAV:
         """J78: the entries of one calendar in the window: from the copy in memory when it holds the window, else from
         Nextcloud. Setting calendar_copy: "an" (the copy counts), "probe" (Nextcloud counts, differences are logged),
         "aus". Writing never relies on the copy: reservations read Nextcloud (fresh)."""
-        mode=self.cfg.get("calendar_copy","probe")
+        mode=self.cfg.get("calendar_copy","an")
         if fresh or self.fresh or mode not in ("an","probe"):return self._report(name,start,end,expand)
         span=self.copy_span(name,start,end,expand)
         if span is None:return self._report(name,start,end,expand)
         key=(self.home,name,expand)
         hit=_COPY.get(key)
         if not hit or not (hit["span"][0]<=start and end<=hit["span"][1]):
+            # A load that failed (too large, too slow) is not tried again for ten minutes; meanwhile Nextcloud directly.
+            if _FAILED.get(key,0)>monotonic():return self._report(name,start,end,expand)
             began=monotonic()
-            loaded={"span":span,"rows":{h:(e,evs) for h,e,evs in self._report(name,*span,expand)}}
+            try:loaded={"span":span,"rows":{h:(e,evs) for h,e,evs in self._report(name,*span,expand)}}
+            except (OSError,ValueError) as error:
+                _FAILED[key]=monotonic()+600
+                print(f"Kalenderkopie nicht geladen: {self.calendars[name].get('label','')} · {type(error).__name__}; zehn Minuten direkt",flush=True)
+                return self._report(name,start,end,expand)
             with _LOCK:hit=_COPY[key]=loaded
             print(f"Kalenderkopie geladen: {self.calendars[name].get('label','')} · {len(hit['rows'])} Einträge · {int((monotonic()-began)*1000)} ms",flush=True)
         _USED["at"]=monotonic()

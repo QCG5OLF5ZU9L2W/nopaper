@@ -7,6 +7,13 @@ Neueste Fassung zuerst. Die Nummern J1–J79 verweisen auf die Entscheidungen in
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.29 (2026-12-02)
+
+Fehlerbehebung auf Befund des Verantwortlichen („Kein Doppeltermin frei“, „der cached nicht wirklich“). Nur offline geprüft.
+
+- **Jahreskalender** (J77): Das Jahr eines Kalenders kommt nur noch aus `/admin` oder als eigenes Wort im Kürzel, nie aus dem Pfad. Zufällige Zeichen im Pfad konnten einen Kalender als falsches Jahr erscheinen lassen; er fiel dann aus jeder Suche.
+- **Kalenderkopie** (J78): Vorgabe „an“ statt „Probe“ (Probe fragt bei jeder Suche zusätzlich Nextcloud). Die Kopie umfasst nur den Suchzeitraum; scheitert das Laden, sucht John zehn Minuten direkt.
+
 ## 0.10.28 (2026-12-02)
 
 Auf Anweisung des Verantwortlichen („Die Nextcloud-Operationen müssen wesentlich schneller werden“). Nur offline geprüft.
