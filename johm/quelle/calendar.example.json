@@ -18,6 +18,7 @@
   "calendar_copy": "an",
   "background_minutes": 2,
   "rules_path": ".Kollektive/Praxis/Praxis-Regelwerk",
+  "day_blocks": ["urlaub", "geschlossen", "praxis zu", "betriebsferien", "fortbildung", "kongress", "krank", "abwesend", "nichts eintragen", "keine termine", "keine sprechstunde", "feiertag", "brückentag"],
   "mailboxes": [
     "praxis@example.org"
   ],

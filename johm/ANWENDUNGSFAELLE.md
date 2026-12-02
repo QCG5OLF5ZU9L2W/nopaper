@@ -9,7 +9,7 @@ verweist darauf. Maßgeblich ist der deutsche Text.
 
 Alle Beispiele sind erfunden. Sie enthalten keine Daten echter Personen, Praxen oder Mails.
 
-**Stand:** 1. Dezember 2026, Fassung 0.10.45. Entstanden in wenigen Tagen an einer Bezugsinstallation in
+**Stand:** 1. Dezember 2026, Fassung 0.10.46. Entstanden in wenigen Tagen an einer Bezugsinstallation in
 einer Arztpraxis. Am echten System bestätigt ist nur, was unten so markiert ist; alles
 andere ist mit Offline-Tests und nachgestellten Daten geprüft.
 

@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J93 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J94 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.46 (2026-12-02)
+
+Anweisung „baue um, nur eindeutige Sperrhinweise dürfen die terminsuche verhindern.“ Nur offline geprüft.
+
+- **Ganztägige Hinweise sperren keine Plätze mehr** (J94): Ein ganztägiger Hinweis (etwa zu einem Zeitfenster) oder ein Name belegte bisher den ganzen Tag seines Kalenders; John fand dann dort keinen freien Platz. Jetzt sperrt ein ganztägiger Eintrag nur mit einem Sperrwort („Urlaub“, „Praxis zu“, „Fortbildung“ …). Die Liste steht in `/admin`.
 
 ## 0.10.45 (2026-12-02)
 

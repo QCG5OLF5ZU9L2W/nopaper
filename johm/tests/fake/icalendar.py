@@ -16,8 +16,12 @@ class Calendar(Comp):
             if line.startswith("BEGIN:VEVENT"):cur=Comp("VEVENT")
             elif line.startswith("END:VEVENT"):cal.sub.append(cur);cur=None
             elif cur is not None and ":" in line:
-                k,v=line.split(":",1);cur[k]=v.replace("\\n","\n")
+                k,v=line.split(":",1)
+                # Parameters such as DTSTART;VALUE=DATE are dropped; an 8-digit value is a date (all-day entry).
+                cur[k.split(";",1)[0]]=v.replace("\\n","\n")
         return cal
 import datetime as _dt
-def _decoded(self,key):return _dt.datetime.strptime(self[key],"%Y%m%dT%H%M%S")
+def _decoded(self,key):
+    value=self[key]
+    return _dt.datetime.strptime(value,"%Y%m%d").date() if len(value)==8 else _dt.datetime.strptime(value,"%Y%m%dT%H%M%S")
 Comp.decoded=_decoded
