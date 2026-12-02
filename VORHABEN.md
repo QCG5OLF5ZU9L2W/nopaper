@@ -28,7 +28,7 @@ Metadaten.
 2. **Keine medizinischen Entscheidungen:** keine Diagnose, keine Therapieempfehlung, keine Triage. Software, die das tut, ist ein Medizinprodukt. Erlaubt sind Merkmale mit wörtlichem Beleg, die ein Mensch prüft (Muster: Schwangerschaft, Dringlichkeit).
 3. **Nichts geht ohne Menschen nach außen**, außer in den Fällen von Punkt 1.
 4. **Schreiben nur mit Bestätigung.** Was in Kalender, Website oder Praxissoftware schreibt, zeigt vorher genau das, was geschrieben wird, und wartet auf OK (Muster: J33).
-5. **Die Quelle bleibt die Wahrheit.** Kalender, paperless und Praxissoftware führen die Daten; die Werkzeuge halten keinen zweiten Bestand.
+5. **Die Quelle bleibt die Wahrheit.** Kalender, paperless und Praxissoftware führen die Daten; die Werkzeuge halten keinen zweiten Bestand. Bewusste Ausnahme: die Wissensdatenbank in Open WebUI (E85).
 
 ## 3. Mögliche nächste Vorhaben
 
@@ -40,7 +40,7 @@ Metadaten.
 | V-4 | **Standardschreiben** – Bescheinigungen, Antworten an Krankenkassen, Wiedereinbestellungen als Entwurf | weniger Tipparbeit | Vorlagen der Praxis |
 | V-5 | **Recall** – fällige Vorsorgen erkennen, Einladungen vorbereiten | weniger verpasste Termine | Daten aus der Praxissoftware |
 | V-6 | **Patienteninformation in Fremdsprachen** – Merkblätter und Aufklärungstexte übersetzen, von einem Menschen gegengelesen | Verständigung | – |
-| V-7 | **Interne Fragen im Chat** – Antworten aus eigenen Dokumenten (Anleitungen, Abläufe, Regeln) | Einarbeitung, Nachschlagen | Wissensspeicher in Open WebUI, nur Praxisdokumente |
+| V-7 | **Interne Fragen im Chat** – Antworten aus eigenen Dokumenten (Anleitungen, Abläufe, Regeln) | Einarbeitung, Nachschlagen | Wissensspeicher in Open WebUI, nur Praxisdokumente – **entschieden als E85** (Spiegelung aus Nextcloud), nicht gebaut |
 | V-8 | **Website** – Sprechzeiten, Urlaubshinweis, Aktuelles (Abschnitt 4) | Pflege ohne WordPress-Kenntnisse | WordPress-Zugang |
 | V-9 | **Abrechnung vorbereiten** – Plausibilität von Leistungsketten prüfen, Hinweise geben, nicht selbst abrechnen | weniger Rückfragen | Daten aus der Praxissoftware |
 
