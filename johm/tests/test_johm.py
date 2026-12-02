@@ -263,7 +263,7 @@ class Suche(unittest.TestCase):
         ctx = {"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org"}
         antwort = A.availability_answer(ctx, 90, {"doctors": []})
         self.assertTrue(antwort.startswith("Schwangerschaft · letzte Periode ab 20.10.2026"))
-        self.assertIn("Mi 02.12.2026 09:00", antwort)
+        self.assertRegex(antwort, r"Mi 02\.12\.2026 · [^\n]*09:00")
         regel = A.reply_rule(ctx, 90)
         self.assertIn("Beantworte sie nie", regel)
         self.assertIn(A.MEDICAL_DE, regel)
@@ -273,7 +273,26 @@ class Suche(unittest.TestCase):
         self.plaetze = [platz("termin:", 2026, 12, 2, 9, 0)]
         antwort = A.availability_answer(ctx, 90, {"doctors": []})
         self.assertIn("keine Terminart für Schwangere eingestellt", antwort)
-        self.assertIn("Mi 02.12.2026 09:00", antwort)
+        self.assertRegex(antwort, r"Mi 02\.12\.2026 · [^\n]*09:00")
+
+    def test_chat_zeigt_alle_plaetze_nach_der_suche_der_mfa(self):
+        # J93: fragt die MFA, nennt John jeden gefundenen Platz, nach Tag, Behandler und Raster.
+        self.wuensche = [self.wunsch()]
+        self.plaetze = [platz("termin:", 2026, 12, 2, 9, 0), platz("termin:", 2026, 12, 2, 9, 15), platz("termin:", 2026, 12, 3, 10, 0),
+                        platz("termin:", 2026, 12, 4, 8, 0), platz("termin:", 2026, 12, 7, 8, 0), platz("termin:", 2026, 12, 8, 8, 0), platz("termin:", 2026, 12, 9, 8, 0)]
+        ctx = {"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org"}
+        antwort = A.availability_answer(ctx, 90, {"doctors": []})
+        self.assertIn("alle freien Plätze laut Nextcloud", antwort)
+        self.assertRegex(antwort, r"Mi 02\.12\.2026 · [^\n]*: 09:00, 09:15")
+        self.assertIn("Mi 09.12.2026", antwort)                                     # auch der siebte Platz, nicht nur fünf
+        self.assertIn("Insgesamt 7 freie Plätze an 6 Tagen.", antwort)
+        ohne = A.availability_answer(ctx, 90)                                        # ohne Suche der MFA: die kurze Auswahl
+        self.assertIn("nächste passende Termine", ohne)
+        self.assertNotIn("Mi 09.12.2026", ohne)
+        zeilen = A.all_slots([{"start": 1, "date": "2027-01-05", "label": "Di 05.01.2027 12:15 · x", "doctor": "Dr. Muster", "raster": "sInternet:", "time": "12:15"},
+                              {"start": 2, "date": "2027-01-05", "label": "Di 05.01.2027 12:30 · x", "doctor": "Dr. Muster", "raster": "sInternet:", "time": "12:30"},
+                              {"start": 3, "date": "2027-01-05", "label": "Di 05.01.2027 13:00 · x", "doctor": "Dr. Muster", "raster": "sakut:", "time": "13:00"}])
+        self.assertEqual(zeilen, "Di 05.01.2027 · Dr. Muster sInternet: 12:15, 12:30 · Dr. Muster sakut: 13:00")
 
     def test_infolink_nur_bei_schwangerschaft_und_frage(self):
         # J70: Link aus den Einstellungen statt des allgemeinen Satzes, nur bei Schwangerschaft.

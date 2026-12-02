@@ -1,11 +1,15 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J92 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J93 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.45 (2026-12-02)
+
+- **Chat nennt alle Plätze** (J93): Sucht John auf Anweisung der MFA, stehen im Chat alle gefundenen freien Plätze, eine Zeile je Tag mit Behandler, Raster und Uhrzeiten, nicht mehr nur fünf.
 
 ## 0.10.44 (2026-12-02)
 
