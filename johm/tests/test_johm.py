@@ -834,6 +834,55 @@ class Kalender(unittest.TestCase):
         self.assertEqual(fragen, ["1"])                             # unverändert: nichts gefragt
         self.assertEqual(A._sync_done[0][1], "C1")
 
+    def test_kopie_nur_einmal_geladen_auch_gleichzeitig(self):
+        # 0.10.35: zwei gleichzeitige Suchen luden dieselbe Kopie zweimal; J82: Vorab-Laden und gelöschte Einträge.
+        import threading
+        C.drop_copy()
+        dav = C.DAV(dict(CFG, calendar_copy="an"), "geheim")
+        gefragt, tor = [], threading.Event()
+
+        def anfrage(methode, url, body=None, headers=None):
+            gefragt.append(url)
+            tor.wait(1)
+            return b'<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"></d:multistatus>', {}
+        dav.request = anfrage
+        a, b = dav.span_for("termine_a", True)
+        faeden = [threading.Thread(target=dav.events, args=("termine_a", a + 86400, a + 2 * 86400)) for _ in range(3)]
+        for f in faeden: f.start()
+        tor.set()
+        for f in faeden: f.join()
+        self.assertEqual(len(gefragt), 1)
+        C.drop_copy(); gefragt.clear(); tor.set()
+        dav.preload()                                                              # beide Arten je Kalender
+        self.assertEqual(len(gefragt), 2 * len(dav.calendars))
+        self.assertEqual(C.copy_days(), {dt.datetime.now(dav.zone).date().isoformat()})
+        # Ein gelöschter Eintrag fehlt in der Antwort auf calendar-multiget und verlässt die Kopie.
+        kopie = next(h for k, h in C._COPY.items() if k[1] == "termine_a")
+        kopie["rows"]["/weg.ics"] = ("e", [])
+        dav.refresh_copy("termine_a", ["/weg.ics"])
+        self.assertNotIn("/weg.ics", kopie["rows"])
+        C.drop_copy()
+
+    def test_sitzung_und_wiederholung_ohne_cookie(self):
+        # J85: Sitzungs-Cookie im Arbeitsspeicher; 401 mit Cookie: Cookie weg, einmal ohne wiederholt.
+        import http.cookiejar, urllib.error
+        dav = C.DAV(dict(CFG), "geheim")
+        self.assertIs(dav.jar, C.DAV(dict(CFG), "anders").jar)                    # geteilt für Server und Konto
+        dav.jar.set_cookie(http.cookiejar.Cookie(0, "nc_session_id", "x", None, False, "nc.example.org", True, False, "/", True, True, None, False, None, None, {}))
+        versuche = []
+
+        def roh(methode, url, body=None, headers=None):
+            versuche.append(len(dav.jar))
+            if len(versuche) == 1: raise urllib.error.HTTPError(url, 401, "nein", {}, None)
+            return b"ok", {}
+        dav._request = roh
+        aus = io.StringIO()
+        with contextlib.redirect_stdout(aus):
+            self.assertEqual(dav.request("PROPFIND", dav.home)[0], b"ok")
+        self.assertEqual(versuche, [1, 0])
+        dav._request = lambda *a, **k: (_ for _ in ()).throw(urllib.error.HTTPError("u", 401, "nein", {}, None))
+        with self.assertRaises(urllib.error.HTTPError): dav.request("GET", dav.home)   # ohne Cookie: kein zweiter Versuch
+
     def test_zwei_postfaecher_verdraengen_sich_nicht(self):
         # 0.10.32: verschiedene Suchzeiträume (zwei Postfächer) luden denselben Kalender immer wieder neu.
         C.drop_copy()
@@ -940,22 +989,12 @@ class Kalender(unittest.TestCase):
         # Außerhalb des Zeitraums der Kopie (vor gestern): direkt bei Nextcloud.
         self.dav.scan(jetzt - 10 * 86400, jetzt)
         self.assertEqual(anfragen[-1], "alle")
-        # Verworfen zusammen mit dem Modell: Ollama meldet kein geladenes Modell.
-        import urllib.request
-        alt = urllib.request.urlopen
-
-        class Ollama(io.BytesIO):
-            def __enter__(self): return self
-            def __exit__(self, *a): pass
-        try:
-            urllib.request.urlopen = lambda url, timeout=0: Ollama(b'{"models": [{"name": "x"}]}')
-            A.copy_housekeeping()
-            self.assertNotEqual(C._COPY, {})
-            urllib.request.urlopen = lambda url, timeout=0: Ollama(b'{"models": []}')
-            A.copy_housekeeping()
-            self.assertEqual(C._COPY, {})
-        finally:
-            urllib.request.urlopen = alt
+        # J82: Die Kopie bleibt (nicht mehr mit dem Modell verworfen); geladen wird nur, wenn keine da ist oder nachts.
+        self.assertFalse(A.copy_due())
+        C.drop_copy("Test", "termine_b")
+        self.assertNotEqual(C._COPY, {})                                           # nur der genannte Kalender
+        C.drop_copy()
+        self.assertTrue(A.copy_due())
 
     def test_visitplan_eintraege_setzt_die_absage_im_titel_nie_zurueck(self):
         self.eintrag("SUMMARY:ABSAGEN · KV: Erika Muster", "X-VISITPLAN-KIND:slot", "X-VISITPLAN-STATE:cancel")

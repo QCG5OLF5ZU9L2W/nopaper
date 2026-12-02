@@ -1,11 +1,19 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J81 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J85 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.35 (2026-12-02)
+
+Auf Protokoll, htop und eine Zeitmessung des Verantwortlichen. Nur offline geprüft.
+
+- **Kalenderkopie nur einmal laden** (J78): Öffnete die MFA mehrere Mails kurz nacheinander, luden zwei Suchen dieselbe Kopie gleichzeitig. Jetzt wartet die zweite auf die erste.
+- **Kalenderkopie beim Start und dauerhaft** (J82): geladen beim Dienststart und nachts ab 3 Uhr, nicht mehr bei der ersten Mail und nicht mehr mit dem Modell verworfen; aktuell gehalten durch den Abgleich aus J81, jetzt auch für Sperrkalender und gelöschte Einträge.
+- **Sitzungs-Cookie** (J85): Nextcloud prüft das App-Passwort nicht mehr bei jeder Anfrage (gemessen 0,61 s ohne, 0,07 s mit Sitzung). Bei Ablehnung einmal ohne Cookie wiederholt.
 
 ## 0.10.34 (2026-12-02)
 
