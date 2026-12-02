@@ -7,6 +7,11 @@ Neueste Fassung zuerst. Die Nummern J1–J89 verweisen auf die Entscheidungen in
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.42 (2026-12-02)
+
+- **Regelwerk (J89):** Vorgabe für `rules_path` ist jetzt `.Kollektive/Praxis/Praxis-Regelwerk`; Nextcloud legt die Kollektive eines Kontos im versteckten Ordner `.Kollektive` ab. Wer den Pfad in `/admin` nicht geändert hat, braucht nichts zu tun.
+- **Regelwerk kurz nach dem Systemstart:** John liest das Regelwerk auch dann sofort, wenn der Server erst vor weniger als einer Minute gestartet wurde.
+
 ## 0.10.41 (2026-12-02)
 
 Freigabe „dann bau bitte alles“. Nur offline geprüft.

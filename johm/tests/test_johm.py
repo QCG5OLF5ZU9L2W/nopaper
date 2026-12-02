@@ -931,7 +931,7 @@ class Kalender(unittest.TestCase):
     def test_regelwerk_aus_dem_kollektiv(self):
         # J89: Seiten über WebDAV, nur freigegebene Zeilen, passend zur Frage; neu gelesen nur bei neuem ETag.
         import regelwerk as R
-        R._pages.clear(); R._state.update(checked=0.0, path="")
+        R._pages.clear(); R._state.update(checked=None, path="")
         seite = ("# Schwangerschaft\n\n| Nr. | Anlass | Regel | Quelle (Stand) | Freigabe |\n|---|---|---|---|---|\n"
                  "| SS-02 | Vorsorgeuntersuchungen | Alle 4 Wochen, ab 32. SSW alle 2 Wochen. | Mu-RL | Dr. A, 10.12.2026 |\n"
                  "| SS-04 | 1. Ultraschall-Screening | 8+0 bis 11+6 SSW. | Mu-RL | offen |\n").encode()
@@ -948,7 +948,7 @@ class Kalender(unittest.TestCase):
         dav.request = anfrage
         aus = io.StringIO()
         with contextlib.redirect_stdout(aus):
-            teil = R.prompt_for(dav, {"rules_path": "Kollektive/Praxis/Praxis-Regelwerk"}, "In welchem Abstand sollten Vorsorgeuntersuchungen in der Schwangerschaft sein?")
+            teil = R.prompt_for(dav, {"rules_path": ".Kollektive/Praxis/Praxis-Regelwerk"}, "In welchem Abstand sollten Vorsorgeuntersuchungen in der Schwangerschaft sein?")
         self.assertIn("[SS-02] Vorsorgeuntersuchungen: Alle 4 Wochen", teil)
         self.assertNotIn("SS-04", teil)                                             # nicht freigegeben
         self.assertNotIn("NS-02", teil)                                             # passt nicht zur Frage
@@ -956,9 +956,9 @@ class Kalender(unittest.TestCase):
         self.assertIn("2 Seiten · 3 Regeln · 2 freigegeben", aus.getvalue())
         self.assertNotIn("Vorsorge", aus.getvalue())                               # keine Inhalte im Protokoll
         # Ohne passende Regel: kurz sagen, nichts erfinden. Unverändertes ETag: kein GET.
-        R._state["checked"] = 0.0
+        R._state["checked"] = None
         with contextlib.redirect_stdout(io.StringIO()):
-            leer = R.prompt_for(dav, {"rules_path": "Kollektive/Praxis/Praxis-Regelwerk"}, "Wann kommt das Labor?")
+            leer = R.prompt_for(dav, {"rules_path": ".Kollektive/Praxis/Praxis-Regelwerk"}, "Wann kommt das Labor?")
         self.assertIn("Dazu steht keine Regel im Regelwerk", leer)
         self.assertEqual(gefragt[3:], ["PROPFIND"])
         self.assertEqual(R.prompt_for(dav, {"rules_path": ""}, "egal"), "")       # aus

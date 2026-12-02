@@ -17,7 +17,7 @@
   "pregnancy_info_text": "",
   "calendar_copy": "an",
   "background_minutes": 2,
-  "rules_path": "Kollektive/Praxis/Praxis-Regelwerk",
+  "rules_path": ".Kollektive/Praxis/Praxis-Regelwerk",
   "mailboxes": [
     "praxis@example.org"
   ],

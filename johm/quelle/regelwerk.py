@@ -12,7 +12,7 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 
 D = "{DAV:}"
-DEFAULT_PATH = "Kollektive/Praxis/Praxis-Regelwerk"
+DEFAULT_PATH = ".Kollektive/Praxis/Praxis-Regelwerk"
 ROW = re.compile(r"^\|\s*([A-Z]{1,4}-\d{1,3})\s*\|(.*)\|\s*$")
 OPEN = {"", "offen", "-", "–", "nein", "entwurf"}
 STOP = {"der", "die", "das", "und", "oder", "ein", "eine", "einen", "einem", "einer", "in", "im", "am", "an", "auf", "bei", "mit", "nach",
@@ -20,7 +20,7 @@ STOP = {"der", "die", "das", "und", "oder", "ein", "eine", "einen", "einem", "ei
         "werden", "wird", "ist", "sind", "es", "sie", "wir", "ich", "man", "den", "dem", "des", "bis", "ab", "nicht", "kein", "keine",
         "termin", "termine", "abstand", "abstände", "vergeben", "bitte", "john", "frage", "gibt", "kann", "können"}
 _pages = {}          # href -> (etag, title, rows)
-_state = {"checked": 0.0, "path": "", "error": ""}
+_state = {"checked": None, "path": "", "error": ""}
 _lock = threading.Lock()
 
 
@@ -57,7 +57,7 @@ def folder_url(dav, path):
 def refresh(dav, path, max_age=60):
     """Read what changed, at most once a minute: one PROPFIND for the folder, a GET only for pages with a new ETag."""
     with _lock:
-        if _state["path"] == path and time.monotonic() - _state["checked"] < max_age:
+        if _state["path"] == path and _state["checked"] is not None and time.monotonic() - _state["checked"] < max_age:
             return
         url = folder_url(dav, path)
         body = b'<d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>'
