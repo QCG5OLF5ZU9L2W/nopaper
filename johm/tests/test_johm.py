@@ -741,6 +741,61 @@ class Kalender(unittest.TestCase):
         self.dav.scan(platz_vp["start"] - 86400, platz_vp["start"] + 3 * 86400)
         self.assertEqual(self.dav.planned, {("2027-02-04", "kv:", "A"), ("2027-02-05", "termin:", "A")})
 
+    def test_kalenderkopie_im_arbeitsspeicher(self):
+        # J78: einmal laden, danach aus der Kopie; Reservierungen lesen Nextcloud; Geschriebenes wird nachgelesen.
+        C.drop_copy()
+        tag = (dt.datetime.now(ZONE) + dt.timedelta(days=3)).strftime("%Y%m%d")
+        objekte = {"/remote.php/dav/calendars/praxis/termine_a/frei.ics": f"UID:f1\r\nDTSTART:{tag}T090000\r\nDTEND:{tag}T091500\r\nSUMMARY:Termin:",
+                   "/remote.php/dav/calendars/praxis/termine_a/weg.ics": f"UID:f2\r\nDTSTART:{tag}T100000\r\nDTEND:{tag}T101500\r\nSUMMARY:Termin: Erika Beispiel"}
+        anfragen = []
+        antwort = lambda href: ("<d:response><d:href>" + href + "</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:getetag>\"1\"</d:getetag><c:calendar-data>"
+                                + ("BEGIN:VEVENT\r\n" + objekte[href] + "\r\nEND:VEVENT").replace("&", "&amp;").replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>")
+
+        def anfrage(methode, url, body=None, headers=None):
+            if methode == "REPORT" and url.endswith("termine_a/"):
+                art = "einzeln" if b"calendar-multiget" in body else "alle"
+                anfragen.append(art)
+                hrefs = [h for h in objekte if h.encode() in body] if art == "einzeln" else list(objekte)
+                return ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + "".join(antwort(h) for h in hrefs) + "</d:multistatus>").encode(), {}
+            if methode == "REPORT":
+                return b'<d:multistatus xmlns:d="DAV:"></d:multistatus>', {}
+            if methode == "PUT":
+                return b"", {}
+            raise AssertionError(methode)
+        self.dav.request = anfrage
+        self.dav.cfg = dict(CFG, calendar_copy="an")
+        jetzt = int(time.time())
+        erste = self.dav.scan(jetzt, jetzt + 14 * 86400)
+        self.assertEqual(([s["title"] for s in erste], anfragen), (["termin:"], ["alle"]))
+        zweite = self.dav.scan(jetzt + 86400, jetzt + 10 * 86400)                   # aus der Kopie, keine Anfrage
+        self.assertEqual((len(zweite), anfragen), (1, ["alle"]))
+        self.dav.scan(jetzt, jetzt + 14 * 86400, held="X")                          # Reservierung: immer Nextcloud
+        self.assertEqual(anfragen, ["alle", "alle"])
+        # John schreibt den freien Platz: nur dieser Eintrag wird nachgelesen.
+        objekte["/remote.php/dav/calendars/praxis/termine_a/frei.ics"] = objekte["/remote.php/dav/calendars/praxis/termine_a/frei.ics"].replace("SUMMARY:Termin:", "SUMMARY:Termin: Max Muster")
+        self.dav.after_write(self.dav.collection("termine_a") + "frei.ics")          # steht für das PUT in request()
+        self.assertEqual(anfragen, ["alle", "alle", "einzeln"])
+        self.assertEqual(self.dav.scan(jetzt, jetzt + 14 * 86400), [])
+        # Außerhalb des Zeitraums der Kopie (vor gestern): direkt bei Nextcloud.
+        self.dav.scan(jetzt - 10 * 86400, jetzt)
+        self.assertEqual(anfragen[-1], "alle")
+        # Verworfen zusammen mit dem Modell: Ollama meldet kein geladenes Modell.
+        import urllib.request
+        alt = urllib.request.urlopen
+
+        class Ollama(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+        try:
+            urllib.request.urlopen = lambda url, timeout=0: Ollama(b'{"models": [{"name": "x"}]}')
+            A.copy_housekeeping()
+            self.assertNotEqual(C._COPY, {})
+            urllib.request.urlopen = lambda url, timeout=0: Ollama(b'{"models": []}')
+            A.copy_housekeeping()
+            self.assertEqual(C._COPY, {})
+        finally:
+            urllib.request.urlopen = alt
+
     def test_visitplan_eintraege_setzt_die_absage_im_titel_nie_zurueck(self):
         self.eintrag("SUMMARY:ABSAGEN · KV: Erika Muster", "X-VISITPLAN-KIND:slot", "X-VISITPLAN-STATE:cancel")
         self.assertEqual(self.dav.reset_cancelled("termine_a", self.href), [])

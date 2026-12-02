@@ -5,7 +5,8 @@ import hashlib
 import json
 import re
 import ssl
-import time
+from time import monotonic
+import threading
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -31,6 +32,21 @@ def interval(event,zone):
     elif "DURATION" in event:end=start+event.decoded("DURATION")
     else:end=start if isinstance(start,datetime) else start+timedelta(days=1)
     return instant(start,zone),instant(end,zone)
+
+_COPY={}
+_USED={"at":0.0}
+_LOCK=threading.RLock()
+
+def overlaps(ev,zone,start,end):
+    """Like Nextcloud's time-range: the entry overlaps the window; an entry without length counts at its start."""
+    a,b=interval(ev,zone)
+    return a<end and (b>start or (a==b and a>=start))
+
+def drop_copy(why=""):
+    """J78: forget every copy, e.g. when the model was unloaded or after a reservation found a slot taken."""
+    if _COPY:
+        with _LOCK:_COPY.clear()
+        print("Kalenderkopie verworfen"+(": "+why if why else ""),flush=True)
 
 # --- Entries written by VisitPlan (J44). The format is VisitPlan's docs/kalendereintrag.md (0.5.22): one entry per
 # slot with X-VISITPLAN-KIND:slot, its state in X-VISITPLAN-STATE, the person in a template in DESCRIPTION that wins
@@ -192,7 +208,7 @@ class DAV:
     calls=0;spent=0.0
     def request(self,method,url,body=None,headers=None):
         req=urllib.request.Request(url,data=body,method=method,headers={**self.headers,**(headers or {})})
-        began=time.monotonic()
+        began=monotonic()
         try:
             with self.http.open(req,timeout=25) as response:
                 raw=response.read(20*1024*1024+1)
@@ -200,7 +216,17 @@ class DAV:
                 return raw,response.headers
         finally:
             # J77: how many requests and how long Nextcloud took, for the time log. No content, no names.
-            self.calls+=1;self.spent+=time.monotonic()-began
+            self.calls+=1;self.spent+=monotonic()-began
+            # J78: what John wrote is read again into the copy (only the entry, only when a copy is loaded).
+            if method in ("PUT","DELETE") and _COPY:self.after_write(url)
+    def after_write(self,url):
+        path=urllib.parse.urlsplit(url).path
+        for name in self.calendars:
+            prefix=urllib.parse.urlsplit(self.collection(name)).path
+            if path.startswith(prefix):
+                try:self.refresh_copy(name,[path])
+                except Exception as error:print("Kalenderkopie:",type(error).__name__,flush=True);drop_copy("Fehler beim Nachlesen")
+                return
     def year_of(self,entry):
         """J77: the year a calendar holds, from /admin or a four-digit year in its path or label; None for every year."""
         if type(entry.get("year")) is int:return entry["year"]
@@ -222,25 +248,101 @@ class DAV:
         if not tail or "/" in tail or tail in (".","..") or any(ch in tail for ch in "?#\\\r\n"):
             raise ValueError("Unerwarteter CalDAV-Ressourcenpfad.")
         return url
-    def scan(self,start,end,held=None):
+    # --- J78: copy of the calendars in this server's memory, loaded when staff first need it, never on disk.
+    fresh=False
+    def _report(self,name,start,end,expand,hrefs=None):
+        """(href, etag, events) of one calendar from Nextcloud. expand: Nextcloud works out the series for the window.
+        hrefs: only these objects (calendar-multiget)."""
         stamp=lambda t: datetime.fromtimestamp(t,UTC).strftime("%Y%m%dT%H%M%SZ")
         limits=f'start="{stamp(start)}" end="{stamp(end)}"'
-        xml=f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><d:getetag/><c:calendar-data><c:expand {limits}/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range {limits}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>'
+        data_prop=f'<c:calendar-data><c:expand {limits}/></c:calendar-data>' if expand else '<c:calendar-data/>'
+        if hrefs is None:
+            xml=(f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><d:getetag/>{data_prop}</d:prop><c:filter><c:comp-filter name="VCALENDAR">'
+                 f'<c:comp-filter name="VEVENT"><c:time-range {limits}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>')
+        else:
+            from xml.sax.saxutils import escape
+            xml=(f'<c:calendar-multiget xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><d:getetag/>{data_prop}</d:prop>'
+                 +"".join("<d:href>"+escape(h)+"</d:href>" for h in hrefs)+"</c:calendar-multiget>")
+        raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
+        root=ET.fromstring(raw)
+        if root.tag!=D+"multistatus":raise ValueError("Ungültige CalDAV-Antwort.")
+        out=[]
+        for row in root.findall(D+"response"):
+            ok=[ps for ps in row.findall(D+"propstat") if " 200 " in (ps.findtext(D+"status") or "")]
+            data=next((ps.findtext(D+"prop/"+C+"calendar-data") for ps in ok if ps.findtext(D+"prop/"+C+"calendar-data")),None)
+            href=row.findtext(D+"href")
+            if not data:
+                if hrefs is not None:out.append((href,None,None));continue
+                if expand:raise ValueError("Kalendereintrag unvollständig. Keine verlässliche Verfügbarkeit.")
+                continue
+            self.url(name,href)
+            etag=next((ps.findtext(D+"prop/"+D+"getetag") for ps in ok if ps.findtext(D+"prop/"+D+"getetag")),None)
+            out.append((href,etag,Calendar.from_ical(data).walk("VEVENT")))
+        return out
+    def copy_span(self,name,start,end,expand):
+        """The span one copy of a calendar holds: from yesterday (a year back for phone numbers) to the upper limit of the
+        search (at least half a year ahead for cancellations), within the calendar's year (J77). None: not from a copy."""
+        today=datetime.now(self.zone).replace(hour=0,minute=0,second=0,microsecond=0)
+        a=int((today-timedelta(days=1 if expand else 370)).timestamp())
+        b=int((today+timedelta(days=max(int(self.cfg.get("max_days_mfa",90)),190)+2)).timestamp())
+        year=self.year_of(self.calendars[name])
+        if year:
+            a=max(a,int(datetime(year,1,1,tzinfo=self.zone).timestamp()));b=min(b,int(datetime(year+1,1,1,tzinfo=self.zone).timestamp()))
+        return (a,b) if a<=start and end<=b and a<b else None
+    def events(self,name,start,end,expand=True,fresh=False):
+        """J78: the entries of one calendar in the window: from the copy in memory when it holds the window, else from
+        Nextcloud. Setting calendar_copy: "an" (the copy counts), "probe" (Nextcloud counts, differences are logged),
+        "aus". Writing never relies on the copy: reservations read Nextcloud (fresh)."""
+        mode=self.cfg.get("calendar_copy","probe")
+        if fresh or self.fresh or mode not in ("an","probe"):return self._report(name,start,end,expand)
+        span=self.copy_span(name,start,end,expand)
+        if span is None:return self._report(name,start,end,expand)
+        key=(self.home,name,expand)
+        hit=_COPY.get(key)
+        if not hit or not (hit["span"][0]<=start and end<=hit["span"][1]):
+            began=monotonic()
+            loaded={"span":span,"rows":{h:(e,evs) for h,e,evs in self._report(name,*span,expand)}}
+            with _LOCK:hit=_COPY[key]=loaded
+            print(f"Kalenderkopie geladen: {self.calendars[name].get('label','')} · {len(hit['rows'])} Einträge · {int((monotonic()-began)*1000)} ms",flush=True)
+        _USED["at"]=monotonic()
+        local=[]
+        with _LOCK:rows=list(hit["rows"].items())
+        for href,(etag,evs) in rows:
+            inside=[ev for ev in evs if overlaps(ev,self.zone,start,end)] if expand else evs
+            if inside:local.append((href,etag,inside))
+        if mode=="probe":
+            direct=self._report(name,start,end,expand)
+            seen=lambda rows:{(h,instant(ev.decoded("RECURRENCE-ID"),self.zone) if "RECURRENCE-ID" in ev else interval(ev,self.zone)[0],
+                               str(ev.get("SUMMARY",""))) for h,_,evs in rows for ev in evs if not expand or overlaps(ev,self.zone,start,end)}
+            mine,theirs=seen(local),seen(direct)
+            if mine!=theirs:
+                print(f"Kalenderkopie weicht ab: {self.calendars[name].get('label','')} · {len(mine-theirs)} nur in der Kopie · {len(theirs-mine)} nur in Nextcloud",flush=True)
+            else:print(f"Kalenderkopie stimmt: {self.calendars[name].get('label','')}",flush=True)
+            return direct
+        return local
+    def refresh_copy(self,name,hrefs):
+        """J78: entries John wrote or Nextcloud reported as changed are read again into the copy, one request per calendar."""
+        hrefs=[h for h in dict.fromkeys(hrefs) if h]
+        for (home,cal,expand),hit in list(_COPY.items()):
+            if home!=self.home or cal!=name or not hrefs:continue
+            try:fresh=self._report(name,*hit["span"],expand,hrefs=hrefs)
+            except (OSError,ValueError) as error:
+                print("Kalenderkopie:",type(error).__name__,flush=True);_COPY.pop((home,cal,expand),None);continue
+            with _LOCK:
+                for href,etag,evs in fresh:
+                    if evs is None:hit["rows"].pop(href,None)
+                    else:hit["rows"][href]=(etag,evs)
+    def scan(self,start,end,held=None):
         blocked=[]; busy={}; slots=[]
         # J61: every appointment-like entry by day, raster and calendar, free or booked. Tells "nothing planned yet" from "full".
         self.planned=set()
+        # J78: a reservation check (held) always reads Nextcloud itself.
+        fresh=self.fresh or held is not None
         for name,entry in self.calendars.items():
             if not self.in_window(entry,start,end):continue
             busy[name]=[]
-            raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
-            root=ET.fromstring(raw)
-            if root.tag!=D+"multistatus":raise ValueError("Ungültige CalDAV-Antwort.")
-            for row in root.findall(D+"response"):
-                ok=[ps for ps in row.findall(D+"propstat") if " 200 " in (ps.findtext(D+"status") or "")]
-                data=next((ps.findtext(D+"prop/"+C+"calendar-data") for ps in ok if ps.findtext(D+"prop/"+C+"calendar-data")),None)
-                if not data:raise ValueError("Kalendereintrag unvollständig. Keine verlässliche Verfügbarkeit.")
-                href=row.findtext(D+"href");self.url(name,href)
-                for ev in Calendar.from_ical(data).walk("VEVENT"):
+            for href,etag,events in self.events(name,start,end,True,fresh):
+                for ev in events:
                     if norm(ev.get("STATUS",""))=="cancelled" or vp_skip(ev):continue
                     a,b=interval(ev,self.zone)
                     title=norm(vp_title(ev) if is_vp(ev) else ev.get("SUMMARY",""))
@@ -259,7 +361,7 @@ class DAV:
                     rid=instant(ev.decoded("RECURRENCE-ID"),self.zone) if "RECURRENCE-ID" in ev else a
                     slot=dict(title=norm(ev.get("X-JOHM-ORIGINAL",title)) if owned else title,cal=name,href=href,uid=str(ev["UID"]),rid=rid,start=a,end=b,label=entry["label"])
                     slot["id"]=hashlib.sha256(json.dumps(slot,sort_keys=True).encode()).hexdigest()
-                    slot["etag"]=next((ps.findtext(D+"prop/"+D+"getetag") for ps in ok if ps.findtext(D+"prop/"+D+"getetag")),None)
+                    slot["etag"]=etag
                     # After the id: the colour is display only and must not change which slot this is.
                     # A slot that became free carries its own colour (J45); proposals show the colour it had before.
                     shown=ev.get("X-JOHM-COLOR-BEFORE","") if "X-JOHM-RELEASED" in ev else ev.get("COLOR","")
@@ -602,19 +704,11 @@ class DAV:
         return True
     def agenda(self,start,end):
         """Every entry in the window, for staff questions in the local chat. Read only."""
-        stamp=lambda t: datetime.fromtimestamp(t,UTC).strftime("%Y%m%dT%H%M%SZ")
-        limits=f'start="{stamp(start)}" end="{stamp(end)}"'
-        xml=f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><c:calendar-data><c:expand {limits}/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range {limits}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>'
         blocked=[]; rows=[]
         for name,entry in self.calendars.items():
             if not self.in_window(entry,start,end):continue
-            raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
-            root=ET.fromstring(raw)
-            if root.tag!=D+"multistatus":raise ValueError("Ungültige CalDAV-Antwort.")
-            for row in root.findall(D+"response"):
-                data=next((ps.findtext(D+"prop/"+C+"calendar-data") for ps in row.findall(D+"propstat") if " 200 " in (ps.findtext(D+"status") or "") and ps.findtext(D+"prop/"+C+"calendar-data")),None)
-                if not data:raise ValueError("Kalendereintrag unvollständig.")
-                for ev in Calendar.from_ical(data).walk("VEVENT"):
+            for href,etag,events in self.events(name,start,end,True):
+                for ev in events:
                     if norm(ev.get("STATUS",""))=="cancelled" or vp_skip(ev):continue
                     a,b=interval(ev,self.zone)
                     title=vp_title(ev) if is_vp(ev) else " ".join(str(ev.get("SUMMARY","")).split())
@@ -623,7 +717,7 @@ class DAV:
                         blocked.append((a,b))
                     # J72: the e-mail of the booked person (VisitPlan template or the line John writes).
                     mail=vp_fields(ev.get("DESCRIPTION","")).get("email","") if is_vp(ev) else next((l.split(":",1)[1].strip() for l in str(ev.get("DESCRIPTION","")).splitlines() if re.match(r"\s*E-Mail:",l)),"")
-                    rows.append(dict(start=a,end=b,title=title,calendar=entry["label"],raster=not entry.get("blocks_only"),path=name,href=row.findtext(D+"href"),email=str(mail).strip().casefold()))
+                    rows.append(dict(start=a,end=b,title=title,calendar=entry["label"],raster=not entry.get("blocks_only"),path=name,href=href,email=str(mail).strip().casefold()))
         for r in rows:
             # Free means: an untouched raster entry such as "Termin:" that no block note covers.
             r["free"]=bool(r["raster"] and re.fullmatch(r"[^\s:]{1,12}:",r["title"]) and not self.closed(r["start"]) and not any(r["start"]<b and a<r["end"] for a,b in blocked))
@@ -631,20 +725,12 @@ class DAV:
     def contacts(self,start,end):
         """J66: booked entries with a phone number in the window: start, title, calendar, VisitPlan e-mail, phone, SMS line.
         Read only; series and free slots are left out."""
-        stamp=lambda t: datetime.fromtimestamp(t,UTC).strftime("%Y%m%dT%H%M%SZ")
-        limits=f'start="{stamp(start)}" end="{stamp(end)}"'
-        xml=f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range {limits}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>'
         out=[]
         for name,entry in self.calendars.items():
             if not self.in_window(entry,start,end):continue
             if entry.get("blocks_only"):continue
-            raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
-            root=ET.fromstring(raw)
-            if root.tag!=D+"multistatus":raise ValueError("Ungültige CalDAV-Antwort.")
-            for row in root.findall(D+"response"):
-                data=next((ps.findtext(D+"prop/"+C+"calendar-data") for ps in row.findall(D+"propstat") if " 200 " in (ps.findtext(D+"status") or "") and ps.findtext(D+"prop/"+C+"calendar-data")),None)
-                if not data:continue
-                for ev in Calendar.from_ical(data).walk("VEVENT"):
+            for href,etag,events in self.events(name,start,end,False):
+                for ev in events:
                     if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE") or norm(ev.get("STATUS",""))=="cancelled":continue
                     if is_vp(ev):
                         if vp_free(ev) or vp_skip(ev):continue

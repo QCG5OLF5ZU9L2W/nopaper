@@ -152,6 +152,13 @@ function renderKinds() {
       el("button", {type: "button", class: "quiet", text: "keine Terminart für Schwangere", on: {click: () => { Object.values(s.appointment_types).forEach(x => delete x.pregnancy); render(); changed(); }}})]),
     el("label", {}, ["Satz im Entwurf bei medizinischen Fragen (J69; John beantwortet sie nie; leer = Vorgabe) ",
       el("input", {type: "text", maxlength: 300, size: 80, placeholder: "Ihre Fragen besprechen wir gern mit Ihnen persönlich, beim Rückruf oder beim Termin.", value: s.medical_reply || "", on: {input: e => { s.medical_reply = e.target.value; changed(); }}}), source("medical_reply")]),
+    el("div", {class: "row"}, [
+      el("label", {}, ["Kalenderkopie im Arbeitsspeicher (J78) ",
+        el("select", {on: {change: e => { s.calendar_copy = e.target.value; changed(); }}}, [
+          ["probe", "Probe: Nextcloud zählt, Abweichungen ins Protokoll"], ["an", "an: Suche aus der Kopie"], ["aus", "aus: jede Suche bei Nextcloud"]]
+          .map(([v, t]) => el("option", {value: v, selected: (s.calendar_copy || "probe") === v, text: t}))), source("calendar_copy")]),
+      el("label", {}, ["Hintergrundprüfung alle (Minuten) ", el("input", {type: "number", min: 1, max: 15, value: s.background_minutes ?? 2, style: "width:5em",
+        on: {input: e => { const m = parseInt(e.target.value, 10); if (m >= 1 && m <= 15) s.background_minutes = m; else delete s.background_minutes; changed(); }}}), source("background_minutes")])]),
     el("label", {}, ["Infolink Schwangerschaft (J70; steht im Entwurf bei Schwangerschaft und einer Frage zu Verhalten, Ernährung oder Sport; leer = kein Link) ",
       el("input", {type: "url", maxlength: 300, size: 80, value: s.pregnancy_info_url || "", on: {input: e => { s.pregnancy_info_url = e.target.value.trim(); changed(); }}}), source("pregnancy_info_url")]),
     el("label", {}, ["Satz mit Infolink ({link} steht für die Adresse; leer = Vorgabe) ",

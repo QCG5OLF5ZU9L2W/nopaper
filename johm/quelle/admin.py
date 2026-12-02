@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -120,6 +120,11 @@ def validate(cfg):
         weeks[key] = int(m.group(1)) * 7 + int(m.group(2))
     if weeks["pregnancy_from"] > weeks["pregnancy_to"]:
         fail("Schwangerschaft: „frühestens“ darf nicht nach „spätestens“ liegen.")
+    if cfg.get("calendar_copy", "probe") not in ("an", "probe", "aus"):
+        fail("Kalenderkopie: an, probe oder aus.")
+    minutes = cfg.get("background_minutes", 2)
+    if type(minutes) is not int or not 1 <= minutes <= 15:
+        fail("Hintergrundprüfung: 1 bis 15 Minuten.")
     link = cfg.get("pregnancy_info_url", "")
     if not isinstance(link, str) or len(link) > 300 or (link and not re.fullmatch(r"https://[^\s<>\"']+", link)):
         fail("Infolink Schwangerschaft: eine Adresse, die mit https:// beginnt, höchstens 300 Zeichen.")

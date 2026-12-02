@@ -1162,6 +1162,20 @@ class Stopwatch:
 
 _searches={}
 
+def copy_housekeeping():
+    """J78: the calendar copy goes when the model goes: no model loaded at Ollama on this server, or 30 minutes without
+    use when Ollama cannot be asked. Called by the background loop."""
+    import caldav_slots,urllib.request
+    if not caldav_slots._COPY:return
+    idle=time.monotonic()-caldav_slots._USED["at"]
+    try:
+        with urllib.request.urlopen(API+"/api/ps",timeout=5) as response:loaded=json.loads(response.read(1_000_000)).get("models") or []
+    except (OSError,ValueError):
+        loaded=None
+    if loaded==[] or (loaded is None and idle>1800):
+        caldav_slots.drop_copy("Modell entladen" if loaded==[] else "30 Minuten ohne Nutzung")
+        _searches.clear()
+
 def search(ctx,days=None,override=None,double=None,fresh=False):
     """The search for one mail. The same search within two minutes is answered from memory (J73): the chat answer, the
     list of slots, the suggested reply and sending ask for it in turn. fresh=True reads the calendar again."""
@@ -2068,6 +2082,8 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     with contextlib.closing(journal()) as db:
         existing=db.execute("SELECT 1 FROM offer WHERE source=? AND state NOT IN ('released','closed')",(ctx["source"],)).fetchone()
         if existing:raise ValueError("Für diese Mail ist bereits ein Angebot registriert. Kalenderstatus prüfen.")
+        # J78: the chosen slots are read from Nextcloud itself, never from the copy.
+        dav.fresh=True
         try:
             for nr,((p,w),start) in enumerate(zip(selected,times)):
                 # J64: a double appointment is "<first id>+<second id>"; both are read fresh from the calendar.
@@ -2075,6 +2091,8 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 around={x["id"]:x for x in dav.scan(start,start+(len(ids)+1)*cfg["slot_minutes"]*60)}
                 s=around.get(ids[0])
                 if not s or not all(i in around for i in ids):
+                    # J78: the copy was out of date; the next search loads the calendar again.
+                    __import__("caldav_slots").drop_copy("Platz beim Senden nicht mehr frei")
                     raise ValueError("Termin "+dt.datetime.fromtimestamp(start,dav.zone).strftime("%d.%m.%Y %H:%M")+(" (Doppeltermin)" if len(ids)==2 else "")+" ist im Kalender nicht mehr frei zu finden (belegt, gelöscht oder Raster geändert). Bitte neu suchen.")
                 if len(ids)==2:
                     second=around[ids[1]]
@@ -3520,6 +3538,10 @@ def sweep_cancellations():
                 with db:db.execute("DELETE FROM sync WHERE calendar=?",(name,))
                 continue
             complete=True
+            # J78: what changed in Nextcloud is read again into the copy; one request, only when a copy is loaded.
+            if hrefs:
+                try:dav.refresh_copy(name,hrefs)
+                except Exception as error:print("Kalenderkopie:",type(error).__name__,flush=True)
             for href in hrefs:
                 try:
                     done=dav.reset_cancelled(name,href)
