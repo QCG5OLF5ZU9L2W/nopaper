@@ -159,6 +159,8 @@ function renderKinds() {
           .map(([v, t]) => el("option", {value: v, selected: (s.calendar_copy || "an") === v, text: t}))), source("calendar_copy")]),
       el("label", {}, ["Hintergrundprüfung alle (Minuten) ", el("input", {type: "number", min: 1, max: 15, value: s.background_minutes ?? 2, style: "width:5em",
         on: {input: e => { const m = parseInt(e.target.value, 10); if (m >= 1 && m <= 15) s.background_minutes = m; else delete s.background_minutes; changed(); }}}), source("background_minutes")])]),
+    el("label", {}, [el("input", {type: "checkbox", checked: s.chat_thinking !== false, on: {change: e => { s.chat_thinking = e.target.checked; changed(); }}}),
+      " Denkmodus im Chatfeld (J98; John denkt vor jeder Antwort im Chat nach: versteht mehr, antwortet aber langsamer; Arbeit im Hintergrund immer ohne) ", source("chat_thinking")]),
     el("label", {}, ["Sperrwörter für ganztägige Einträge (J94; ein ganztägiger Eintrag sperrt die Terminsuche in seinem Kalender nur, wenn er eines dieser Wörter enthält; sonst ist er ein Hinweis; eines je Zeile; leer = kein ganztägiger Eintrag sperrt) ", source("day_blocks"),
       el("textarea", {rows: 5, placeholder: "urlaub\ngeschlossen\npraxis zu\nbetriebsferien\nfortbildung\nkongress\nkrank\nabwesend\nnichts eintragen\nkeine termine\nkeine sprechstunde\nfeiertag\nbrückentag",
         on: {input: e => { const w = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); if (w.length) s.day_blocks = w; else delete s.day_blocks; changed(); }}}, (s.day_blocks || []).join("\n"))]),

@@ -90,6 +90,7 @@ important ones:
 | `background_minutes` | Background check every n minutes, 1–15, default 2 (J78). |
 | `rules_path` | Practice rule book (J89): folder of the Nextcloud collective in the account's files, default `.Kollektive/Praxis/Praxis-Regelwerk`, empty = off. |
 | `day_blocks` | Block words for all-day entries (J94): an all-day entry blocks the slots of its calendar only if it contains one of them (word start, any case). Without words no all-day entry blocks. Suggestions: urlaub, geschlossen, praxis zu, betriebsferien, fortbildung, kongress, krank, abwesend, nichts eintragen, keine termine, keine sprechstunde, feiertag, brückentag. |
+| `chat_thinking` | Thinking in the chat field (J98): `true` (default) or `false`. With thinking John understands vague instructions better but answers more slowly. Background work never thinks. |
 | `double_extras` | Optional: words for extras that need a double appointment, e.g. `["Brustultraschall"]` (J64). Empty = John never proposes one by itself; staff can still choose it. |
 | `privacy_url` | Optional: the practice's privacy notice (https), linked in every mail John writes itself (J56). |
 | `fachgebiet` | Optional: the practice's speciality; helps the reading aid judge urgency (J42). |
