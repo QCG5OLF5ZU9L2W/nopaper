@@ -796,7 +796,7 @@ class Kalender(unittest.TestCase):
             with self.assertRaises(TimeoutError): dav.request("PROPFIND", dav.collection("termine_a"), b"<x/>", {"Depth": "0"})
         zeilen = [z for z in aus.getvalue().splitlines() if z.startswith("Nextcloud:")]
         self.assertEqual(len(zeilen), 2, zeilen)
-        self.assertIn("REPORT A Serien ausgerechnet · 15.01.27–16.01.27 · 207 · 0 KB", zeilen[0])
+        self.assertIn("REPORT A Serien ausgerechnet · 15.01.27–16.01.27 · 207 · 0 KB", zeilen[0]); self.assertIn("ohne Sitzung", zeilen[0])
         self.assertIn("nummernsuche_beispiel", zeilen[0])
         self.assertIn("PROPFIND A Eigenschaften Tiefe 0 · TimeoutError", zeilen[1])
         self.assertNotIn("geheim", aus.getvalue())
