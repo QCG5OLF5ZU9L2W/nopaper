@@ -31,6 +31,22 @@ def instant(value,zone):
     if value.tzinfo is None:value=value.replace(tzinfo=zone)
     return int(value.timestamp())
 
+# J94: an all-day entry in a calendar is a note unless it says clearly that the day is closed. Only these words
+# (setting day_blocks, as whole words or word beginnings, any case) make it block the slots of its calendar.
+DAY_BLOCKS=("urlaub","geschlossen","praxis zu","betriebsferien","fortbildung","kongress","krank","abwesend",
+            "nichts eintragen","keine termine","keine sprechstunde","feiertag","brückentag")
+
+def all_day(event):
+    """J94: an entry without a time of day (DTSTART is a date), one or several days."""
+    start=event.decoded("DTSTART")
+    return not isinstance(start,datetime)
+
+def day_block(cfg,notice):
+    """J94: does the text of an all-day entry clearly close the day?"""
+    words=cfg.get("day_blocks")
+    if not isinstance(words,(list,tuple)):words=DAY_BLOCKS
+    return any(re.search(r"(?<!\w)"+re.escape(" ".join(str(w).casefold().split())),notice) for w in words if str(w).strip())
+
 def interval(event,zone):
     start=event.decoded("DTSTART")
     if "DTEND" in event:end=event.decoded("DTEND")
@@ -532,6 +548,8 @@ class DAV:
                     if re.search(r"\bnichts\s+eintragen\b",notice) or any(re.search(rule,notice,re.I) for rule in self.cfg["global_blocks"]):
                         blocked.append((a,b));continue
                     if entry.get("blocks_only"):continue
+                    # J94: an all-day note (a hint about a time window, a name) does not take the day.
+                    if all_day(ev) and not day_block(self.cfg,notice):continue
                     if any(k in ev for k in ("RRULE","RDATE")):raise ValueError("Server hat Serie nicht expandiert.")
                     if 300<=b-a<=14400:
                         lead=re.match(r"\s*([^\s:]{1,15}:)",norm(vp_code(ev)+":") if is_vp(ev) else title)

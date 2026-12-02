@@ -1050,6 +1050,34 @@ class Kalender(unittest.TestCase):
         self.assertIn("termine_a", gefragt)
         C.drop_copy()
 
+    def test_ganztaegiger_hinweis_sperrt_nicht_nur_eindeutige_sperre(self):
+        # J94: ein Hinweis zu einem Zeitfenster oder ein Name, ganztägig, sind Hinweise; „Urlaub“ sperrt den Kalender.
+        tag = (dt.datetime.now(ZONE) + dt.timedelta(days=3))
+        t, morgen = tag.strftime("%Y%m%d"), (tag + dt.timedelta(days=1)).strftime("%Y%m%d")
+
+        def lauf(ganztags):
+            C.drop_copy()
+            objekte = {"/remote.php/dav/calendars/praxis/termine_a/frei.ics": f"UID:f1\r\nDTSTART:{t}T090000\r\nDTEND:{t}T091500\r\nSUMMARY:Termin:",
+                       "/remote.php/dav/calendars/praxis/termine_a/note.ics": f"UID:n1\r\nDTSTART;VALUE=DATE:{t}\r\nDTEND;VALUE=DATE:{morgen}\r\nSUMMARY:{ganztags}"}
+
+            def anfrage(methode, url, body=None, headers=None):
+                zeilen = "".join("<d:response><d:href>" + href + "</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:getetag>\"1\"</d:getetag><c:calendar-data>"
+                                 + ("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n" + daten + "\r\nEND:VEVENT\r\nEND:VCALENDAR").replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>"
+                                 for href, daten in objekte.items() if "termine_a" in url)
+                return ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + zeilen + "</d:multistatus>").encode(), {}
+            dav = C.DAV(dict(CFG, calendar_copy="aus"), "geheim")
+            dav.request = anfrage
+            jetzt = int(time.time())
+            return [p["title"] for p in dav.scan(jetzt, jetzt + 14 * 86400)]
+        self.assertEqual(lauf("Vormittags bitte keine Schwangeren einplanen"), ["termin:"])
+        self.assertEqual(lauf("Erika - B (Info)"), ["termin:"])
+        self.assertEqual(lauf("Urlaub Dr. Beispiel"), [])
+        self.assertEqual(lauf("Praxis zu"), [])
+        self.assertEqual(lauf("Fortbildung"), [])
+        self.assertTrue(C.day_block({"day_blocks": ["Betriebsausflug"]}, "betriebsausflug team"))
+        self.assertFalse(C.day_block({"day_blocks": ["Betriebsausflug"]}, "urlaub"))
+        C.drop_copy()
+
     def test_kalenderkopie_im_arbeitsspeicher(self):
         # J78: einmal laden, danach aus der Kopie; Reservierungen lesen Nextcloud; Geschriebenes wird nachgelesen.
         C.drop_copy()
