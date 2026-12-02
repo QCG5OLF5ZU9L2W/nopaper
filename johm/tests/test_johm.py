@@ -428,6 +428,27 @@ class Suche(unittest.TestCase):
         self.assertEqual(len(abfragen), 3)
         self.assertGreaterEqual(abfragen[-1][1] - abfragen[0][0], 180 * 86400)
 
+    def test_name_aus_gruss_und_unterschrift(self):
+        # J83: Der Name steht nach dem Gruß; der Absender hat keinen Anzeigenamen.
+        mail = "Guten Morgen, ich würde gern meinen Termin am 10.12. verschieben.\n\nMit freundlichen Grüßen\n\nErika Beispiel\n\n> Am 1.12. schrieb Praxis:\n> Max Muster"
+        self.assertEqual(A.signature_name(mail), "Erika Beispiel")
+        self.assertEqual(A.signature_name("Danke!\nLiebe Grüße, Anna-Lena von Beispiel"), "Anna-Lena von Beispiel")
+        self.assertEqual(A.signature_name("Liebe Grüße und ein schönen Tag!"), "")
+        self.assertEqual(A.signature_name("Viele Grüße\nIhr Praxisteam"), "")
+        # Was das Modell als Namen liest, zählt nur, wenn es im eigenen Text steht (nicht im Zitat, nicht erfunden).
+        self.assertEqual(A.signed_name("Erika Beispiel", mail), "Erika Beispiel")
+        self.assertEqual(A.signed_name("Max Muster", mail), "")
+        self.assertEqual(A.signed_name("Erika", mail), "")
+        # Gesucht wird mit dem Namen; Titel wie „Typ: Name, Vorname“ oder „Typ: Vorname Name“.
+        zeilen = [dict(start=stempel(2026, 12, 10, 9, 0), end=stempel(2026, 12, 10, 9, 15), title="Vorsorge: Beispiel, Erika", calendar="A", raster=True, free=False, path="termine_a", href="/1.ics"),
+                  dict(start=stempel(2026, 12, 10, 9, 15), end=stempel(2026, 12, 10, 9, 30), title="Vorsorge: Max Muster", calendar="A", raster=True, free=False, path="termine_a", href="/2.ics")]
+        dav = types.SimpleNamespace(zone=ZONE, agenda=lambda a, b: [dict(z) for z in zeilen if a <= z["start"] < b])
+        A._old.clear()
+        wunsch = dict(A.blank_wish("Absenderin"), action="verschieben", old_date="2026-12-10", signed="Erika Beispiel")
+        self.assertEqual([(z["title"], z["sure"]) for z in A.find_old(dav, wunsch, "e@example.org")], [("Vorsorge: Beispiel, Erika", True)])
+        # Für die Tochter zählt nur der Nachname der Unterschrift: ein Hinweis, nie vorgewählt.
+        self.assertEqual(A.name_parts(dict(wunsch, person="Tochter"), "e@example.org"), ["beispiel", "tochter"])
+
     def test_alter_termin_mehrere_treffer_keiner_vorgewaehlt(self):
         gefunden, _ = self.alter_termin([("Termin: Erika Beispiel", (2026, 12, 9, 10, 0)), ("Termin: Beispiel, Erika", (2027, 1, 12, 8, 0))])
         self.assertEqual(gefunden, [("Termin: Erika Beispiel", False), ("Termin: Beispiel, Erika", False)])

@@ -212,7 +212,7 @@ def first_wished(w,today):
         if w["month"] and (d.month!=w["month"] or (w["day"] and d.day!=w["day"])):continue
         return d
     return today
-WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken","letzte_periode","periode_beleg","feststellung_beleg","rueckruf_beleg","medizin_beleg"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},
+WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken","name","letzte_periode","periode_beleg","feststellung_beleg","rueckruf_beleg","medizin_beleg"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"name":{"type":"string"},
     "letzte_periode":{"type":"string"},"periode_beleg":{"type":"string"},"feststellung_beleg":{"type":"string"},"rueckruf_beleg":{"type":"string"},"medizin_beleg":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
     "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit"],
     "properties":{"person":{"type":"string"},"art":{"type":"string"},
@@ -308,7 +308,9 @@ zeit_sonstig ist nur true, wenn eine konkrete Vorgabe mit diesen Feldern nicht a
 Bei aktion verschieben, absagen, verspaetet oder auskunft: alt_datum als JJJJ-MM-TT und alt_uhrzeit als HH:MM des bestehenden Termins, soweit genannt, sonst leer.
 Jahr als Zahl nur wenn ausdrücklich dieser Anfrage zugeordnet, sonst 0. Mutter und Absenderin getrennt.
 Antworte als JSON {{"termine":[{{"person":"Absenderin","art":"vorsorge","aktion":"neu","jahr":0,"schwanger":"nein","arzt":[],"wochentage":[1],"wochentage_fest":true,"tag":0,"monat":0,"datum_von":"","datum_bis":"","von":"08:30","bis":"10:00","zeit_sonstig":false,"alt_datum":"","alt_uhrzeit":""}}]}}.
-Ohne Terminanliegen ist termine leer. Person ist eine kurze Rollenbezeichnung ohne Namen. schwanger: ja, nein (ohne Hinweis), unklar.
+Ohne Terminanliegen ist termine leer. Person ist eine kurze Rollenbezeichnung ohne Namen.
+name: Vor- und Nachname der schreibenden Person, genau so geschrieben wie in Gruß oder Unterschrift der aktuellen Nachricht
+(meist die Zeile nach „Mit freundlichen Grüßen“, „Liebe Grüße“ o. Ä.), ohne Titel; steht dort kein Name, leer. schwanger: ja, nein (ohne Hinweis), unklar.
 nachruecken: die Stelle der Mail, wörtlich und unverändert, an der die Person um einen früheren Termin bittet, auf eine Warte- oder
 Nachrückliste möchte oder anbietet, kurzfristig zu kommen, wenn etwas frei wird; sonst leer.
 weitere_anliegen ist true, wenn die Mail außer Terminanliegen noch um etwas anderes bittet oder etwas fragt (z. B. Rezept, Befund, Rückruf); Dank, Gruß und Entschuldigung zählen nicht.
@@ -337,6 +339,8 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
                "confirm":own_quote(answer.get("feststellung_beleg"),text),"callback":own_quote(answer.get("rueckruf_beleg"),text),
                "medical":own_quote(answer.get("medizin_beleg"),text)}
         if not facts["period"]:facts["period_quote"]=""
+        # J83: the writer's name from greeting or signature; the model's reading counts only if it stands in her own text.
+        signed=signed_name(answer.get("name"),text) or signature_name(text)
     except (KeyError,TypeError,ValueError,AttributeError):
         raise ValueError("Terminwünsche bitte manuell prüfen.") from None
     if not isinstance(found,list) or len(found)>10 or not all(isinstance(row,dict) and {"person","art","jahr"}<=set(row) for row in found):raise ValueError("Terminwünsche bitte manuell prüfen.")
@@ -424,7 +428,9 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
                        "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,"extras":extras,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""}})
-    return late_guard(split_cannot(result,text),text,today),facts
+    out=late_guard(split_cannot(result,text),text,today)
+    for w in out:w["signed"]=signed
+    return out,facts
 
 def late_guard(result,text,today):
     """J63: someone who will be late has not cancelled. With a word for being late and no explicit cancellation word,
@@ -485,8 +491,8 @@ def find_old(dav,w,sender,source=""):
     """Existing appointments a patient may want to move, looked up in the calendar by name, with date and time if the mail gives them.
     Returns candidates; "sure" marks the one that can be preselected. Without a date the next six months are searched."""
     from email.utils import parseaddr
-    person=w.get("person","") if norm_name(w.get("person","")) not in ("absenderin","absender","patientin","patient") else ""
-    words=sorted({part.casefold() for part in re.findall(r"[^\W\d_]{3,}",parseaddr(str(sender))[0]+" "+person)})
+    # J83: with the name from greeting or signature.
+    words=name_parts(w,sender)
     key=(source,str(sender),w.get("old_date",""),w.get("old_time",""),tuple(words))
     for stale in [k for k,(end,_) in _old.items() if end<=time.monotonic()]:del _old[stale]
     if source and key in _old:return json.loads(_old[key][1])
@@ -709,10 +715,45 @@ def journal_appointment(db,sender,now,zone):
     at=dt.datetime.fromtimestamp(next(iter(starts)),zone)
     return at.date().isoformat(),at.strftime("%H:%M")
 
+SELF=("absenderin","absender","patientin","patient","")
+
 def name_parts(w,sender):
+    """Name parts to look for in calendar titles: the display name of the sender, a name the model gave as person and
+    (J83) the name from greeting or signature. For an appointment of another person (daughter, mother) only the last
+    name of the signature, which alone is never sure enough to be preselected."""
     from email.utils import parseaddr
-    person=w.get("person","") if norm_name(w.get("person","")) not in ("absenderin","absender","patientin","patient") else ""
-    return sorted({part.casefold() for part in re.findall(r"[^\W\d_]{3,}",parseaddr(str(sender))[0]+" "+person)})
+    own=norm_name(w.get("person","")) in SELF
+    person="" if own else w.get("person","")
+    signed=str(w.get("signed") or "").split()
+    signed=" ".join(signed) if own else (signed[-1] if signed else "")
+    return sorted({part.casefold() for part in re.findall(r"[^\W\d_]{3,}",parseaddr(str(sender))[0]+" "+person+" "+signed)})
+
+# J83: greeting lines after which the writer's name usually follows, and a line that is only a name.
+GREETING=re.compile(r"(?i)^\s*(?:(?:mit\s+)?(?:freundliche[nm]?|liebe[n]?|viele[n]?|beste[n]?|herzliche[n]?|schöne[n]?|sonnige[n]?|lieben)\b[^\n]{0,30}?\bgr(?:ü|ue)(?:ß|ss)e?n?\b"
+                    r"|gr(?:ü|ue)(?:ß|ss)e\b|lg\b|mfg\b|vg\b|bg\b|hochachtungsvoll\b|(?:best|kind|warm)\s+regards\b|regards\b|best\b|cheers\b)")
+NAME_ONLY=re.compile(r"^(?:(?:Dr|Prof)\.?\s+)?([A-ZÄÖÜ][a-zäöüß'’]+(?:-[A-ZÄÖÜ][a-zäöüß'’]+)?(?:\s+(?:von|van|de|zu|da)?\s*[A-ZÄÖÜ][a-zäöüß'’]+(?:-[A-ZÄÖÜ][a-zäöüß'’]+)?){1,3})\s*[.!]?$")
+NOT_A_NAME=re.compile(r"(?i)\b(praxis|team|ihr|ihre|familie|grüße|gruß|danke|vielen|sehr|geehrte|termin|frau|herr)\b")
+
+def signature_name(text):
+    """J83: first and last name in the line after the greeting ("Mit freundlichen Grüßen\nErika Muster") or behind it
+    ("Liebe Grüße, Erika Muster"), from the writer's own text. Empty when no such line is there."""
+    lines=own_text(text).splitlines()
+    for i,line in enumerate(lines):
+        if not GREETING.match(line):continue
+        behind=re.split(r"[,!]",line,maxsplit=1)
+        candidates=([behind[1].strip()] if len(behind)>1 and behind[1].strip() else [])+[l.strip() for l in lines[i+1:i+5] if l.strip()][:2]
+        for c in candidates:
+            m=NAME_ONLY.match(c)
+            if m and not NOT_A_NAME.search(c):return m.group(1)
+    return ""
+
+def signed_name(value,text):
+    """J83: the name the model read, only if it has two to four words and each stands as a whole word in the writer's own text."""
+    words=re.findall(r"[^\W\d_][^\W\d_'’-]*(?:[-'’][^\W\d_]+)*",str(value or ""))
+    if not 2<=len(words)<=4 or NOT_A_NAME.search(" ".join(words)):return ""
+    own=own_text(text).casefold()
+    if not all(re.search(r"(?<![^\W\d_])"+re.escape(w.casefold())+r"(?![^\W\d_])",own) for w in words):return ""
+    return " ".join(words)
 
 def locate(dav,day,clock,words,now,address=""):
     """Booked raster entries that may be the cancelled appointment. A sure hit (J41): exactly one entry with first and last
