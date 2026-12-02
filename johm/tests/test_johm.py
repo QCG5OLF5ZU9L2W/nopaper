@@ -743,11 +743,33 @@ class Kalender(unittest.TestCase):
 
     def test_jahr_nie_aus_dem_pfad(self):
         # 0.10.29: zufällige Zeichen im Pfad („…a2041b…“) ließen Kalender aus jeder Suche fallen.
+        # 0.10.30: nur ein in /admin eingetragenes Jahr zählt (Anlass: AFUE und SCH fielen aus der Dezembersuche).
         self.assertIsNone(self.dav.year_of({"path": "visitplan-3fa2041bc", "label": "A"}))
         self.assertIsNone(self.dav.year_of({"path": "termine-2027", "label": "A"}))
-        self.assertEqual(self.dav.year_of({"path": "x", "label": "A 2027"}), 2027)
-        self.assertIsNone(self.dav.year_of({"path": "x", "label": "A2027"}))
+        self.assertIsNone(self.dav.year_of({"path": "x", "label": "A 2027"}))
         self.assertEqual(self.dav.year_of({"path": "x", "label": "A", "year": 2026}), 2026)
+
+    def test_leeres_fenster_wird_direkt_nachgelesen(self):
+        # 0.10.30: Jahresfilter falsch eingetragen (2027) – John liest trotzdem alles direkt und findet den Dezember.
+        C.drop_copy()
+        tag = (dt.datetime.now(ZONE) + dt.timedelta(days=3)).strftime("%Y%m%d")
+        eintrag = f"BEGIN:VEVENT\r\nUID:d1\r\nDTSTART:{tag}T090000\r\nDTEND:{tag}T091500\r\nSUMMARY:Termin:\r\nEND:VEVENT"
+        gefragt = []
+
+        def anfrage(methode, url, body=None, headers=None):
+            gefragt.append(url.rstrip("/").rsplit("/", 1)[-1])
+            daten = eintrag if url.endswith("termine_a/") else ""
+            zeile = ("<d:response><d:href>/remote.php/dav/calendars/praxis/termine_a/d1.ics</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:getetag>\"1\"</d:getetag><c:calendar-data>"
+                     + daten.replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>") if daten else ""
+            return ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + zeile + "</d:multistatus>").encode(), {}
+        cfg = dict(CFG, calendar_copy="an", calendars=[dict(c, year=2030) if c["path"] == "termine_a" else c for c in CFG["calendars"]])
+        dav = C.DAV(cfg, "geheim")
+        dav.request = anfrage
+        jetzt = int(time.time())
+        plaetze = dav.scan(jetzt, jetzt + 14 * 86400)
+        self.assertEqual([p["title"] for p in plaetze], ["termin:"])
+        self.assertIn("termine_a", gefragt)
+        C.drop_copy()
 
     def test_kalenderkopie_im_arbeitsspeicher(self):
         # J78: einmal laden, danach aus der Kopie; Reservierungen lesen Nextcloud; Geschriebenes wird nachgelesen.

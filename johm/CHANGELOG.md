@@ -7,6 +7,13 @@ Neueste Fassung zuerst. Die Nummern J1–J79 verweisen auf die Entscheidungen in
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.30 (2026-12-02)
+
+Fehlerbehebung auf Befund des Verantwortlichen („das muss Johm finden!“). Nur offline geprüft.
+
+- **Jahreskalender** (J77): Ein Kalender gilt nur dann als Jahreskalender, wenn das Jahr in `/admin` eingetragen ist. Zuvor konnten die Arztkalender aus einer Jahreszahl im Pfad als falsches Jahr gelten und fielen aus der Suche (Dezember 2026 ohne Plätze).
+- **Selbstprüfung:** Findet eine Suche im Fenster gar keinen Eintrag, obwohl Jahresfilter oder Kalenderkopie beteiligt waren, liest John alle Kalender direkt bei Nextcloud nach.
+
 ## 0.10.29 (2026-12-02)
 
 Fehlerbehebung auf Befund des Verantwortlichen („Kein Doppeltermin frei“, „der cached nicht wirklich“). Nur offline geprüft.
