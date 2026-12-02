@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J94 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J95 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.48 (2026-12-02)
+
+Auftrag „schreibe fest und bau“. Nur offline geprüft.
+
+- **Links auf Nextcloud im Chat-Werkzeug** (J95): Im Chat von Open WebUI ist jede Uhrzeit ein Link, der genau diesen Eintrag in der Nextcloud-Kalender-App zum Bearbeiten öffnet; jedes Datum öffnet den Tag. So trägt die MFA den Termin direkt ein. **Nach dem Update das Werkzeug in Open WebUI ersetzen** (Arbeitsbereich → Werkzeuge → Kalender-Werkzeug → Code aus `werkzeuge/johm_kalender_tool.py`).
 
 ## 0.10.47 (2026-12-02)
 

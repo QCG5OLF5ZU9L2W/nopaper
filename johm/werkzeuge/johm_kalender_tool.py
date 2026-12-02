@@ -113,6 +113,13 @@ def one_day(text, today):
     return first
 
 
+def linked(text, url):
+    """J95: a Markdown link, if johm sent an address of the Nextcloud calendar; otherwise the text."""
+    if not url or not str(url).startswith("https://") or any(ch in str(url) for ch in " ()[]<>"):
+        return text
+    return f"[{text}]({url})"
+
+
 def clock(text):
     m = re.fullmatch(r"\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:uhr)?\s*", str(text or "").casefold())
     if not m or int(m[1]) > 23 or int(m[2] or 0) > 59:
@@ -199,16 +206,18 @@ class Tools:
             # One line per day, doctor and raster: easier to read and to answer from than one line per slot.
             groups = {}
             for r in rows:
-                groups.setdefault((r["day"], r["doctor"], r["raster"]), []).append(r["time"])
-            for (day, doctor, raster), times in groups.items():
-                lines.append(f"{day} · {doctor} · {raster} {', '.join(times)}")
+                groups.setdefault((r["day"], r.get("day_link", ""), r["doctor"], r["raster"]), []).append(linked(r["time"], r.get("link")))
+            for (day, day_link, doctor, raster), times in groups.items():
+                lines.append(f"{linked(day, day_link)} · {doctor} · {raster} {', '.join(times)}")
         else:
             for r in rows:
-                lines.append(f"{r['day']} {r['time']} ({r['minutes']} Min) · {r['doctor']} · {r['title'] or '(ohne Titel)'} · "
+                lines.append(f"{linked(r['day'], r.get('day_link'))} {linked(r['time'], r.get('link'))} ({r['minutes']} Min) · {r['doctor']} · {r['title'] or '(ohne Titel)'} · "
                              + ("frei" if r["free"] else "belegt"))
         note = " Die Liste ist gekürzt, bitte den Zeitraum verkleinern." if result.get("truncated") else ""
         return (f"{head}, {result['count']} Einträge.{note}\n" + "\n".join(lines)
-                + "\nNur diese Einträge wiedergeben, nichts ergänzen. Reservieren und buchen geht nur im Mailarbeitsplatz.")
+                + "\nNur diese Einträge wiedergeben, nichts ergänzen. Jede Uhrzeit ist ein Link auf den Eintrag in Nextcloud, jedes Datum auf den Tag:"
+                  " die Zeilen mit allen Links unverändert übernehmen, keine Zeiten zu Spannen zusammenfassen."
+                  " Reservieren und buchen geht nur im Mailarbeitsplatz; eintragen geht auch direkt über den Link in Nextcloud.")
 
     async def termin_eintragen(
         self,

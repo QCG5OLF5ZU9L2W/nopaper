@@ -613,7 +613,9 @@ def calendar_overview(query,user):
         if chosen is not None and doctor not in chosen:continue
         lines.append(f"{days[a.weekday()]} {a:%d.%m.%Y %H:%M}–{b:%H:%M} · {doctor} · {r['title'] or '(ohne Titel)'} · {'frei' if r['free'] else 'belegt'}")
         out.append({"day":f"{days[a.weekday()]} {a:%d.%m.%Y}","time":f"{a:%H:%M}","minutes":(r["end"]-r["start"])//60,"doctor":doctor,
-                    "raster":raster,"title":r["title"],"free":r["free"]})
+                    "raster":raster,"title":r["title"],"free":r["free"],
+                    # J95: open exactly this entry in Nextcloud; the day as a second way in.
+                    "link":dav.web_link(r.get("href"),r["start"],r.get("rid")),"day_link":dav.day_link(r["start"])})
     today=dt.datetime.now(dav.zone).date()
     return {"count":len(lines),"truncated":len(lines)>400,"entries":lines[:400],"rows":out[:600],"doctors":chosen or names,
             "today":f"{days[today.weekday()]} {today:%d.%m.%Y}"}
