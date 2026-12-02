@@ -199,6 +199,8 @@ def chat_call(payload,what,predict):
     if not packet.get("done") or packet.get("done_reason")=="length":raise ValueError("Antwort des Sprachmodells unvollständig.")
     return packet
 
+# 0.10.55: every call uses the same context size; Ollama reloads the model whenever num_ctx changes.
+CONTEXT=32768
 CHAT_INTENTS=("suche","auskunft","nachrueckliste","entwurf","frage")
 CHAT_INTENT_SCHEMA={"type":"object","required":["absicht"],"properties":{"absicht":{"type":"string","enum":list(CHAT_INTENTS)}}}
 
@@ -215,7 +217,7 @@ entwurf: sie will eine Antwort an die Patientin formulieren lassen oder den Entw
 frage: alles andere, z. B. eine Frage zur Mail, zu Regeln der Praxis oder zu medizinischen Inhalten.
 Ärztinnen und Ärzte der Praxis: {json.dumps([d["name"] for d in doctors(cfg)],ensure_ascii=False)}.
 Terminarten: {json.dumps([v["label"] for v in kinds(cfg).values()],ensure_ascii=False)}."""
-    payload={"model":MODEL,"stream":False,"format":CHAT_INTENT_SCHEMA,"options":{"temperature":0,"num_ctx":8192},
+    payload={"model":MODEL,"stream":False,"format":CHAT_INTENT_SCHEMA,"options":{"temperature":0,"num_ctx":CONTEXT},
              "messages":[{"role":"system","content":rules},{"role":"user","content":json.dumps({"betreff":str(subject or "")[:300],"zeile":instruction[:2500]},ensure_ascii=False)}]}
     found=json.loads(chat_call(payload,"Absicht gelesen",60)["message"]["content"]).get("absicht")
     return found if found in CHAT_INTENTS else "frage"
