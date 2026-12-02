@@ -70,6 +70,7 @@ def journal():
     # J62: offers taken up once more because the patient confirmed by link while they stood on "manual".
     db.execute("CREATE TABLE IF NOT EXISTS reopened(code TEXT PRIMARY KEY, at INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS phone_fixed(code TEXT PRIMARY KEY, at INTEGER)")
+    db.execute("CREATE TABLE IF NOT EXISTS cancel_confirm(token TEXT PRIMARY KEY, source TEXT, idx INTEGER, ref TEXT, address TEXT, until INTEGER, at INTEGER, state TEXT)")
     # J63: entries marked for a late arrival, so that their colour goes back after the day. Address and start only.
     db.execute("CREATE TABLE IF NOT EXISTS late_mark(cal TEXT, href TEXT, start INTEGER, at INTEGER, done INTEGER)")
     db.execute("CREATE TRIGGER IF NOT EXISTS offer_created AFTER INSERT ON offer BEGIN INSERT INTO history VALUES(strftime('%s','now'),NEW.code,'',NEW.state); END")
@@ -698,11 +699,17 @@ def name_parts(w,sender):
 
 def locate(dav,day,clock,words,now,address=""):
     """Booked raster entries that may be the cancelled appointment. A sure hit (J41): exactly one entry with first and last
-    name as whole words, on the named day and at the named time, or without a day in the next six months. J72: the
-    sender's address in the entry counts like first and last name."""
+    name as whole words, on the named day and at the named time, or without a day in the next six months.
+    J76 (changes J72): an entry that carries an address is sure only for that address and at least one name part; for
+    another address a full name hit is marked "confirm" (the patient confirms by link, nothing is freed). An entry without
+    an address (entered by hand) is sure with first and last name as before."""
     address=str(address or "").strip().casefold()
-    score=lambda row:max(sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold())),
-                         2 if address and row.get("email")==address else 0)
+    named=lambda row:sum(1 for part in words if re.search(r"(?<![^\W\d_])"+re.escape(part)+r"(?![^\W\d_])",row["title"].casefold()))
+    def score(row):
+        mail=str(row.get("email") or "").strip().casefold()
+        row["confirm"]=bool(mail) and mail!=address
+        if mail and mail==address:return 2 if named(row)>=1 else 1
+        return named(row)
     booked=lambda r:r["raster"] and not r["free"] and not r["title"].casefold().startswith("reserviert")
     at=lambda r:dt.datetime.fromtimestamp(r["start"],dav.zone).strftime("%H:%M")
     def window(a,b):return [r for r in dav.agenda(a,b) if booked(r) and a<=r["start"]<b]
@@ -722,6 +729,8 @@ def locate(dav,day,clock,words,now,address=""):
             a=int(now)+step*61*86400
             rows+=window(a,a+61*86400)
     full,part=rank(rows)
+    # J76: a single full hit for another address than the one in the entry is returned with "confirm" set; callers that
+    # free or name it must not treat it as sure.
     sure=full[0] if primary and len(full)==1 else None
     # J55: without a day, one name part only (often the surname) is likely another patient: a hint, never a button.
     # With the day (and time) from the mail it stays selectable, as calendars often read "Frau <Name>".
@@ -738,6 +747,7 @@ def locate(dav,day,clock,words,now,address=""):
     found=sorted(found,key=lambda r:r["start"])[:8]
     for r in found:
         r["id"]=hashlib.sha256(json.dumps([r["path"],r["href"],r["start"],r["title"]]).encode()).hexdigest()[:16]
+        r.setdefault("confirm",False)
     return found,(sure if sure in found else None)
 
 def sender_address(sender):
@@ -773,7 +783,9 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     """Handle one cancellation of a free mail. Releases a sure hit at once (J41: cancelled is cancelled), otherwise
     returns the candidates for staff. Only the outcome is kept: state, time, raster."""
     row=db.execute("SELECT * FROM cancel_mail WHERE source=? AND idx=?",(source,index)).fetchone() if source else None
-    if row:return {"state":row["state"],"when":row["old_when"],"raster":row["raster"],"options":[],"refs":{}}
+    # J76: while a confirmation is asked, the entry stays selectable for staff (they may free it after a call).
+    if row and row["state"]!="bestaetigung":return {"state":row["state"],"when":row["old_when"],"raster":row["raster"],"options":[],"refs":{}}
+    asked=bool(row)
     today=dt.datetime.fromtimestamp(now,dav.zone).date()
     day,clock=cancel_when(w,text,today)
     # J55: no day in the own text: what John booked for this address goes before the quoted history.
@@ -781,7 +793,7 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     found,sure=locate(dav,day,clock,name_parts(w,sender),now,sender_address(sender))
     out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
          "options":[{"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":r.get("weak",False)} for r in found],
-         "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"]} for r in found},"pick":sure["id"] if sure else ""}
+         "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"],"email":r.get("email","")} for r in found},"pick":sure["id"] if sure and not sure.get("confirm") else ""}
     if not sure:return out
     out["when"]=dt.datetime.fromtimestamp(sure["start"],dav.zone).strftime("%d.%m.%Y %H:%M")
     if sure["start"]<=now:
@@ -794,15 +806,38 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     if dav.cfg.get("mode")!="live":
         out["state"]="vorschau"
         return out
+    if sure.get("confirm"):
+        # J76: the name fits, the address does not: the patient confirms by a link sent to the address in the entry.
+        return dict(out,state="bestaetigung") if asked else ask_confirm(db,dav,out,sure,source,index,now)
     out=release_old(db,dav,out,sure["id"],source,index,now)
-    if out["state"]=="freigegeben":queue_ack(db,source,index,sender,text,w.get("more") is not False,out["when"],now)
+    if out["state"]=="freigegeben":queue_ack(db,source,index,sender,text,w.get("more") is not False,out["when"],now,stored=sure.get("email",""))
     return out
 
-def queue_ack(db,source,index,sender,text,more,when,now,mid=""):
+def ask_confirm(db,dav,out,row,source,index,now):
+    """J76: one confirmation link per announced cancellation, valid until the appointment begins, sent only to the address
+    in the entry. Nothing is freed until the answer comes from that address."""
+    token=secrets.token_hex(5).upper()
+    ref=out["refs"][row["id"]]
+    with db:db.execute("INSERT INTO cancel_confirm VALUES(?,?,?,?,?,?,?,?)",(token,source,index,json.dumps(ref),row["email"],row["start"],now,"pending"))
+    out=dict(out,state="bestaetigung")
+    note("Absage angekündigt für den Termin am "+out["when"]+" ("+raster_of(row["title"])+"): Die Absenderadresse ist nicht die im Termin hinterlegte. "
+         "John hat einen Bestätigungslink an die hinterlegte Adresse geschickt; der Termin bleibt, bis sie bestätigt.",db,now)
+    record(db,source,index,out)
+    print("Absage per Mail: Bestätigung angefragt",flush=True)
+    return out
+
+def queue_ack(db,source,index,sender,text,more,when,now,mid="",stored=None):
     """J59: the patient gets a confirmation of every cancellation John freed, with the hint that the practice takes care of
-    anything else. German mails only, the text is fixed."""
+    anything else. German mails only, the text is fixed. J76: only to the address in the entry (stored); an entry
+    without an address gets none, staff answer."""
     from email.utils import parseaddr
     name,address=parseaddr(str(sender or ""))
+    if stored is not None:
+        if not stored:
+            note("Absage am "+when+": keine Bestätigung an die Patientin (keine Adresse im Termin) – bitte antworten.",db,now)
+            return
+        if stored.casefold()!=address.casefold():name=""
+        address=stored
     if not address or not source:return
     with db:db.execute("INSERT OR IGNORE INTO cancel_ack VALUES(?,?,?,?,?,?,?,?,?,?)",(source,index,address,wording.full_name(name or ""),mid or "",when,1 if more else 0,1 if GERMAN.search(own_text(text)) else 0,"pending",now))
 
@@ -865,7 +900,9 @@ def lookup_booked(db,dav,w,text,sender,now,period=None):
         who=doctor_of(dav.cfg,raster_of(r["title"]).casefold(),r["calendar"]) or r["calendar"]
         options.append({"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":not whole(r),"start":r["start"],"who":who,
                         "text":WEEKDAYS_LONG[at.weekday()]+at.strftime(", %d.%m.%Y, %H:%M Uhr")+(" bei "+who if who else "")})
-    return {"state":"gefunden" if options else "nicht_gefunden","options":options,"pick":full[0]["id"] if len(full)==1 else "",
+    # J76: an entry with another address than the sender's is never preselected; staff decide whether to name it.
+    mine=lambda r:not r.get("email") or r["email"]==parseaddr(str(sender or ""))[1].casefold()
+    return {"state":"gefunden" if options else "nicht_gefunden","options":options,"pick":full[0]["id"] if len(full)==1 and mine(full[0]) else "",
             "period":("Tage laut Mail: "+shown) if shown and not period else ("Zeitraum der MFA: "+shown if period else "Suche nach dem Namen, sechs Monate")}
 
 WEEKDAYS_LONG=("Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag")
@@ -1109,7 +1146,35 @@ def settle_wishes(ctx,dav,wants,now):
             w["kind"]=inherited
             w["hint"]=(w["hint"]+" · " if w["hint"] else "")+("Anlass des bisherigen Termins nicht automatisch anbietbar" if inherited=="manuell" else "Anlass aus dem bisherigen Termin")
 
+class Stopwatch:
+    """J77: one line per search or send in the log: step names and milliseconds, the number of Nextcloud requests and their
+    time. Never content, names or addresses."""
+    def __init__(self,what,dav=None):
+        self.what=what;self.dav=dav;self.t=self.t0=time.monotonic();self.parts=[]
+        self.calls0,self.spent0=(dav.calls,dav.spent) if dav is not None and hasattr(dav,"calls") else (0,0.0)
+    def lap(self,name):
+        now=time.monotonic();self.parts.append(f"{name} {int((now-self.t)*1000)} ms");self.t=now
+    def done(self):
+        dav=self.dav;extra=""
+        if dav is not None and hasattr(dav,"calls"):
+            extra=f" · Nextcloud {dav.calls-self.calls0} Anfragen {int((dav.spent-self.spent0)*1000)} ms"
+        print("Zeit "+self.what+": "+" · ".join(self.parts)+f" · gesamt {int((time.monotonic()-self.t0)*1000)} ms"+extra,flush=True)
+
 _searches={}
+
+def copy_housekeeping():
+    """J78: the calendar copy goes when the model goes: no model loaded at Ollama on this server, or 30 minutes without
+    use when Ollama cannot be asked. Called by the background loop."""
+    import caldav_slots,urllib.request
+    if not caldav_slots._COPY:return
+    idle=time.monotonic()-caldav_slots._USED["at"]
+    try:
+        with urllib.request.urlopen(API+"/api/ps",timeout=5) as response:loaded=json.loads(response.read(1_000_000)).get("models") or []
+    except (OSError,ValueError):
+        loaded=None
+    if loaded==[] or (loaded is None and idle>1800):
+        caldav_slots.drop_copy("Modell entladen" if loaded==[] else "30 Minuten ohne Nutzung")
+        _searches.clear()
 
 def search(ctx,days=None,override=None,double=None,fresh=False):
     """The search for one mail. The same search within two minutes is answered from memory (J73): the chat answer, the
@@ -1124,13 +1189,20 @@ def search(ctx,days=None,override=None,double=None,fresh=False):
 
 def _search(ctx,days=None,override=None,double=None):
     dav=client()
+    watch=Stopwatch("Suche",dav)
+    try:return _search_timed(ctx,days,override,double,dav,watch)
+    finally:watch.done()
+
+def _search_timed(ctx,days,override,double,dav,watch):
     today=dt.datetime.now(dav.zone)
     days=int(days if days is not None else dav.cfg["default_days"])
     if not 1<=days<=dav.cfg["max_days_mfa"]:raise ValueError("Suchzeitraum außerhalb des konfigurierten Bereichs.")
     info=reading.analyse(ctx)
+    watch.lap("Lesehilfe")
     read=ctx["subject"]+"\n"+(info["translation"] or ctx["original"])
     wants=wishes(read,today,dav.cfg,info.get("appointment")!="none")
     facts=mail_facts(read,today,dav.cfg,info.get("appointment")!="none")
+    watch.lap("Terminwünsche")
     preg_kind=pregnancy_kind(dav.cfg)
     preg=None
     # A pregnancy blocks every proposal (J4). A cancellation is still a cancellation (J41).
@@ -1203,12 +1275,7 @@ def _search(ctx,days=None,override=None,double=None):
     until=instant(today.date()+dt.timedelta(days=days),dav.zone)
     horizon=today.date()+dt.timedelta(days=dav.cfg["max_days_mfa"])
     for w in wants:
-        # A period wished in the mail may lie beyond the usual window.
-        if w.get("date_to") and w["kind"]!="manuell":
-            until=max(until,instant(min(dt.date.fromisoformat(w["date_to"]),horizon)+dt.timedelta(days=1),dav.zone))
-        # J69: the earliest week may lie beyond the usual window.
-        if w.get("preg") and w.get("date_from") and w["kind"]!="manuell":
-            until=max(until,instant(min(dt.date.fromisoformat(w["date_from"])+dt.timedelta(days=days),horizon+dt.timedelta(days=1)),dav.zone))
+        # J77: a period wished in the mail no longer lengthens the window; what lies beyond it is shown as not covered (J61).
         w["old_options"]=[];w["old_pick"]="";w["old_refs"]={}
         if w["action"]=="verschieben":
             try:
@@ -1227,22 +1294,19 @@ def _search(ctx,days=None,override=None,double=None):
                 same.add(doctor_of(dav.cfg,raster.group(1).casefold() if raster else "",old["calendar"]))
             # Without a named doctor the move stays with the doctor of the existing appointment.
             if len(same)==1 and next(iter(same)) and not w.get("doctors") and not w.get("staff"):w["doctors"]=[next(iter(same))]
-    if override is not None and (override["date_from"] or override["date_to"]):
-        # A date range named by staff is the search window, also beyond the usual number of days.
-        limit=today.date()+dt.timedelta(days=dav.cfg["max_days_mfa"])
-        first=min(dt.date.fromisoformat(override["date_from"]),limit) if override["date_from"] else today.date()
-        begin=max(begin,instant(first,dav.zone))
-        if override["date_to"]:until=instant(min(dt.date.fromisoformat(override["date_to"]),limit)+dt.timedelta(days=1),dav.zone)
-        else:until=max(until,instant(min(first+dt.timedelta(days=days),limit),dav.zone))
+    # J77 (changes J16, J46, J61, J69): the window is never longer than the days set in /admin or chosen by staff. A day
+    # named by staff, or a later start of every wish (J61, also the earliest week of a pregnancy), moves its beginning.
+    first=None
+    if override is not None and override["date_from"]:
+        first=min(dt.date.fromisoformat(override["date_from"]),horizon)
     else:
-        # J61: when every wish starts on a later day, the search starts there. Days before it can never be offered, and
-        # the three months of one request would otherwise end before the wished period begins.
         starts=[w.get("date_from") for w in wants if w["kind"]!="manuell" and w["action"] not in NOSEARCH]
-        if starts and all(starts) and min(starts)<=horizon.isoformat():
-            moved=instant(dt.date.fromisoformat(min(starts)),dav.zone)
-            if moved>begin:
-                begin=moved
-                until=max(until,instant(min(dt.date.fromisoformat(min(starts))+dt.timedelta(days=days),horizon+dt.timedelta(days=1)),dav.zone))
+        if starts and all(starts) and min(starts)<=horizon.isoformat():first=dt.date.fromisoformat(min(starts))
+    if first and instant(first,dav.zone)>begin:begin=instant(first,dav.zone)
+    start_day=dt.datetime.fromtimestamp(begin,dav.zone).date()
+    until=instant(min(start_day+dt.timedelta(days=days),horizon+dt.timedelta(days=1)),dav.zone)
+    if override is not None and override["date_to"]:
+        until=min(until,instant(min(dt.date.fromisoformat(override["date_to"]),horizon)+dt.timedelta(days=1),dav.zone))
     # One request covers at most three months, so a wide period cannot run into the calendar's time limit.
     capped=until-begin>92*86400
     if capped:until=begin+92*86400
@@ -1250,15 +1314,18 @@ def _search(ctx,days=None,override=None,double=None):
     last_day=(dt.datetime.fromtimestamp(until-1,dav.zone).date() if until>begin else dt.datetime.fromtimestamp(begin,dav.zone).date()-dt.timedelta(days=1))
     stop=("höchstens drei Monate am Stück" if capped else f"Obergrenze {dav.cfg['max_days_mfa']} Tage" if last_day>=horizon else f"Suchzeitraum {days} Tage")
     slots=[]
+    watch.lap("bestehende Termine")
     if until>begin and any(w["kind"]==ALL for w in wants):
         try:widen(dav,begin,until)
         except OSError as error:print("Kalenderabfrage:",type(error).__name__,flush=True)
+        watch.lap("alle Raster")
     if until>begin and any(w["kind"]!="manuell" for w in wants):
         try:
             slots=dav.scan(begin,until)
         except OSError as error:
             print("Kalenderabfrage:",type(error).__name__,getattr(error,"code",""),flush=True)
             raise ValueError("Der Nextcloud-Kalender hat nicht geantwortet oder die Abfrage abgelehnt"+(f" (HTTP {error.code})" if getattr(error,"code",None) else "")+".") from None
+    watch.lap("freie Plätze")
     for s in slots:s["doctor"]=doctor_of(dav.cfg,s["title"],s["label"])
     # Urgent requests are shown in the colour the urgent raster has in the calendar.
     urgent_titles={v.strip().casefold() for v in kinds(dav.cfg)[urgent]["free_titles"]} if urgent else set()
@@ -1352,6 +1419,7 @@ def _search(ctx,days=None,override=None,double=None):
             w["lookup"]["drafts"]={o["id"]:hello+"\n\n"+dict(wording.DE,**words)["lookup_line"].format(when=when_text(o["start"],dav.zone,words)+(" ("+o["who"]+")" if o.get("who") else ""))+"\n\n"+words["bye"]
                                    for o in w["lookup"]["options"]}
     # The shortest confirmation time among the offered types applies to the whole offer.
+    watch.lap("Auswertung")
     deadline=(int(time.time())+min([lead_hours(dav.cfg,w["kind"]) for w in wants if w["options"]] or [dav.cfg["hold_hours"]])*3600)//60*60
     phrases=dict(wording.draft_phrases(info["lang"])) if any(w["options"] for w in wants) else {}
     if phrases:
@@ -1363,6 +1431,7 @@ def _search(ctx,days=None,override=None,double=None):
         # J69: a medical question is never answered; the draft gets the sentence of the practice.
         if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"],info["pregnancy"]!="none")
     callback=callback_of(ctx,dav,facts,int(today.timestamp()))
+    watch.lap("Telefon, Rückruf")
     return {"pregnancyInfo":preg["line"] if preg else "","callback":callback,"medical":facts.get("medical",""),"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
 
 def medical_sentence(cfg,lang,pregnant=False):
@@ -1512,7 +1581,8 @@ def release_cancel(ctx,index,choice):
             raise ValueError("Bei diesem Eintrag passt nur ein Teil des Namens; es kann eine andere Patientin sein. Bitte im Kalender prüfen und dort freigeben.")
         if out["refs"][choice]["start"]<=now:raise ValueError("Der Termin hat schon begonnen.")
         out=release_old(db,dav,out,choice,ctx.get("source",""),index,now)
-        if out["state"]=="freigegeben":queue_ack(db,ctx.get("source",""),index,ctx.get("sender",""),ctx.get("original",""),len(wants)>1 or wants[index].get("more") is not False,out["when"],now)
+        stored=out["refs"][choice].get("email","")
+        if out["state"]=="freigegeben":queue_ack(db,ctx.get("source",""),index,ctx.get("sender",""),ctx.get("original",""),len(wants)>1 or wants[index].get("more") is not False,out["when"],now,stored=stored)
     if out["state"]!="freigegeben":raise ValueError("Der Kalender hat die Freigabe abgelehnt (Eintrag geändert oder Serie). Bitte im Kalender prüfen.")
     return {"state":out["state"],"when":out["when"]}
 
@@ -1661,6 +1731,7 @@ def mail_status(source,mid="",subject=""):
                              {"sent":"Absage bestätigt","pending":"Bestätigung geht gleich hinaus","failed":"Bestätigung nicht gesendet – bitte antworten","skipped":"keine automatische Bestätigung (Sprache) – bitte antworten"}.get(r["ack"],"keine Bestätigung")+
                              (" · weitere Anliegen offen" if r["more"] else ""))
             elif r["state"]=="vorbei":parts.append("Absage nach Terminbeginn ("+r["old_when"]+") – nichts freigegeben")
+            elif r["state"]=="bestaetigung":parts.append("Absage für "+r["old_when"]+" angekündigt – Bestätigungslink an die im Termin hinterlegte Adresse; Termin bleibt bis zur Bestätigung")
             elif r["state"]=="verspaetung":parts.append("Verspätung gemeldet – Termin "+r["old_when"]+" markiert, nicht abgesagt · bitte antworten")
     return ("John: "+" | ".join(parts)) if parts else ""
 
@@ -1920,6 +1991,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
         return
     if not enabled() or not isinstance(picks,list) or not 1<=len(picks)<=10:raise ValueError("Terminauswahl ungültig.")
     dav=client(); cfg=dav.cfg
+    watch=Stopwatch("Senden",dav)
     if cfg["mode"]!="live":raise ValueError("Vorschau aktiv. Kalenderreservierungen sind ausgeschaltet.")
     now=int(time.time())
     deadlines=[p.get("deadline") for p in picks]
@@ -1933,6 +2005,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     # J73: the search staff just saw (at most two minutes old) checks which slots and wishes the browser may name; every
     # chosen slot is read fresh from the calendar right before it is held (ETag, If-Match), so nothing stale is booked.
     fresh=search(ctx,days,picks[0].get("override"),picks[0].get("double"))
+    watch.lap("Suche (gemerkt)")
     # After a reservation the remembered searches are out of date.
     _searches.clear()
     # A search over every raster (J46): the slots must count as free here too, or the reservation finds none. Also when
@@ -2009,6 +2082,8 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     with contextlib.closing(journal()) as db:
         existing=db.execute("SELECT 1 FROM offer WHERE source=? AND state NOT IN ('released','closed')",(ctx["source"],)).fetchone()
         if existing:raise ValueError("Für diese Mail ist bereits ein Angebot registriert. Kalenderstatus prüfen.")
+        # J78: the chosen slots are read from Nextcloud itself, never from the copy.
+        dav.fresh=True
         try:
             for nr,((p,w),start) in enumerate(zip(selected,times)):
                 # J64: a double appointment is "<first id>+<second id>"; both are read fresh from the calendar.
@@ -2016,6 +2091,8 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 around={x["id"]:x for x in dav.scan(start,start+(len(ids)+1)*cfg["slot_minutes"]*60)}
                 s=around.get(ids[0])
                 if not s or not all(i in around for i in ids):
+                    # J78: the copy was out of date; the next search loads the calendar again.
+                    __import__("caldav_slots").drop_copy("Platz beim Senden nicht mehr frei")
                     raise ValueError("Termin "+dt.datetime.fromtimestamp(start,dav.zone).strftime("%d.%m.%Y %H:%M")+(" (Doppeltermin)" if len(ids)==2 else "")+" ist im Kalender nicht mehr frei zu finden (belegt, gelöscht oder Raster geändert). Bitte neu suchen.")
                 if len(ids)==2:
                     second=around[ids[1]]
@@ -2066,10 +2143,13 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
             block=lambda part:html.escape(part).replace("\n","<br>\n")
             msg.add_alternative("<html><body>"+block(before)+offer_html(rows,dav.zone,words,contact_given,parseaddr(str(msg["From"]))[1],wording.full_name(parseaddr(str(msg["To"]))[0]))+("<p>"+block(gone.strip())+"</p>" if gone else "")+(waiting.html if waiting else "")+block(after)+"</body></html>",subtype="html")
             with db:db.executemany("UPDATE offer SET state='submitting' WHERE code=?",[(r["code"],) for r in rows])
+            watch.lap("Reservieren")
             try:yield accepted
             except Uncertain:
                 submitted=True
                 raise
+            finally:
+                watch.lap("Versand");watch.done()
         finally:
             if not submitted and waiting:waiting.abort()
             if not submitted:
@@ -2462,6 +2542,70 @@ def change_pairs(cfg,code,s,zone,words):
             (w["mv_link"],mail_link(own,w["mv_subject"]+" [VERLEGEN "+code+"]",wording.polite(w,w["mv_body"].format(when=when),"\n")))]
 
 _links={"next":0}
+
+CONFIRM_SUBJECT="Terminabsage bestätigen"
+
+def confirm_cancels(db,mailbox,now):
+    """J76: send the confirmation links that are asked, free the appointment on the answer from the address in the entry,
+    and let a link lapse when the appointment begins. Nothing to do: no mailbox, no calendar."""
+    from outbound import special
+    rows=db.execute("SELECT * FROM cancel_confirm WHERE state IN ('pending','sent')").fetchall()
+    if not rows:return
+    from zoneinfo import ZoneInfo
+    zone=ZoneInfo(settings()["timezone"])
+    for r in rows:
+        if r["until"]<=now:
+            with db:db.execute("UPDATE cancel_confirm SET state='expired' WHERE token=?",(r["token"],))
+            note("Angekündigte Absage für den Termin am "+dt.datetime.fromtimestamp(r["until"],zone).strftime("%d.%m.%Y %H:%M")
+                 +" wurde nicht bestätigt. Der Termin besteht weiter; bitte bei Bedarf nachfragen.",db,now)
+    rows=[r for r in rows if r["until"]>now]
+    if not rows:return
+    dav=None
+    with mailbox() as (c,cfg,drafts):
+        c.normalise_times=False
+        password=boxes.credential("password").rstrip("\r\n")
+        for r in [x for x in rows if x["state"]=="pending"]:
+            when=when_text_long(r["until"],zone)
+            words=dict(wording.DE,subject="Ihr Termin am "+dt.datetime.fromtimestamp(r["until"],zone).strftime("%d.%m.%Y")+": Absage bestätigen?")
+            line=("Wir haben eine Absage für Ihren Termin am "+when+" erhalten, allerdings nicht von dieser E-Mail-Adresse. "
+                  "Möchten Sie den Termin absagen, klicken Sie bitte auf „Absage bestätigen“ und senden Sie die vorbereitete Mail ab. "
+                  "Wenn nicht, brauchen Sie nichts zu tun: Ihr Termin bleibt bestehen.")
+            link=mail_link(sender_address(cfg["sender"]),CONFIRM_SUBJECT+" [ABSAGE-OK "+r["token"]+"]",wording.polite(words,words["cx_body"].format(when=when)))
+            try:
+                if r["address"].casefold()==FAX_ADDRESS:raise ValueError("Faxziel gesperrt.")
+                sent=special(c,b"\\sent",{"sent","gesendet","sent items","sent messages"})
+                msg=ack(cfg,password,r["address"],None,[line],words,links=[(line,[("Absage bestätigen",link)])])
+                if sent:c.append(sent,msg.as_bytes(),flags=[b"\\Seen"])
+                with db:db.execute("UPDATE cancel_confirm SET state='sent' WHERE token=?",(r["token"],))
+                print("Absage bestätigen: Link gesendet",flush=True)
+            except Exception as error:
+                print("Absage bestätigen:",type(error).__name__,flush=True)
+                with db:db.execute("UPDATE cancel_confirm SET state='failed' WHERE token=?",(r["token"],))
+                note("Angekündigte Absage: Der Bestätigungslink konnte nicht gesendet werden. Bitte die Patientin anrufen.",db,now)
+        open_rows={r["token"]:r for r in db.execute("SELECT * FROM cancel_confirm WHERE state='sent'")}
+        if not open_rows:return
+        c.select_folder("INBOX")
+        since=dt.datetime.fromtimestamp(now-14*86400).date()
+        for uid in c.search(["UNDELETED","SINCE",since,"SUBJECT","ABSAGE-OK"]):
+            data=c.fetch([uid],["BODY.PEEK[HEADER.FIELDS (SUBJECT FROM AUTO-SUBMITTED)]"]).get(uid)
+            if not data:continue
+            head=BytesParser(policy=policy.default).parsebytes(next(iter(v for k,v in data.items() if k.startswith(b"BODY")),b""))
+            token=next(iter(re.findall(r"\[ABSAGE-OK\s+([0-9A-F]{10})\s*\]",str(head.get("Subject","")))),"")
+            r=open_rows.get(token)
+            senders=head.get_all("From",[])
+            # Only from the address in the entry, only this token, only before the appointment begins.
+            if (not r or len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
+                    or senders[0].addresses[0].addr_spec.casefold()!=r["address"].casefold()
+                    or str(head.get("Auto-Submitted","no")).casefold()!="no"):continue
+            with db:
+                if db.execute("UPDATE cancel_confirm SET state='done' WHERE token=? AND state='sent'",(token,)).rowcount!=1:continue
+            dav=dav or client()
+            out={"state":"bestaetigung","when":"","raster":"","refs":{"x":json.loads(r["ref"])},"options":[]}
+            out=release_old(db,dav,out,"x",r["source"],r["idx"],now)
+            if out["state"]=="freigegeben":
+                queue_ack(db,r["source"],r["idx"],r["address"],"Absage",False,out["when"],now,stored=r["address"])
+                file_done(c,drafts,uid,"Absage bestätigt")
+            del open_rows[token]
 
 def link_changes(db,mailbox,now):
     """[ABSAGE code]: the appointment is freed at once, without the model, on the conditions of J31.
@@ -3394,6 +3538,10 @@ def sweep_cancellations():
                 with db:db.execute("DELETE FROM sync WHERE calendar=?",(name,))
                 continue
             complete=True
+            # J78: what changed in Nextcloud is read again into the copy; one request, only when a copy is loaded.
+            if hrefs:
+                try:dav.refresh_copy(name,hrefs)
+                except Exception as error:print("Kalenderkopie:",type(error).__name__,flush=True)
             for href in hrefs:
                 try:
                     done=dav.reset_cancelled(name,href)
@@ -3586,6 +3734,8 @@ def maintain(mailbox):
             except Exception as error:print("Freie Antwort:",type(error).__name__,flush=True)
             try:link_changes(db,mailbox,now)
             except Exception as error:print("Absage per Link:",type(error).__name__,flush=True)
+            try:confirm_cancels(db,mailbox,now)
+            except Exception as error:print("Absage bestätigen:",type(error).__name__,flush=True)
             try:followups(db,mailbox,now)
             except Exception as error:print("Nachtrag:",type(error).__name__,flush=True)
             try:nr_offers(db,mailbox,now)

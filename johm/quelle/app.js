@@ -327,10 +327,11 @@ function cancelView(w,index,source){
   const c=w.cancel||{},line=document.createElement("p");
   const texts={freigegeben:"Abgesagt und im Kalender freigegeben: "+c.when+".",vorbei:"Der Termin am "+c.when+" hat schon begonnen. Nichts freigegeben.",
     vorschau:"Vorschau: Der Termin würde freigegeben. Freigaben sind ausgeschaltet.",nicht_gefunden:"Termin im Kalender nicht gefunden. Bitte von Hand freigeben.",
+    bestaetigung:"Absage angekündigt für "+c.when+", aber nicht von der im Termin hinterlegten Adresse. John hat dorthin einen Bestätigungslink geschickt; der Termin bleibt bis zur Bestätigung. Nach Rücksprache können Sie ihn unten selbst freigeben.",
     gescheitert:"Freigabe vom Kalender abgelehnt (Eintrag geändert oder Serie). Bitte prüfen.",fehler:"Kalender nicht erreichbar. Bitte später erneut öffnen.",
     offen:"Termin nicht sicher gefunden. Bitte den richtigen freigeben:"};
   line.textContent=texts[c.state]||texts.fehler;box.append(line);
-  if(c.state==="offen"||c.state==="gescheitert"){
+  if(c.state==="offen"||c.state==="gescheitert"||c.state==="bestaetigung"){
     const weak=(c.options||[]).filter(o=>o.weak);
     if(weak.length){
       const hint=document.createElement("p");hint.className="hint";

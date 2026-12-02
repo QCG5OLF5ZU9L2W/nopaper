@@ -468,8 +468,11 @@ async def route(req):
         elif action in ("appointments","reading"):
             if action=="appointments" and not appointments.enabled():raise web.HTTPForbidden()
             def candidates():
+                began=time.monotonic()
                 with mailbox() as (c,cfg,folder):
                     ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+                # J77: time log, no content.
+                print(f"Zeit Mail holen: {int((time.monotonic()-began)*1000)} ms",flush=True)
                 if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
                 return reading.analyse(ctx) if action=="reading" else appointments.search(ctx,p.get("days"),p.get("override"),p.get("double"))
             value=await asyncio.to_thread(candidates)
@@ -806,7 +809,13 @@ async def calendar_worker(app):
                             await asyncio.to_thread(appointments.maintain,mailbox)
                             await asyncio.to_thread(appointments.sweep_cancellations)
                     except Exception as e: print("Kalenderprüfung:",type(e).__name__,flush=True)
-            await asyncio.sleep(30)
+            # J78: the calendar copy goes when the model goes.
+            try:await asyncio.to_thread(appointments.copy_housekeeping)
+            except Exception as e: print("Kalenderkopie:",type(e).__name__,flush=True)
+            # J78: interval of the background work from /admin (minutes), formerly 30 seconds.
+            try:minutes=int(appointments.settings().get("background_minutes",2))
+            except (ValueError,TypeError,OSError):minutes=2
+            await asyncio.sleep(60*min(max(minutes,1),15))
     task=asyncio.create_task(run())
     yield
     task.cancel()

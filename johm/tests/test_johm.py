@@ -349,7 +349,7 @@ class Suche(unittest.TestCase):
         wunsch = self.suche(tage=60)["wishes"][0]
         self.assertEqual(wunsch["options"], [])
         self.assertEqual(wunsch["coverage"]["state"], "beyond")
-        self.assertIn("nach der Suchgrenze (Obergrenze 60 Tage, gesucht bis 26.01.2027)", wunsch["coverage"]["text"])
+        self.assertIn("nach der Suchgrenze (Suchzeitraum 60 Tage, gesucht bis 25.01.2027)", wunsch["coverage"]["text"])  # J77: genau 60 Tage
         self.assertFalse(wunsch["waitlist"]["offer"])
         self.assertIn("nicht durchsucht", wunsch["waitlist"]["why"])
         self.assertIn("Wunschzeitraum nicht durchsucht", A.availability_answer({"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org"}, 60))
@@ -741,6 +741,61 @@ class Kalender(unittest.TestCase):
         self.dav.scan(platz_vp["start"] - 86400, platz_vp["start"] + 3 * 86400)
         self.assertEqual(self.dav.planned, {("2027-02-04", "kv:", "A"), ("2027-02-05", "termin:", "A")})
 
+    def test_kalenderkopie_im_arbeitsspeicher(self):
+        # J78: einmal laden, danach aus der Kopie; Reservierungen lesen Nextcloud; Geschriebenes wird nachgelesen.
+        C.drop_copy()
+        tag = (dt.datetime.now(ZONE) + dt.timedelta(days=3)).strftime("%Y%m%d")
+        objekte = {"/remote.php/dav/calendars/praxis/termine_a/frei.ics": f"UID:f1\r\nDTSTART:{tag}T090000\r\nDTEND:{tag}T091500\r\nSUMMARY:Termin:",
+                   "/remote.php/dav/calendars/praxis/termine_a/weg.ics": f"UID:f2\r\nDTSTART:{tag}T100000\r\nDTEND:{tag}T101500\r\nSUMMARY:Termin: Erika Beispiel"}
+        anfragen = []
+        antwort = lambda href: ("<d:response><d:href>" + href + "</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:getetag>\"1\"</d:getetag><c:calendar-data>"
+                                + ("BEGIN:VEVENT\r\n" + objekte[href] + "\r\nEND:VEVENT").replace("&", "&amp;").replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>")
+
+        def anfrage(methode, url, body=None, headers=None):
+            if methode == "REPORT" and url.endswith("termine_a/"):
+                art = "einzeln" if b"calendar-multiget" in body else "alle"
+                anfragen.append(art)
+                hrefs = [h for h in objekte if h.encode() in body] if art == "einzeln" else list(objekte)
+                return ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + "".join(antwort(h) for h in hrefs) + "</d:multistatus>").encode(), {}
+            if methode == "REPORT":
+                return b'<d:multistatus xmlns:d="DAV:"></d:multistatus>', {}
+            if methode == "PUT":
+                return b"", {}
+            raise AssertionError(methode)
+        self.dav.request = anfrage
+        self.dav.cfg = dict(CFG, calendar_copy="an")
+        jetzt = int(time.time())
+        erste = self.dav.scan(jetzt, jetzt + 14 * 86400)
+        self.assertEqual(([s["title"] for s in erste], anfragen), (["termin:"], ["alle"]))
+        zweite = self.dav.scan(jetzt + 86400, jetzt + 10 * 86400)                   # aus der Kopie, keine Anfrage
+        self.assertEqual((len(zweite), anfragen), (1, ["alle"]))
+        self.dav.scan(jetzt, jetzt + 14 * 86400, held="X")                          # Reservierung: immer Nextcloud
+        self.assertEqual(anfragen, ["alle", "alle"])
+        # John schreibt den freien Platz: nur dieser Eintrag wird nachgelesen.
+        objekte["/remote.php/dav/calendars/praxis/termine_a/frei.ics"] = objekte["/remote.php/dav/calendars/praxis/termine_a/frei.ics"].replace("SUMMARY:Termin:", "SUMMARY:Termin: Max Muster")
+        self.dav.after_write(self.dav.collection("termine_a") + "frei.ics")          # steht für das PUT in request()
+        self.assertEqual(anfragen, ["alle", "alle", "einzeln"])
+        self.assertEqual(self.dav.scan(jetzt, jetzt + 14 * 86400), [])
+        # Außerhalb des Zeitraums der Kopie (vor gestern): direkt bei Nextcloud.
+        self.dav.scan(jetzt - 10 * 86400, jetzt)
+        self.assertEqual(anfragen[-1], "alle")
+        # Verworfen zusammen mit dem Modell: Ollama meldet kein geladenes Modell.
+        import urllib.request
+        alt = urllib.request.urlopen
+
+        class Ollama(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+        try:
+            urllib.request.urlopen = lambda url, timeout=0: Ollama(b'{"models": [{"name": "x"}]}')
+            A.copy_housekeeping()
+            self.assertNotEqual(C._COPY, {})
+            urllib.request.urlopen = lambda url, timeout=0: Ollama(b'{"models": []}')
+            A.copy_housekeeping()
+            self.assertEqual(C._COPY, {})
+        finally:
+            urllib.request.urlopen = alt
+
     def test_visitplan_eintraege_setzt_die_absage_im_titel_nie_zurueck(self):
         self.eintrag("SUMMARY:ABSAGEN · KV: Erika Muster", "X-VISITPLAN-KIND:slot", "X-VISITPLAN-STATE:cancel")
         self.assertEqual(self.dav.reset_cancelled("termine_a", self.href), [])
@@ -1124,13 +1179,20 @@ class Mailadresse(unittest.TestCase):
                   dict(start=start + 3600, end=start + 4500, title="Termin: Max Muster", calendar="A", raster=True, free=False, path="termine_a", href="/b.ics", email="")]
         dav = types.SimpleNamespace(zone=ZONE, agenda=lambda a, b: [dict(z) for z in zeilen if a <= z["start"] < b])
         jetzt = stempel(2027, 2, 1, 9, 0)
-        # Absender ohne Namen: nur die Adresse; sicher, weil genau ein Termin sie trägt.
+        # J76: die Adresse allein ist nicht sicher (nur ein Hinweis); mit Nachname schon.
         gefunden, sicher = A.locate(dav, "", "", [], jetzt, "Erika@Example.org")
-        self.assertEqual((len(gefunden), sicher["title"]), (1, "Termin: Erika Beispiel"))
+        self.assertEqual((len(gefunden), sicher), (1, None))
+        gefunden, sicher = A.locate(dav, "", "", ["beispiel"], jetzt, "Erika@Example.org")
+        self.assertEqual((sicher["title"], sicher["confirm"]), ("Termin: Erika Beispiel", False))
+        # Vor- und Nachname passen, die Adresse im Termin ist eine andere: nur mit Bestätigungslink.
+        gefunden, sicher = A.locate(dav, "", "", ["erika", "beispiel"], jetzt, "fremd@example.org")
+        self.assertEqual((sicher["title"], sicher["confirm"]), ("Termin: Erika Beispiel", True))
+        # Ohne Adresse im Termin (von Hand eingetragen): Vor- und Nachname genügen wie bisher.
+        self.assertFalse(A.locate(dav, "", "", ["max", "muster"], jetzt, "fremd@example.org")[1]["confirm"])
         # Andere Adresse und kein Name: nichts.
         self.assertEqual(A.locate(dav, "", "", [], jetzt, "fremd@example.org"), ([], None))
         # Am genannten Tag ebenso.
-        self.assertEqual(A.locate(dav, "2027-02-04", "10:15", [], jetzt, "erika@example.org")[1]["href"], "/a.ics")
+        self.assertEqual(A.locate(dav, "2027-02-04", "10:15", ["beispiel"], jetzt, "erika@example.org")[1]["href"], "/a.ics")
 
 
 class Antworten(unittest.TestCase):
@@ -1246,7 +1308,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark", "phone_fixed"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark", "phone_fixed", "cancel_confirm"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -3021,7 +3083,7 @@ class Absagen(unittest.TestCase):
         A.time = types.SimpleNamespace(time=JETZT.timestamp, monotonic=time.monotonic)
         A.offered_before = lambda ctx: set()
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt", "cancel_ack", "late_mark"):
+            for tabelle in ("cancel_mail", "notice", "inbox_seen", "offer", "receipt", "cancel_ack", "late_mark", "cancel_confirm"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -3029,10 +3091,10 @@ class Absagen(unittest.TestCase):
         for name, wert in self.alt.items():
             setattr(A, name, wert)
 
-    def eintrag(self, titel, *teile, nr=None):
+    def eintrag(self, titel, *teile, nr=None, email=""):
         start = stempel(*teile)
         self.zeilen.append(dict(start=start, end=start + 900, title=titel, calendar="A", raster=True, free=titel.endswith(":"),
-                                path="termine_a", href=f"/{nr or len(self.zeilen)}.ics"))
+                                path="termine_a", href=f"/{nr or len(self.zeilen)}.ics", email=email))
 
     def verspaetung(self):
         return dict(A.blank_wish("Absenderin"), kind="manuell", action="verspaetet", more=True, said={"day": 0, "month": 0, "from": "", "to": ""})
@@ -3126,7 +3188,7 @@ class Absagen(unittest.TestCase):
         self.assertEqual(self.freigaben, [])
 
     def test_sicherer_treffer_wird_sofort_freigegeben(self):
-        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20, email="e@example.org")
         self.eintrag("Termin: Max Muster", 2026, 11, 27, 14, 20)
         self.eintrag("Termin:", 2026, 11, 27, 16, 0)
         self.wuensche = [self.absage(27, 11, "14:20")]
@@ -3276,9 +3338,9 @@ class Absagen(unittest.TestCase):
 
     # --- Im Hintergrund, beim Eingang der Mail
 
-    def eingang(self, text, absender="Erika Beispiel <erika@example.org>", anhang=False):
+    def eingang(self, text, absender="Erika Beispiel <erika@example.org>", anhang=False, betreff="Termin heute"):
         nachricht = EmailMessage(policy=policy.default)
-        nachricht["From"], nachricht["To"], nachricht["Message-ID"], nachricht["Subject"] = absender, "praxis@example.org", "<frei@example.org>", "Termin heute"
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"], nachricht["Subject"] = absender, "praxis@example.org", "<frei@example.org>", betreff
         nachricht.set_content(text)
         if anhang:
             nachricht.add_attachment(b"%PDF", maintype="application", subtype="pdf", filename="befund.pdf")
@@ -3308,8 +3370,9 @@ class Absagen(unittest.TestCase):
         def postfach():
             yield Postfach(), {"sender": "praxis@example.org", "host": "mail.example.org", "username": "praxis@example.org"}, "Entwürfe"
 
-        def bestaetigung(cfg, password, recipient, mid, lines, words):
+        def bestaetigung(cfg, password, recipient, mid, lines, words, links=None):
             test.bestaetigungen.append((recipient, lines, words["subject"]))
+            test.links = links
             return EmailMessage()
         A.ack = bestaetigung
         ausgang = sys.modules["outbound"]
@@ -3332,7 +3395,7 @@ class Absagen(unittest.TestCase):
             A.cancel_incoming(db, postfach, int(JETZT.timestamp()))
 
     def test_absage_wird_beim_eingang_freigegeben_beantwortet_und_abgelegt(self):
-        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20, email="erika@example.org")
         postfach = self.eingang("Hallo Praxisteam,\nmein Termin heute um 14:20 Uhr klappt nicht, ich sage ihn hiermit ab.\nGruß\nErika Beispiel")
         self.modellantwort()
         self.hintergrund(postfach)
@@ -3366,7 +3429,7 @@ class Absagen(unittest.TestCase):
         self.assertEqual(zurueck, [stempel(2026, 11, 27, 13, 15)])
 
     def test_weiteres_anliegen_freigabe_ja_antwort_und_ablage_nein(self):
-        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20, email="erika@example.org")
         postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab. Und wäre ein Überweisungsschein möglich?")
         self.modellantwort(weitere=True)
         self.hintergrund(postfach)
@@ -3376,15 +3439,45 @@ class Absagen(unittest.TestCase):
         self.assertEqual(A.mail_status("7-5"), "John: Termin 27.11.2026 14:20 abgesagt und im Kalender freigegeben · Absage bestätigt · weitere Anliegen offen")
 
         self.setUp()
+        # J76: von Hand eingetragen (keine Adresse im Termin): frei wie bisher, aber keine Bestätigung mit Termindaten.
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
         postfach = self.eingang("Bitte sagen Sie meinen Termin heute um 14:20 Uhr ab.", anhang=True)
         self.modellantwort()
         self.hintergrund(postfach)
-        self.assertEqual((len(self.freigaben), len(self.bestaetigungen), self.ablage), (1, 1, []))
+        self.assertEqual((len(self.freigaben), len(self.bestaetigungen), self.ablage), (1, 0, []))
+        self.assertTrue(any("keine Bestätigung an die Patientin (keine Adresse im Termin)" in h for h in self.hinweise()))
+
+    def test_fremde_adresse_nur_mit_bestaetigungslink(self):
+        # J76: Name passt, Absender ist nicht die Adresse im Termin: nichts frei, Link an die hinterlegte Adresse.
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20, email="erika@example.org")
+        postfach = self.eingang("Hallo,\nich sage meinen Termin heute um 14:20 Uhr ab.\nErika Beispiel", absender="Erika Beispiel <fremd@example.org>")
+        self.modellantwort()
+        self.hintergrund(postfach)
+        self.assertEqual((self.freigaben, self.bestaetigungen), ([], []))
+        self.assertTrue(any("Bestätigungslink an die hinterlegte Adresse" in h for h in self.hinweise()))
+        jetzt = int(JETZT.timestamp())
+        with contextlib.closing(A.journal()) as db:
+            zeile = db.execute("SELECT token, address, state FROM cancel_confirm").fetchone()
+            self.assertEqual((zeile["address"], zeile["state"]), ("erika@example.org", "pending"))
+            A.confirm_cancels(db, postfach, jetzt)
+            self.assertEqual(self.bestaetigungen[0][0], "erika@example.org")                # nie an die fremde Adresse
+            self.assertIn("nicht von dieser E-Mail-Adresse", self.bestaetigungen[0][1][0])
+            self.assertIn("ABSAGE-OK%20" + zeile["token"], self.links[0][1][0][1])
+            # Antwort mit dem Code, aber von der fremden Adresse: nichts.
+            fremd = self.eingang("Absage", absender="fremd@example.org", betreff="Terminabsage bestätigen [ABSAGE-OK " + zeile["token"] + "]")
+            A.confirm_cancels(db, fremd, jetzt)
+            self.assertEqual(self.freigaben, [])
+            # Von der hinterlegten Adresse: frei, Bestätigung nur an diese Adresse, Mail abgelegt.
+            echt = self.eingang("Absage", absender="erika@example.org", betreff="Terminabsage bestätigen [ABSAGE-OK " + zeile["token"] + "]")
+            A.confirm_cancels(db, echt, jetzt)
+            self.assertEqual(len(self.freigaben), 1)
+            self.assertEqual(tuple(db.execute("SELECT address, state FROM cancel_ack").fetchone()), ("erika@example.org", "pending"))
+            self.assertEqual(db.execute("SELECT state FROM cancel_confirm").fetchone()[0], "done")
+            self.assertTrue(self.ablage)
 
     def test_verhinderung_ist_absage_plus_neuer_wunsch(self):
         # J59: „ist mir … dazwischengekommen“ – die Verlegung wird zur Absage, die sofort gilt, und zu einem neuen Wunsch.
-        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
+        self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20, email="erika@example.org")
         postfach = self.eingang("Guten Tag,\nich habe heute um 14:20 Uhr einen Termin zur Kontrolle, nun ist mir aber ein Arbeitstermin dazwischen gekommen.\nGruß")
         self.modellantwort(aktion="verschieben", art="allgemein", von="14:00", bis="15:00")
         self.hintergrund(postfach)
