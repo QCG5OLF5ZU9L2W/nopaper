@@ -749,6 +749,30 @@ class Kalender(unittest.TestCase):
         self.assertIsNone(self.dav.year_of({"path": "x", "label": "A 2027"}))
         self.assertEqual(self.dav.year_of({"path": "x", "label": "A", "year": 2026}), 2026)
 
+    def test_nummernsuche_aus_der_kopie(self):
+        # 0.10.31: J66 fragt neun Abschnitte über 18 Monate; aus der Kopie ist das eine einzige Anfrage je Kalender.
+        C.drop_copy()
+        tag = (dt.datetime.now(ZONE) - dt.timedelta(days=100)).strftime("%Y%m%d")
+        eintrag = (f"BEGIN:VEVENT\r\nUID:k1\r\nDTSTART:{tag}T090000\r\nDTEND:{tag}T091500\r\nSUMMARY:Termin: Erika Beispiel\r\n"
+                   "DESCRIPTION:Telefon: 0151 2345678\\nSMS-Erinnerung: ja\\nE-Mail: erika@example.org\r\nEND:VEVENT")
+        gefragt = []
+
+        def anfrage(methode, url, body=None, headers=None):
+            gefragt.append(url)
+            zeile = ("<d:response><d:href>/remote.php/dav/calendars/praxis/termine_a/k1.ics</d:href><d:propstat><d:status>HTTP/1.1 200 OK</d:status><d:prop><d:getetag>\"1\"</d:getetag><c:calendar-data>"
+                     + eintrag.replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>") if url.endswith("termine_a/") else ""
+            return ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + zeile + "</d:multistatus>").encode(), {}
+        dav = C.DAV(dict(CFG, calendar_copy="an"), "geheim")
+        dav.request = anfrage
+        jetzt = int(time.time())
+        treffer = []
+        for schritt in range(9):
+            a = jetzt - 365 * 86400 + schritt * 61 * 86400
+            treffer += dav.contacts(a, a + 61 * 86400)
+        self.assertEqual([t["phone"] for t in treffer], ["0151 2345678"])                  # genau einmal, im richtigen Abschnitt
+        self.assertEqual(len([u for u in gefragt if u.endswith("termine_a/")]), 1)
+        C.drop_copy()
+
     def test_leeres_fenster_wird_direkt_nachgelesen(self):
         # 0.10.30: Jahresfilter falsch eingetragen (2027) – John liest trotzdem alles direkt und findet den Dezember.
         C.drop_copy()
