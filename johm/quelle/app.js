@@ -501,6 +501,10 @@ async function loadCalendar(source,days,override,double){
             el("calstatus").textContent="Dieser Platz ist bereits für einen anderen Terminwunsch markiert.";return;
           }
           const selected=!picks.has(option.id);
+          // J79: a slot counts once, also as half of a double appointment ("<id1>+<id2>").
+          const parts=new Set(option.id.split("+"));
+          const clash=selected&&[...picks.values()].find(r=>r.id.split("+").some(x=>parts.has(x)));
+          if(clash){el("calstatus").textContent="Dieser Platz ist schon gewählt"+(clash.person&&clash.person!==w.person?" (für „"+clash.person+"“)":"")+". Bitte einen anderen Platz wählen.";return;}
           if(selected && picks.size>=10){el("calstatus").textContent="Maximal zehn Plätze pro Angebot.";return;}
           let base;
           try{base=editableBase();}catch(e){notice(e.message);return;}
