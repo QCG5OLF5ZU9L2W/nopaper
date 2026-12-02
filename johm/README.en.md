@@ -88,7 +88,7 @@ important ones:
 | `pregnancy_info_url`, `pregnancy_info_text` | Optional: link for pregnant patients asking about behaviour, nutrition or sport, and the sentence for it with `{link}` (J70). Empty = no link; `medical_reply` applies. |
 | `calendar_copy` | Calendar copy in memory (J78, J82): loaded at service start and nightly from 3 a.m., kept current in the background; `an` (default; search from the copy), `probe` (Nextcloud counts as well, differences logged; slow), `aus`. |
 | `background_minutes` | Background check every n minutes, 1–15, default 2 (J78). |
-| `rules_path` | Practice rule book (J89): folder of the Nextcloud collective in the account's files, default `Kollektive/Praxis/Praxis-Regelwerk`, empty = off. |
+| `rules_path` | Practice rule book (J89): folder of the Nextcloud collective in the account's files, default `.Kollektive/Praxis/Praxis-Regelwerk`, empty = off. |
 | `double_extras` | Optional: words for extras that need a double appointment, e.g. `["Brustultraschall"]` (J64). Empty = John never proposes one by itself; staff can still choose it. |
 | `privacy_url` | Optional: the practice's privacy notice (https), linked in every mail John writes itself (J56). |
 | `fachgebiet` | Optional: the practice's speciality; helps the reading aid judge urgency (J42). |

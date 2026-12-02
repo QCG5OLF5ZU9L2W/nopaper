@@ -948,7 +948,7 @@ class Kalender(unittest.TestCase):
         dav.request = anfrage
         aus = io.StringIO()
         with contextlib.redirect_stdout(aus):
-            teil = R.prompt_for(dav, {"rules_path": "Kollektive/Praxis/Praxis-Regelwerk"}, "In welchem Abstand sollten Vorsorgeuntersuchungen in der Schwangerschaft sein?")
+            teil = R.prompt_for(dav, {"rules_path": ".Kollektive/Praxis/Praxis-Regelwerk"}, "In welchem Abstand sollten Vorsorgeuntersuchungen in der Schwangerschaft sein?")
         self.assertIn("[SS-02] Vorsorgeuntersuchungen: Alle 4 Wochen", teil)
         self.assertNotIn("SS-04", teil)                                             # nicht freigegeben
         self.assertNotIn("NS-02", teil)                                             # passt nicht zur Frage
@@ -958,7 +958,7 @@ class Kalender(unittest.TestCase):
         # Ohne passende Regel: kurz sagen, nichts erfinden. Unverändertes ETag: kein GET.
         R._state["checked"] = 0.0
         with contextlib.redirect_stdout(io.StringIO()):
-            leer = R.prompt_for(dav, {"rules_path": "Kollektive/Praxis/Praxis-Regelwerk"}, "Wann kommt das Labor?")
+            leer = R.prompt_for(dav, {"rules_path": ".Kollektive/Praxis/Praxis-Regelwerk"}, "Wann kommt das Labor?")
         self.assertIn("Dazu steht keine Regel im Regelwerk", leer)
         self.assertEqual(gefragt[3:], ["PROPFIND"])
         self.assertEqual(R.prompt_for(dav, {"rules_path": ""}, "egal"), "")       # aus

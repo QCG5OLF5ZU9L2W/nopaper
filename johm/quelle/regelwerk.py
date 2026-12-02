@@ -12,7 +12,7 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 
 D = "{DAV:}"
-DEFAULT_PATH = "Kollektive/Praxis/Praxis-Regelwerk"
+DEFAULT_PATH = ".Kollektive/Praxis/Praxis-Regelwerk"
 ROW = re.compile(r"^\|\s*([A-Z]{1,4}-\d{1,3})\s*\|(.*)\|\s*$")
 OPEN = {"", "offen", "-", "–", "nein", "entwurf"}
 STOP = {"der", "die", "das", "und", "oder", "ein", "eine", "einen", "einem", "einer", "in", "im", "am", "an", "auf", "bei", "mit", "nach",

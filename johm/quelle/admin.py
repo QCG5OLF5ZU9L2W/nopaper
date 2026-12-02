@@ -125,9 +125,9 @@ def validate(cfg):
     minutes = cfg.get("background_minutes", 2)
     if type(minutes) is not int or not 1 <= minutes <= 15:
         fail("Hintergrundprüfung: 1 bis 15 Minuten.")
-    rules = cfg.get("rules_path", "Kollektive/Praxis/Praxis-Regelwerk")
+    rules = cfg.get("rules_path", ".Kollektive/Praxis/Praxis-Regelwerk")
     if not isinstance(rules, str) or len(rules) > 200 or any(ord(ch) < 32 for ch in rules) or ".." in rules.split("/"):
-        fail("Regelwerk: Ordner in den Dateien des Kontos, z. B. Kollektive/Praxis/Praxis-Regelwerk, höchstens 200 Zeichen, ohne „..“.")
+        fail("Regelwerk: Ordner in den Dateien des Kontos, z. B. .Kollektive/Praxis/Praxis-Regelwerk, höchstens 200 Zeichen, ohne „..“.")
     link = cfg.get("pregnancy_info_url", "")
     if not isinstance(link, str) or len(link) > 300 or (link and not re.fullmatch(r"https://[^\s<>\"']+", link)):
         fail("Infolink Schwangerschaft: eine Adresse, die mit https:// beginnt, höchstens 300 Zeichen.")

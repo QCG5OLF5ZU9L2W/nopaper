@@ -81,7 +81,7 @@ gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „
 | `pregnancy_info_url`, `pregnancy_info_text` | Optional: Link für Schwangere mit Fragen zu Verhalten, Ernährung oder Sport, und der Satz dazu mit `{link}` (J70). Leer = kein Link, dann gilt `medical_reply`. |
 | `calendar_copy` | Kalenderkopie im Arbeitsspeicher (J78, J82): beim Dienststart und nachts ab 3 Uhr geladen, im Hintergrund aktuell gehalten; `an` (Vorgabe; Suche aus der Kopie), `probe` (Nextcloud zählt zusätzlich, Abweichungen ins Protokoll; langsam), `aus`. |
 | `background_minutes` | Hintergrundprüfung alle n Minuten, 1–15, Vorgabe 2 (J78). |
-| `rules_path` | Regelwerk der Praxis (J89): Ordner des Nextcloud-Kollektivs in den Dateien des Kontos, Vorgabe `Kollektive/Praxis/Praxis-Regelwerk`, leer = aus. |
+| `rules_path` | Regelwerk der Praxis (J89): Ordner des Nextcloud-Kollektivs in den Dateien des Kontos, Vorgabe `.Kollektive/Praxis/Praxis-Regelwerk`, leer = aus. |
 | `double_extras` | Optional: Wörter für Zusätze, die einen Doppeltermin brauchen, z. B. `["Brustultraschall"]` (J64). Leer = John schlägt von sich aus keinen vor; die MFA kann ihn trotzdem wählen. |
 | `privacy_url` | Optional: Adresse der Datenschutzhinweise der Praxis (https). Erscheint unter dem KI-Hinweis jeder Mail, die John selbst schreibt (J56). |
 | `visitplan_types` | Optional: Terminart von johm → Kürzel in VisitPlan für die Nachrückliste (J48), z. B. `{"vorsorge": "KV"}`. Ohne Eintrag nimmt John das Kürzel, das als freies Raster der Terminart eingetragen ist. Das Konto braucht in Nextcloud Bearbeitungsrecht auf die Nachrücklisten der Behandler. |
