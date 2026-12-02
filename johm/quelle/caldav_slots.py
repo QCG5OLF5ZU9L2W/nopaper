@@ -287,10 +287,14 @@ class DAV:
         """The span one copy of a calendar holds: from yesterday (a year back for phone numbers) to the upper limit of the
         search (at least half a year ahead for cancellations), within the calendar's year (J77). None: not from a copy."""
         today=datetime.now(self.zone).replace(hour=0,minute=0,second=0,microsecond=0)
-        # 0.10.29: only the search window of /admin (plus a day each side); a phone lookup a year back stays at Nextcloud.
-        if not expand:return None
-        a=int((today-timedelta(days=1)).timestamp())
-        b=int((today+timedelta(days=int(self.cfg.get("max_days_mfa",90))+2)).timestamp())
+        # 0.10.29: the search window of /admin (plus a day each side). 0.10.31: the phone lookup (J66) a year back and half
+        # a year ahead, entries as stored (no series worked out), loaded once like the rest.
+        if expand:
+            a=int((today-timedelta(days=1)).timestamp())
+            b=int((today+timedelta(days=int(self.cfg.get("max_days_mfa",90))+2)).timestamp())
+        else:
+            a=int((today-timedelta(days=367)).timestamp())
+            b=int((today+timedelta(days=190)).timestamp())
         year=self.year_of(self.calendars[name])
         if year:
             a=max(a,int(datetime(year,1,1,tzinfo=self.zone).timestamp()));b=min(b,int(datetime(year+1,1,1,tzinfo=self.zone).timestamp()))
@@ -320,7 +324,7 @@ class DAV:
         local=[]
         with _LOCK:rows=list(hit["rows"].items())
         for href,(etag,evs) in rows:
-            inside=[ev for ev in evs if overlaps(ev,self.zone,start,end)] if expand else evs
+            inside=[ev for ev in evs if (not expand and any(k in ev for k in ("RRULE","RDATE"))) or overlaps(ev,self.zone,start,end)]
             if inside:local.append((href,etag,inside))
         if mode=="probe":
             direct=self._report(name,start,end,expand)
