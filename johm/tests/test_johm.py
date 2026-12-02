@@ -3270,6 +3270,36 @@ class ChatWerkzeug(unittest.TestCase):
         self.assertEqual(self.W.linked("08:30", "javascript:alert(1)"), "08:30")
         self.assertEqual(self.W.linked("08:30", "https://x.example.org/a)(b"), "08:30")
 
+    def test_tabelle_mit_links_fuer_open_webui(self):
+        # J95: Open WebUI zeigt die Tabelle selbst an (Rich UI); jede Uhrzeit ist ein Link, Text wird maskiert.
+        class Antwort:
+            def __init__(self, content, headers):
+                self.content, self.headers = content, headers
+        modul = types.ModuleType("fastapi.responses")
+        modul.HTMLResponse = Antwort
+        alt = {k: sys.modules.get(k) for k in ("fastapi", "fastapi.responses")}
+        sys.modules["fastapi"], sys.modules["fastapi.responses"] = types.ModuleType("fastapi"), modul
+        try:
+            zeilen = [{"day": "Mo 04.01.2027", "day_link": "https://nc.example.org/index.php/apps/calendar/timeGridDay/2027-01-04", "doctor": "Dr. Muster",
+                       "raster": "sKV:", "time": "08:15", "link": "https://nc.example.org/x/edit/full/QUJD/next", "title": "sKV:", "free": True, "minutes": 15},
+                      {"day": "Mo 04.01.2027", "day_link": "", "doctor": "Dr. Muster", "raster": "sKV:", "time": "08:30", "link": "javascript:alert(1)",
+                       "title": "sKV:", "free": True, "minutes": 15}]
+            gruppen = self.W.grouped(zeilen, True)
+            seite = self.W.table_page("Kopf <b>", gruppen, True)
+            self.assertEqual(seite.headers, {"Content-Disposition": "inline"})
+            self.assertIn('<a href="https://nc.example.org/x/edit/full/QUJD/next" target="_blank" rel="noopener noreferrer">08:15</a>', seite.content)
+            self.assertNotIn("javascript", seite.content)
+            self.assertIn("08:30", seite.content)
+            self.assertIn("Kopf &lt;b&gt;", seite.content)
+            self.assertEqual(self.W.plain_lines(gruppen, True), ["Mo 04.01.2027 · Dr. Muster · sKV: 08:15, 08:30"])
+        finally:
+            for k, v in alt.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        self.assertIsNone(self.W.table_page("Kopf", {}, True))                     # ohne Open WebUI: Text mit Links
+
     def test_eintrag_tag_und_uhrzeit(self):
         heute = dt.date(2026, 11, 27)
         self.assertEqual(self.W.one_day("14.01.26", heute).isoformat(), "2026-01-14")
