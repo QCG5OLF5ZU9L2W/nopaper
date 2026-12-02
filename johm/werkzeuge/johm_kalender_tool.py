@@ -1,7 +1,7 @@
 """
 title: Praxiskalender (Johm)
 author: Praxis
-version: 3.3
+version: 3.4
 description: Liest den Nextcloud-Praxiskalender über Johm, trägt nach Bestätigung im Dialog Patientinnen und Patienten in freie Plätze ein und gibt Termine wieder frei.
 """
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -174,11 +174,12 @@ def table_page(head, groups, free_only):
             return ""
         date = day.split(" ", 1)[-1]
         options = "".join(f"<option>{e(t)}</option>" for t in times)
-        return (f'<form class=f data-day="{e(date)}" data-doctor="{e(doctor)}" data-raster="{e(raster.rstrip(":"))}">'
-                + (f"<select name=t>{options}</select>" if len(times) > 1 else f'<input type=hidden name=t value="{e(times[0])}">')
-                + '<input name=n placeholder="Vor- und Nachname" maxlength=80 required>'
-                  '<input name=p placeholder="Telefon (optional)" maxlength=30 inputmode=tel>'
-                  '<button>Eintragen</button><span class=m></span></form>')
+        # No <form>: Open WebUI's sandbox has no allow-forms, so a form submit is dropped before any event fires.
+        return (f'<div class=f data-day="{e(date)}" data-doctor="{e(doctor)}" data-raster="{e(raster.rstrip(":"))}">'
+                + (f"<select class=t>{options}</select>" if len(times) > 1 else f'<input type=hidden class=t value="{e(times[0])}">')
+                + '<input class=n placeholder="Vor- und Nachname" maxlength=80>'
+                  '<input class=p placeholder="Telefon (optional)" maxlength=30 inputmode=tel>'
+                  '<button type=button>Eintragen</button><span class=m></span></div>')
     body = []
     for (day, doctor, kind), items in groups.items():
         day_link = day_link_of(items)
@@ -192,19 +193,21 @@ def table_page(head, groups, free_only):
                             f"<td class=t>{a(r['time'], r.get('link'))} ({r['minutes']} Min) · {'frei' if r['free'] else 'belegt'}"
                             f"{form(day, doctor, r['raster'], [r['time']]) if r['free'] else ''}</td></tr>")
     script = (
-        "<script>document.querySelectorAll('form.f').forEach(function(f){f.addEventListener('submit',function(ev){ev.preventDefault();"
+        "<script>document.querySelectorAll('div.f').forEach(function(f){var b=f.querySelector('button');"
+        "f.querySelectorAll('input').forEach(function(i){i.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();b.click();}});});"
+        "b.addEventListener('click',function(){"
         "var clean=function(v,re,max){return (v||'').replace(/\\s+/g,' ').trim().replace(re,'').slice(0,max)};"
-        "var n=clean(f.n.value,/[^\\p{L}\\p{M} .'-]/gu,80),p=clean(f.p.value,/[^0-9+()\\/ -]/g,30),t=f.t.value,m=f.querySelector('.m');"
+        "var n=clean(f.querySelector('.n').value,/[^\\p{L}\\p{M} .'-]/gu,80),p=clean(f.querySelector('.p').value,/[^0-9+()\\/ -]/g,30),t=f.querySelector('.t').value,m=f.querySelector('.m');"
         "if(n.split(' ').filter(Boolean).length<2){m.textContent=' Bitte Vor- und Nachnamen eingeben.';return;}"
         "var d=f.dataset,text='Trage '+n+' am '+d.day+' um '+t+' Uhr bei '+d.doctor+' im Raster '+d.raster+' ein'+(p?', Telefon '+p:'')+'.';"
         "window.parent.postMessage({type:'input:prompt:submit',text:text},'*');"
-        "m.textContent=' Auftrag an den Chat geschickt. Bitte im Chat bestätigen.';f.querySelector('button').disabled=true;});});</script>")
+        "m.textContent=' Auftrag an den Chat geschickt. Bitte im Chat bestätigen.';b.disabled=true;});});</script>")
     page = ("<!doctype html><html><head><meta charset=utf-8><style>"
             "body{font:14px system-ui,sans-serif;margin:0;padding:4px;color:#222;background:transparent}"
             "p{margin:0 0 6px;color:#555}table{border-collapse:collapse;width:100%}td,th{padding:4px 8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}"
             "td.t a{display:inline-block;margin:0 6px 2px 0}a{color:#0b5cad}"
-            "form.f{margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}form.f input,form.f select,form.f button{font:inherit;padding:2px 6px}"
-            "form.f input[name=n]{min-width:12em}form.f input[name=p]{width:9em}.m{color:#555}"
+            "div.f{margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}div.f input,div.f select,div.f button{font:inherit;padding:2px 6px}"
+            "div.f input.n{min-width:12em}div.f input.p{width:9em}.m{color:#555}"
             "@media (prefers-color-scheme:dark){body{color:#ddd}td,th{border-color:#444}a{color:#7ab7ff}p,.m{color:#aaa}}"
             f"</style></head><body><p>{e(head)} Klick auf eine Uhrzeit öffnet den Eintrag in Nextcloud. "
             "Eintragen: Uhrzeit wählen, Namen eingeben, „Eintragen“; John bucht nach der Bestätigung im Chat.</p><table>"
