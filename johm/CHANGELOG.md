@@ -6,6 +6,13 @@ Neueste Fassung zuerst. Die Nummern J1–J85 verweisen auf die Entscheidungen in
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+- **Zusage auf ein von Hand geschriebenes Angebot** (J84, 2026-12-02): John findet den zugesagten Termin mit dem Namen aus J83 und schlägt eine Bestätigung vor.
+
+## 0.10.36 (2026-12-02)
+
+Auf zwei Mails ohne Namen im Absender (Anweisung des Verantwortlichen). Nur offline geprüft.
+
+- **Name aus Gruß und Unterschrift** (J83): Das Modell liest Vor- und Nachname aus Gruß oder Unterschrift; er zählt nur, wenn er so im eigenen Text steht. Sonst liest John die Zeile nach der Grußformel selbst. Gesucht wird damit wie mit dem Anzeigenamen: bisheriger Termin bei Verlegung und Absage, bestehende Termine bei Auskunft.
 
 ## 0.10.35 (2026-12-02)
 
