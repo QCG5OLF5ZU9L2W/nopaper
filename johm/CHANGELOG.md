@@ -1,11 +1,17 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J79 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J80 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.33 (2026-12-02)
+
+Auf htop des Nextcloud-Servers und Anweisung des Verantwortlichen („erweitere das Log“). Nur offline geprüft.
+
+- **Nextcloud-Protokoll** (J80): Jede Anfrage an Nextcloud steht mit Art, Zeitraum, Status, Größe, Dauer und Auslöser im Protokoll; dazu je Postfach eine Zeile pro Hintergrundrunde und alle zehn Minuten eine Summe nach Auslöser. Nur Metadaten.
 
 ## 0.10.32 (2026-12-02)
 

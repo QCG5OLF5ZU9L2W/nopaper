@@ -749,6 +749,37 @@ class Kalender(unittest.TestCase):
         self.assertIsNone(self.dav.year_of({"path": "x", "label": "A 2027"}))
         self.assertEqual(self.dav.year_of({"path": "x", "label": "A", "year": 2026}), 2026)
 
+    def test_nextcloud_protokoll_je_anfrage(self):
+        # J80: jede Anfrage an Nextcloud eine Zeile mit Art, Fenster, Status, Größe, Zeit und Auslöser; nie Inhalte.
+        import contextlib, io
+        C.drop_copy(); C.stats_report()
+
+        class Antwort:
+            status = 207; headers = {}
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return b'<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"></d:multistatus>'
+
+        class Fehler:
+            def open(self, req, timeout): raise TimeoutError()
+
+        dav = C.DAV(dict(CFG, calendar_copy="aus"), "geheim")
+        dav.http = type("H", (), {"open": lambda self, req, timeout: Antwort()})()
+        aus = io.StringIO()
+        C._OWN.add("test_johm.py"); self.addCleanup(C._OWN.discard, "test_johm.py")
+        with contextlib.redirect_stdout(aus):
+            def nummernsuche_beispiel(): dav._report("termine_a", 1800000000, 1800086400, True)
+            nummernsuche_beispiel()
+            dav.http = Fehler()
+            with self.assertRaises(TimeoutError): dav.request("PROPFIND", dav.collection("termine_a"), b"<x/>", {"Depth": "0"})
+        zeilen = [z for z in aus.getvalue().splitlines() if z.startswith("Nextcloud:")]
+        self.assertEqual(len(zeilen), 2, zeilen)
+        self.assertIn("REPORT A Serien ausgerechnet · 15.01.27–16.01.27 · 207 · 0 KB", zeilen[0])
+        self.assertIn("nummernsuche_beispiel", zeilen[0])
+        self.assertIn("PROPFIND A Eigenschaften Tiefe 0 · TimeoutError", zeilen[1])
+        self.assertNotIn("geheim", aus.getvalue())
+        self.assertTrue(C.stats_report().startswith("2 Anfragen"))
+
     def test_zwei_postfaecher_verdraengen_sich_nicht(self):
         # 0.10.32: verschiedene Suchzeiträume (zwei Postfächer) luden denselben Kalender immer wieder neu.
         C.drop_copy()

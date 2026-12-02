@@ -17,6 +17,7 @@ import outbound
 import admin
 import anhaenge
 import appointments
+import caldav_slots
 import reading
 import wording
 import faxocr
@@ -799,16 +800,29 @@ async def fax_worker(app):
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError): await task
 
+SUMMARY={"at":time.monotonic()}
+
 async def calendar_worker(app):
     async def run():
         while True:
-            for box in boxes.catalog().values():
+            catalog=list(boxes.catalog().values())
+            for number,box in enumerate(catalog,1):
                 with boxes.use(box):
                     try:
                         if appointments.enabled():
+                            # J80: one line per mailbox and round: how long and how many Nextcloud requests.
+                            n0,ms0=caldav_slots.stats_snapshot();t0=time.monotonic()
                             await asyncio.to_thread(appointments.maintain,mailbox)
+                            t1=time.monotonic()
                             await asyncio.to_thread(appointments.sweep_cancellations)
+                            n1,ms1=caldav_slots.stats_snapshot();t2=time.monotonic()
+                            print(f"Zeit Hintergrund: Postfach {number}/{len(catalog)} · Prüfung {int((t1-t0)*1000)} ms · Absagen {int((t2-t1)*1000)} ms"
+                                  f" · Nextcloud {n1-n0} Anfragen {ms1-ms0} ms",flush=True)
                     except Exception as e: print("Kalenderprüfung:",type(e).__name__,flush=True)
+            # J80: every ten minutes the totals, by cause, so the log can be set against the load of Nextcloud.
+            if time.monotonic()-SUMMARY["at"]>=600:
+                SUMMARY["at"]=time.monotonic()
+                print("Nextcloud 10 Minuten:",caldav_slots.stats_report(),flush=True)
             # J78: the calendar copy goes when the model goes.
             try:await asyncio.to_thread(appointments.copy_housekeeping)
             except Exception as e: print("Kalenderkopie:",type(e).__name__,flush=True)
