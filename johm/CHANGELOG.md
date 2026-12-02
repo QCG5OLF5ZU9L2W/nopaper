@@ -7,6 +7,10 @@ Neueste Fassung zuerst. Die Nummern J1–J97 verweisen auf die Entscheidungen in
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.53 (2026-12-02)
+
+- **Kalendertabelle in voller Höhe** (J96): Die Tabelle im Chat meldet Open WebUI ihre Höhe; kein kleiner Rahmen mit Bildlaufleiste mehr. **Werkzeug in Open WebUI ersetzen** (3.6); johm muss dafür nicht neu installiert werden.
+
 ## 0.10.52 (2026-12-02)
 
 Auftrag „die sollten wir in der openwebui mit abfragen.“ Nur offline geprüft (Tabelle im Browser mit der Sandbox von Open WebUI).
