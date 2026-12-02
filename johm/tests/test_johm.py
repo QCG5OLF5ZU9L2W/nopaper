@@ -3481,6 +3481,50 @@ class Absagen(unittest.TestCase):
         self.assertEqual(self.freigaben, [])
         self.assertIn("gebuchte Termine laut Nextcloud", A.availability_answer(ctx, 60))
 
+    ZUSAGE = "Vielen Dank für die schnelle Rückmeldung, ich bestätige den neuen Termin am\n10.12. um 9:45 Uhr gern.\n\nMit freundlichen Grüßen\n\nErika Beispiel\n\n> Wir können Ihnen einen Termin am 10.12.2026 um 9.45 Uhr anbieten."
+
+    def zusage(self):
+        return dict(self.auskunft(), confirms=True, asked_kind="termin", more=False, signed="Erika Beispiel")
+
+    def test_zusage_auf_angebot_von_hand_termin_steht_im_kalender(self):
+        # J84: Der zugesagte Termin steht unter ihrem Namen im Kalender: anzeigen, kurz bestätigen, nichts suchen oder buchen.
+        self.eintrag("Vorsorge: Beispiel, Erika", 2026, 12, 10, 9, 45)
+        self.eintrag("Vorsorge: Max Muster", 2026, 12, 10, 10, 0)
+        self.plaetze = [platz("termin:", 2026, 12, 10, 11, 0)]
+        self.wuensche = [self.zusage()]
+        ergebnis, ctx = self.suche(self.ZUSAGE, absender="e@example.org")
+        w = ergebnis["wishes"][0]
+        self.assertEqual((w["label"], w["options"]), ("Zusage", []))
+        look = w["lookup"]
+        self.assertEqual([o["label"].split(" · ")[0] for o in look["options"]], ["Do 10.12.2026 09:45"])
+        self.assertEqual(look["pick"], look["options"][0]["id"])
+        self.assertIn("gern bestätigen wir Ihnen Ihren Termin am Donnerstag, 10.12.2026, 09:45 Uhr", look["drafts"][look["pick"]])
+        self.assertIn("bestätigt den angebotenen Termin. Bestätige kurz genau diesen Termin", A.reply_rule(ctx, 60))
+        self.assertIn("Termin steht im Kalender", A.availability_answer(ctx, 60))
+        self.assertEqual(self.freigaben, [])
+
+    def test_zusage_ohne_eintrag_sucht_um_die_zugesagte_zeit(self):
+        # J84: Nicht unter ihrem Namen im Kalender: die zugesagte Zeit wird wie ein Wunsch gesucht, ein freier Platz dort zuerst.
+        self.eintrag("Vorsorge: Max Muster", 2026, 12, 10, 10, 0)
+        self.plaetze = [platz("termin:", 2026, 12, 11, 8, 0), platz("termin:", 2026, 12, 10, 9, 45)]
+        self.wuensche = [self.zusage()]
+        ergebnis, _ = self.suche(self.ZUSAGE, absender="e@example.org")
+        w = ergebnis["wishes"][0]
+        self.assertEqual(w["action"], "neu")
+        self.assertTrue(w["options"][0]["label"].startswith("Do 10.12.2026 09:45"))
+        self.assertIn("Zusage", w["hint"])
+
+    def test_zusage_ohne_namen_zeigt_den_einen_termin_zur_zeit(self):
+        # J84: Kein Name, aber genau ein belegter Termin zur zugesagten Zeit: gezeigt, nicht vorgewählt.
+        self.eintrag("Vorsorge: Muster, Erika", 2026, 12, 10, 9, 45)
+        self.plaetze = []
+        self.wuensche = [dict(self.zusage(), signed="")]
+        ergebnis, _ = self.suche(self.ZUSAGE.replace("Erika Beispiel", ""), absender="x@example.org")
+        look = ergebnis["wishes"][0]["lookup"]
+        self.assertEqual(([o["weak"] for o in look["options"]], look["pick"]), ([True], ""))
+        self.assertTrue(A.CONFIRM_WORDS.search("ich bestätige den Termin") and A.CONFIRM_WORDS.search("Der Termin passt mir gut"))
+        self.assertFalse(A.CONFIRM_WORDS.search("Ich hätte gern einen Termin"))
+
     def test_terminauskunft_im_chat_statt_freier_plaetze(self):
         self.eintrag("Termin: Erika Beispiel", 2026, 12, 10, 9, 45)
         self.plaetze = [platz("termin:", 2026, 12, 10, 8, 45)]
