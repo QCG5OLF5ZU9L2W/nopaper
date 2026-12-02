@@ -4,9 +4,17 @@ Neueste Fassung zuerst. Die Nummern J1–J79 verweisen auf die Entscheidungen in
 
 ## Entschieden, nicht gebaut
 
-- **Nextcloud schneller** (J77, J78, 2026-12-02): Suchzeitraum nie länger als in `/admin`; nur die Jahreskalender, die das Fenster berührt; Zeitprotokoll je Schritt. Kalenderkopie nur im Arbeitsspeicher des John-Servers, geladen beim ersten Bedarf der MFA, verworfen zusammen mit dem Modell; Serien rechnet John selbst aus; beim Senden werden nur die geklickten Termine frisch geprüft (If-Match). Hintergrund liest den Kalender nur, wenn eine Mail es verlangt; Intervall in `/admin`. Erste Woche parallel mit Abweichungsprotokoll.
+- **Kalenderkopie im Arbeitsspeicher** (J78, 2026-12-02): Kopie nur im RAM des John-Servers, geladen beim ersten Bedarf der MFA, verworfen zusammen mit dem Modell; Serien rechnet John selbst aus; beim Senden werden nur die geklickten Termine frisch geprüft (If-Match). Hintergrund liest den Kalender nur, wenn eine Mail es verlangt. Erste Woche parallel mit Abweichungsprotokoll.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.27 (2026-12-02)
+
+Auf Anweisung des Verantwortlichen („die Nextcloud-Operationen müssen wesentlich schneller werden“). Nur offline geprüft.
+
+- **Suchzeitraum** (J77): nie länger als in `/admin` bzw. von der MFA gewählt; ein Wunschdatum, die früheste Schwangerschaftswoche oder ein Datum der MFA verschieben nur den Beginn.
+- **Jahreskalender** (J77): Nextcloud wird nur nach den Kalendern gefragt, deren Jahr das Fenster berührt; das Jahr steht in `/admin` (neue Spalte) oder als Jahreszahl in Pfad oder Name. Kalender ohne Jahr immer.
+- **Zeitprotokoll** (J77): je Suche und Senden eine Zeile mit Schritten, Millisekunden und Zahl der Nextcloud-Anfragen; keine Inhalte.
 
 ## 0.10.26 (2026-12-02)
 

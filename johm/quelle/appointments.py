@@ -1146,6 +1146,20 @@ def settle_wishes(ctx,dav,wants,now):
             w["kind"]=inherited
             w["hint"]=(w["hint"]+" · " if w["hint"] else "")+("Anlass des bisherigen Termins nicht automatisch anbietbar" if inherited=="manuell" else "Anlass aus dem bisherigen Termin")
 
+class Stopwatch:
+    """J77: one line per search or send in the log: step names and milliseconds, the number of Nextcloud requests and their
+    time. Never content, names or addresses."""
+    def __init__(self,what,dav=None):
+        self.what=what;self.dav=dav;self.t=self.t0=time.monotonic();self.parts=[]
+        self.calls0,self.spent0=(dav.calls,dav.spent) if dav is not None and hasattr(dav,"calls") else (0,0.0)
+    def lap(self,name):
+        now=time.monotonic();self.parts.append(f"{name} {int((now-self.t)*1000)} ms");self.t=now
+    def done(self):
+        dav=self.dav;extra=""
+        if dav is not None and hasattr(dav,"calls"):
+            extra=f" · Nextcloud {dav.calls-self.calls0} Anfragen {int((dav.spent-self.spent0)*1000)} ms"
+        print("Zeit "+self.what+": "+" · ".join(self.parts)+f" · gesamt {int((time.monotonic()-self.t0)*1000)} ms"+extra,flush=True)
+
 _searches={}
 
 def search(ctx,days=None,override=None,double=None,fresh=False):
@@ -1161,13 +1175,20 @@ def search(ctx,days=None,override=None,double=None,fresh=False):
 
 def _search(ctx,days=None,override=None,double=None):
     dav=client()
+    watch=Stopwatch("Suche",dav)
+    try:return _search_timed(ctx,days,override,double,dav,watch)
+    finally:watch.done()
+
+def _search_timed(ctx,days,override,double,dav,watch):
     today=dt.datetime.now(dav.zone)
     days=int(days if days is not None else dav.cfg["default_days"])
     if not 1<=days<=dav.cfg["max_days_mfa"]:raise ValueError("Suchzeitraum außerhalb des konfigurierten Bereichs.")
     info=reading.analyse(ctx)
+    watch.lap("Lesehilfe")
     read=ctx["subject"]+"\n"+(info["translation"] or ctx["original"])
     wants=wishes(read,today,dav.cfg,info.get("appointment")!="none")
     facts=mail_facts(read,today,dav.cfg,info.get("appointment")!="none")
+    watch.lap("Terminwünsche")
     preg_kind=pregnancy_kind(dav.cfg)
     preg=None
     # A pregnancy blocks every proposal (J4). A cancellation is still a cancellation (J41).
@@ -1240,12 +1261,7 @@ def _search(ctx,days=None,override=None,double=None):
     until=instant(today.date()+dt.timedelta(days=days),dav.zone)
     horizon=today.date()+dt.timedelta(days=dav.cfg["max_days_mfa"])
     for w in wants:
-        # A period wished in the mail may lie beyond the usual window.
-        if w.get("date_to") and w["kind"]!="manuell":
-            until=max(until,instant(min(dt.date.fromisoformat(w["date_to"]),horizon)+dt.timedelta(days=1),dav.zone))
-        # J69: the earliest week may lie beyond the usual window.
-        if w.get("preg") and w.get("date_from") and w["kind"]!="manuell":
-            until=max(until,instant(min(dt.date.fromisoformat(w["date_from"])+dt.timedelta(days=days),horizon+dt.timedelta(days=1)),dav.zone))
+        # J77: a period wished in the mail no longer lengthens the window; what lies beyond it is shown as not covered (J61).
         w["old_options"]=[];w["old_pick"]="";w["old_refs"]={}
         if w["action"]=="verschieben":
             try:
@@ -1264,22 +1280,19 @@ def _search(ctx,days=None,override=None,double=None):
                 same.add(doctor_of(dav.cfg,raster.group(1).casefold() if raster else "",old["calendar"]))
             # Without a named doctor the move stays with the doctor of the existing appointment.
             if len(same)==1 and next(iter(same)) and not w.get("doctors") and not w.get("staff"):w["doctors"]=[next(iter(same))]
-    if override is not None and (override["date_from"] or override["date_to"]):
-        # A date range named by staff is the search window, also beyond the usual number of days.
-        limit=today.date()+dt.timedelta(days=dav.cfg["max_days_mfa"])
-        first=min(dt.date.fromisoformat(override["date_from"]),limit) if override["date_from"] else today.date()
-        begin=max(begin,instant(first,dav.zone))
-        if override["date_to"]:until=instant(min(dt.date.fromisoformat(override["date_to"]),limit)+dt.timedelta(days=1),dav.zone)
-        else:until=max(until,instant(min(first+dt.timedelta(days=days),limit),dav.zone))
+    # J77 (changes J16, J46, J61, J69): the window is never longer than the days set in /admin or chosen by staff. A day
+    # named by staff, or a later start of every wish (J61, also the earliest week of a pregnancy), moves its beginning.
+    first=None
+    if override is not None and override["date_from"]:
+        first=min(dt.date.fromisoformat(override["date_from"]),horizon)
     else:
-        # J61: when every wish starts on a later day, the search starts there. Days before it can never be offered, and
-        # the three months of one request would otherwise end before the wished period begins.
         starts=[w.get("date_from") for w in wants if w["kind"]!="manuell" and w["action"] not in NOSEARCH]
-        if starts and all(starts) and min(starts)<=horizon.isoformat():
-            moved=instant(dt.date.fromisoformat(min(starts)),dav.zone)
-            if moved>begin:
-                begin=moved
-                until=max(until,instant(min(dt.date.fromisoformat(min(starts))+dt.timedelta(days=days),horizon+dt.timedelta(days=1)),dav.zone))
+        if starts and all(starts) and min(starts)<=horizon.isoformat():first=dt.date.fromisoformat(min(starts))
+    if first and instant(first,dav.zone)>begin:begin=instant(first,dav.zone)
+    start_day=dt.datetime.fromtimestamp(begin,dav.zone).date()
+    until=instant(min(start_day+dt.timedelta(days=days),horizon+dt.timedelta(days=1)),dav.zone)
+    if override is not None and override["date_to"]:
+        until=min(until,instant(min(dt.date.fromisoformat(override["date_to"]),horizon)+dt.timedelta(days=1),dav.zone))
     # One request covers at most three months, so a wide period cannot run into the calendar's time limit.
     capped=until-begin>92*86400
     if capped:until=begin+92*86400
@@ -1287,15 +1300,18 @@ def _search(ctx,days=None,override=None,double=None):
     last_day=(dt.datetime.fromtimestamp(until-1,dav.zone).date() if until>begin else dt.datetime.fromtimestamp(begin,dav.zone).date()-dt.timedelta(days=1))
     stop=("höchstens drei Monate am Stück" if capped else f"Obergrenze {dav.cfg['max_days_mfa']} Tage" if last_day>=horizon else f"Suchzeitraum {days} Tage")
     slots=[]
+    watch.lap("bestehende Termine")
     if until>begin and any(w["kind"]==ALL for w in wants):
         try:widen(dav,begin,until)
         except OSError as error:print("Kalenderabfrage:",type(error).__name__,flush=True)
+        watch.lap("alle Raster")
     if until>begin and any(w["kind"]!="manuell" for w in wants):
         try:
             slots=dav.scan(begin,until)
         except OSError as error:
             print("Kalenderabfrage:",type(error).__name__,getattr(error,"code",""),flush=True)
             raise ValueError("Der Nextcloud-Kalender hat nicht geantwortet oder die Abfrage abgelehnt"+(f" (HTTP {error.code})" if getattr(error,"code",None) else "")+".") from None
+    watch.lap("freie Plätze")
     for s in slots:s["doctor"]=doctor_of(dav.cfg,s["title"],s["label"])
     # Urgent requests are shown in the colour the urgent raster has in the calendar.
     urgent_titles={v.strip().casefold() for v in kinds(dav.cfg)[urgent]["free_titles"]} if urgent else set()
@@ -1389,6 +1405,7 @@ def _search(ctx,days=None,override=None,double=None):
             w["lookup"]["drafts"]={o["id"]:hello+"\n\n"+dict(wording.DE,**words)["lookup_line"].format(when=when_text(o["start"],dav.zone,words)+(" ("+o["who"]+")" if o.get("who") else ""))+"\n\n"+words["bye"]
                                    for o in w["lookup"]["options"]}
     # The shortest confirmation time among the offered types applies to the whole offer.
+    watch.lap("Auswertung")
     deadline=(int(time.time())+min([lead_hours(dav.cfg,w["kind"]) for w in wants if w["options"]] or [dav.cfg["hold_hours"]])*3600)//60*60
     phrases=dict(wording.draft_phrases(info["lang"])) if any(w["options"] for w in wants) else {}
     if phrases:
@@ -1400,6 +1417,7 @@ def _search(ctx,days=None,override=None,double=None):
         # J69: a medical question is never answered; the draft gets the sentence of the practice.
         if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"],info["pregnancy"]!="none")
     callback=callback_of(ctx,dav,facts,int(today.timestamp()))
+    watch.lap("Telefon, Rückruf")
     return {"pregnancyInfo":preg["line"] if preg else "","callback":callback,"medical":facts.get("medical",""),"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
 
 def medical_sentence(cfg,lang,pregnant=False):
@@ -1959,6 +1977,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
         return
     if not enabled() or not isinstance(picks,list) or not 1<=len(picks)<=10:raise ValueError("Terminauswahl ungültig.")
     dav=client(); cfg=dav.cfg
+    watch=Stopwatch("Senden",dav)
     if cfg["mode"]!="live":raise ValueError("Vorschau aktiv. Kalenderreservierungen sind ausgeschaltet.")
     now=int(time.time())
     deadlines=[p.get("deadline") for p in picks]
@@ -1972,6 +1991,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     # J73: the search staff just saw (at most two minutes old) checks which slots and wishes the browser may name; every
     # chosen slot is read fresh from the calendar right before it is held (ETag, If-Match), so nothing stale is booked.
     fresh=search(ctx,days,picks[0].get("override"),picks[0].get("double"))
+    watch.lap("Suche (gemerkt)")
     # After a reservation the remembered searches are out of date.
     _searches.clear()
     # A search over every raster (J46): the slots must count as free here too, or the reservation finds none. Also when
@@ -2105,10 +2125,13 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
             block=lambda part:html.escape(part).replace("\n","<br>\n")
             msg.add_alternative("<html><body>"+block(before)+offer_html(rows,dav.zone,words,contact_given,parseaddr(str(msg["From"]))[1],wording.full_name(parseaddr(str(msg["To"]))[0]))+("<p>"+block(gone.strip())+"</p>" if gone else "")+(waiting.html if waiting else "")+block(after)+"</body></html>",subtype="html")
             with db:db.executemany("UPDATE offer SET state='submitting' WHERE code=?",[(r["code"],) for r in rows])
+            watch.lap("Reservieren")
             try:yield accepted
             except Uncertain:
                 submitted=True
                 raise
+            finally:
+                watch.lap("Versand");watch.done()
         finally:
             if not submitted and waiting:waiting.abort()
             if not submitted:

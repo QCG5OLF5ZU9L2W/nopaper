@@ -468,8 +468,11 @@ async def route(req):
         elif action in ("appointments","reading"):
             if action=="appointments" and not appointments.enabled():raise web.HTTPForbidden()
             def candidates():
+                began=time.monotonic()
                 with mailbox() as (c,cfg,folder):
                     ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+                # J77: time log, no content.
+                print(f"Zeit Mail holen: {int((time.monotonic()-began)*1000)} ms",flush=True)
                 if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
                 return reading.analyse(ctx) if action=="reading" else appointments.search(ctx,p.get("days"),p.get("override"),p.get("double"))
             value=await asyncio.to_thread(candidates)

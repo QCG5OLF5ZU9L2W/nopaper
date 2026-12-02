@@ -349,7 +349,7 @@ class Suche(unittest.TestCase):
         wunsch = self.suche(tage=60)["wishes"][0]
         self.assertEqual(wunsch["options"], [])
         self.assertEqual(wunsch["coverage"]["state"], "beyond")
-        self.assertIn("nach der Suchgrenze (Obergrenze 60 Tage, gesucht bis 26.01.2027)", wunsch["coverage"]["text"])
+        self.assertIn("nach der Suchgrenze (Suchzeitraum 60 Tage, gesucht bis 25.01.2027)", wunsch["coverage"]["text"])  # J77: genau 60 Tage
         self.assertFalse(wunsch["waitlist"]["offer"])
         self.assertIn("nicht durchsucht", wunsch["waitlist"]["why"])
         self.assertIn("Wunschzeitraum nicht durchsucht", A.availability_answer({"subject": "Termin", "original": "…", "sender": "e@example.org", "to": "e@example.org"}, 60))

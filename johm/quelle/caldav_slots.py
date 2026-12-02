@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import ssl
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -188,12 +189,29 @@ class DAV:
         self.headers={"Authorization":"Basic "+auth}
         self.http=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
             urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    calls=0;spent=0.0
     def request(self,method,url,body=None,headers=None):
         req=urllib.request.Request(url,data=body,method=method,headers={**self.headers,**(headers or {})})
-        with self.http.open(req,timeout=25) as response:
-            raw=response.read(20*1024*1024+1)
-            if len(raw)>20*1024*1024:raise ValueError("Kalenderantwort zu groß.")
-            return raw,response.headers
+        began=time.monotonic()
+        try:
+            with self.http.open(req,timeout=25) as response:
+                raw=response.read(20*1024*1024+1)
+                if len(raw)>20*1024*1024:raise ValueError("Kalenderantwort zu groß.")
+                return raw,response.headers
+        finally:
+            # J77: how many requests and how long Nextcloud took, for the time log. No content, no names.
+            self.calls+=1;self.spent+=time.monotonic()-began
+    def year_of(self,entry):
+        """J77: the year a calendar holds, from /admin or a four-digit year in its path or label; None for every year."""
+        if type(entry.get("year")) is int:return entry["year"]
+        found={int(y) for y in re.findall(r"(?<!\d)(20\d\d)(?!\d)",entry.get("path","")+" "+entry.get("label",""))}
+        return next(iter(found)) if len(found)==1 else None
+    def in_window(self,entry,start,end):
+        """J77: only the year calendars the window touches (two across the turn of the year); calendars without a year always."""
+        year=self.year_of(entry)
+        if year is None:return True
+        first=datetime.fromtimestamp(start,self.zone).year;last=datetime.fromtimestamp(max(start,end-1),self.zone).year
+        return first<=year<=last
     def collection(self,name):
         if name not in self.calendars:raise ValueError("Kalender nicht freigegeben.")
         return self.home+urllib.parse.quote(name)+"/"
@@ -212,6 +230,7 @@ class DAV:
         # J61: every appointment-like entry by day, raster and calendar, free or booked. Tells "nothing planned yet" from "full".
         self.planned=set()
         for name,entry in self.calendars.items():
+            if not self.in_window(entry,start,end):continue
             busy[name]=[]
             raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
             root=ET.fromstring(raw)
@@ -588,6 +607,7 @@ class DAV:
         xml=f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><c:calendar-data><c:expand {limits}/></c:calendar-data></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range {limits}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>'
         blocked=[]; rows=[]
         for name,entry in self.calendars.items():
+            if not self.in_window(entry,start,end):continue
             raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
             root=ET.fromstring(raw)
             if root.tag!=D+"multistatus":raise ValueError("Ungültige CalDAV-Antwort.")
@@ -616,6 +636,7 @@ class DAV:
         xml=f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range {limits}/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>'
         out=[]
         for name,entry in self.calendars.items():
+            if not self.in_window(entry,start,end):continue
             if entry.get("blocks_only"):continue
             raw,_=self.request("REPORT",self.collection(name),xml.encode(),{"Depth":"1","Content-Type":"application/xml"})
             root=ET.fromstring(raw)

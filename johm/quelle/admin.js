@@ -100,12 +100,15 @@ function renderCalendars() {
       el("td", {}, entry ? el("input", {type: "text", maxlength: 20, value: entry.label, "aria-label": "Kürzel", on: {input: e => { entry.label = e.target.value; changed(); }}}) : ""),
       el("td", {}, entry ? el("select", {"aria-label": "Art", on: {change: e => { entry.blocks_only = e.target.value === "block"; if (!entry.blocks_only) delete entry.blocks_only; changed(); }}}, [
         el("option", {value: "slots", selected: !entry.blocks_only, text: "Termine"}), el("option", {value: "block", selected: !!entry.blocks_only, text: "nur Sperrhinweise"})]) : ""),
+      el("td", {}, entry ? el("input", {type: "number", min: 2000, max: 2100, placeholder: "alle", style: "width:6em", value: entry.year ?? "", "aria-label": "Jahr (J77)",
+        title: "Nur in diesem Jahr suchen (J77). Leer: Jahreszahl aus Pfad oder Name, sonst jedes Jahr.",
+        on: {input: e => { const y = parseInt(e.target.value, 10); if (y >= 2000 && y <= 2100) entry.year = y; else delete entry.year; changed(); }}}) : ""),
       el("td", {text: f ? (f.writable ? "ja" : "nein") : "?"}),
       el("td", {text: total == null ? "?" : String(total)})]));
   }
   return section("Kalender", "Welche Nextcloud-Kalender John liest. Das Kürzel erscheint in Johns Vorschlägen und dient der Zuordnung zu Behandlern. „Nur Sperrhinweise“: Einträge dort sperren Zeiten, sind aber keine Plätze.", [
     el("div", {class: "row"}, [el("button", {type: "button", text: S.found ? "Erneut aus Nextcloud lesen" : "Kalender aus Nextcloud lesen", on: {click: discover}}), source("calendars")]),
-    el("table", {class: "grid"}, [el("thead", {}, el("tr", {}, ["prüfen", "Kalender", "Kürzel", "Art", "Schreibrecht", "freie Raster (8 Wochen)"].map(t => el("th", {text: t})))), el("tbody", {}, rows)])]);
+    el("table", {class: "grid"}, [el("thead", {}, el("tr", {}, ["prüfen", "Kalender", "Kürzel", "Art", "Jahr", "Schreibrecht", "freie Raster (8 Wochen)"].map(t => el("th", {text: t})))), el("tbody", {}, rows)])]);
 }
 
 function renderRasters() {

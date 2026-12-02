@@ -75,6 +75,8 @@ def validate(cfg):
             fail(f"Kalender {entry['path']} ist doppelt ausgewählt.")
         if "blocks_only" in entry and type(entry["blocks_only"]) is not bool:
             fail("Ungültige Kalenderart.")
+        if "year" in entry and (type(entry["year"]) is not int or not 2000 <= entry["year"] <= 2100):
+            fail(f"Kalender {entry['path']}: Jahr bitte vierstellig (2000 bis 2100) oder leer.")
         paths.add(entry["path"])
         labels.add(label.strip())
     if not any(not e.get("blocks_only") for e in calendars):
