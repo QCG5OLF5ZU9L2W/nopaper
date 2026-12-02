@@ -160,7 +160,7 @@ function renderKinds() {
       el("label", {}, ["Hintergrundprüfung alle (Minuten) ", el("input", {type: "number", min: 1, max: 15, value: s.background_minutes ?? 2, style: "width:5em",
         on: {input: e => { const m = parseInt(e.target.value, 10); if (m >= 1 && m <= 15) s.background_minutes = m; else delete s.background_minutes; changed(); }}}), source("background_minutes")])]),
     el("label", {}, ["Regelwerk der Praxis (J89; Ordner des Kollektivs in den Dateien des Nextcloud-Kontos von John; leer = aus) ",
-      el("input", {type: "text", maxlength: 200, size: 60, value: s.rules_path ?? "Kollektive/Praxis/Praxis-Regelwerk", on: {input: e => { s.rules_path = e.target.value.trim(); changed(); }}}), source("rules_path")]),
+      el("input", {type: "text", maxlength: 200, size: 60, value: s.rules_path ?? ".Kollektive/Praxis/Praxis-Regelwerk", on: {input: e => { s.rules_path = e.target.value.trim(); changed(); }}}), source("rules_path")]),
     el("label", {}, ["Infolink Schwangerschaft (J70; steht im Entwurf bei Schwangerschaft und einer Frage zu Verhalten, Ernährung oder Sport; leer = kein Link) ",
       el("input", {type: "url", maxlength: 300, size: 80, value: s.pregnancy_info_url || "", on: {input: e => { s.pregnancy_info_url = e.target.value.trim(); changed(); }}}), source("pregnancy_info_url")]),
     el("label", {}, ["Satz mit Infolink ({link} steht für die Adresse; leer = Vorgabe) ",
