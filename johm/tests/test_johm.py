@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import types
+import urllib.parse
 import unittest
 from email import policy
 from email.message import EmailMessage
@@ -779,6 +780,59 @@ class Kalender(unittest.TestCase):
         self.assertIn("PROPFIND A Eigenschaften Tiefe 0 · TimeoutError", zeilen[1])
         self.assertNotIn("geheim", aus.getvalue())
         self.assertTrue(C.stats_report().startswith("2 Anfragen"))
+
+    def test_tokens_sparen_anfragen(self):
+        # J81: Ein PROPFIND liefert die Tokens aller Sammlungen; eine Liste mit gleichem Token wird nicht neu gelesen,
+        # nach eigenem Schreiben schon.
+        C._TOKENS.clear(); N._lists.clear()
+        token = {"t": "http://sabre.io/ns/sync/1"}
+        gefragt = []
+        liste = self.dav.home + "nachruecker-a/"
+
+        def anfrage(methode, url, body=None, headers=None):
+            gefragt.append(methode)
+            if methode == "PROPFIND":
+                return ('<d:multistatus xmlns:d="DAV:"><d:response><d:href>' + urllib.parse.urlsplit(liste).path + '</d:href><d:propstat><d:prop>'
+                        '<d:sync-token>' + token["t"] + '</d:sync-token></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>').encode(), {}
+            return b'<d:multistatus xmlns:d="DAV:"></d:multistatus>', {}
+        self.dav.request = anfrage
+        N.entries(self.dav, liste); N.entries(self.dav, liste)
+        self.assertEqual(gefragt, ["PROPFIND", "REPORT"])          # zweites Mal: Token aus dem Zwischenspeicher, gleich
+        C._TOKENS.clear(); N.entries(self.dav, liste)
+        self.assertEqual(gefragt[2:], ["PROPFIND"])                 # Token gleich: kein REPORT
+        token["t"] = "http://sabre.io/ns/sync/2"; C._TOKENS.clear(); N.entries(self.dav, liste)
+        self.assertEqual(gefragt[3:], ["PROPFIND", "REPORT"])       # Token neu: neu gelesen
+        N.call(self.dav, "PUT", liste + "x.ics"); N.entries(self.dav, liste, max_age=300)
+        self.assertEqual(gefragt[5:], ["PUT", "REPORT"])            # eigenes Schreiben: neu gelesen, auch für die Anzeige
+
+    def test_abgleich_einmal_fuer_alle_postfaecher(self):
+        # J81: Unverändertes Token: keine Änderungsabfrage; ein zweites Postfach fragt denselben Stand nicht noch einmal,
+        # und eine Absage, die das erste fand, gilt auch im Journal des zweiten.
+        A._sync_seen.clear(); A._sync_done.clear()
+        fragen, stand = [], {"t": "2"}
+        dav = types.SimpleNamespace(home="https://nc.example.org/dav/", calendars={"termine_a": {}},
+                                    collection=lambda n: "https://nc.example.org/dav/" + n + "/",
+                                    token_of=lambda url: stand["t"], sync_token=lambda n: stand["t"],
+                                    changed=lambda n, t: (fragen.append(t) or (["/dav/termine_a/x.ics"], stand["t"])),
+                                    refresh_copy=lambda n, h: None, clean_rebooked=lambda n, h: None,
+                                    reset_cancelled=lambda n, h: [{"code": "C1", "raster": "KV"}])
+        alt_client, alt_settings = A.client, A.settings
+        A.client, A.settings = (lambda: dav), (lambda: dict(alt_settings(), mode="live"))
+        self.addCleanup(setattr, A, "client", alt_client); self.addCleanup(setattr, A, "settings", alt_settings)
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS sync(calendar TEXT PRIMARY KEY, token TEXT)")
+            db.execute("INSERT OR REPLACE INTO sync VALUES('termine_a','1')")
+        A._swept.clear(); A.sweep_cancellations()
+        self.assertEqual(fragen, ["1"])                             # Token bewegt: eine Abfrage
+        with contextlib.closing(A.journal()) as db, db:            # zweites Postfach mit altem Stand
+            db.execute("INSERT OR REPLACE INTO sync VALUES('termine_a','1')")
+        A._swept.clear(); A.sweep_cancellations()
+        self.assertEqual(fragen, ["1"])                             # derselbe Stand: keine zweite Abfrage
+        with contextlib.closing(A.journal()) as db:
+            self.assertEqual(db.execute("SELECT token FROM sync").fetchone()[0], "2")
+        A._swept.clear(); A.sweep_cancellations()
+        self.assertEqual(fragen, ["1"])                             # unverändert: nichts gefragt
+        self.assertEqual(A._sync_done[0][1], "C1")
 
     def test_zwei_postfaecher_verdraengen_sich_nicht(self):
         # 0.10.32: verschiedene Suchzeiträume (zwei Postfächer) luden denselben Kalender immer wieder neu.
@@ -2008,7 +2062,7 @@ class Antworten(unittest.TestCase):
                      ("DESCRIPTION", "Name: Beispiel\nVorname: Erika\nE-Mail: patientin@example.org\nAngebot per Mail: ja\nAnmerkung: " + anmerkung)):
             N.put(props, n, v)
         N.list_url = lambda dav, key, who: "https://cloud.example.org/liste/"
-        N.entries = lambda dav, url: [("/liste/w1.ics", props)]
+        N.entries = lambda dav, url, **kw: [("/liste/w1.ics", props)]
         N.call = lambda *a, **k: (b"BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nX-VISITPLAN-DECLINED:vp-0\r\nEND:VTODO\r\nEND:VCALENDAR\r\n", {})
         self.uids["vp-frei"] = ("termine_a", "/frei.ics", start, start + 900)
         dav = A.client()

@@ -1,6 +1,6 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J80 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J81 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
@@ -9,8 +9,9 @@ Neueste Fassung zuerst. Die Nummern J1–J80 verweisen auf die Entscheidungen in
 
 ## 0.10.33 (2026-12-02)
 
-Auf htop des Nextcloud-Servers und Anweisung des Verantwortlichen („erweitere das Log“). Nur offline geprüft.
+Auf htop und Zugriffsprotokoll des Nextcloud-Servers (Anweisungen „erweitere das Log“, „baue j81“). Nur offline geprüft.
 
+- **Hintergrund fragt nur bei Änderungen** (J81): Ein Abruf der Sync-Tokens aller Kalender und Nachrücklisten je Runde ersetzt eine Abfrage je Kalender und Liste; mehrere Postfächer gleichen denselben Stand nur einmal ab, und eine gefundene Absage gilt in jedem Postfach. Der Hinweis auf die Nachrückliste pro Mail kostet keine Anfrage mehr.
 - **Nextcloud-Protokoll** (J80): Jede Anfrage an Nextcloud steht mit Art, Zeitraum, Status, Größe, Dauer und Auslöser im Protokoll; dazu je Postfach eine Zeile pro Hintergrundrunde und alle zehn Minuten eine Summe nach Auslöser. Nur Metadaten.
 
 ## 0.10.32 (2026-12-02)

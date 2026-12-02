@@ -1529,7 +1529,8 @@ def waitlist_known(dav,to):
     if not email:return []
     hit=_known.get(email)
     if hit and hit[0]>time.monotonic():return hit[1]
-    try:hits=nachruecker.existing(dav,nachruecker.planning(dav),email)[0]
+    # J81: a display only; the lists as last read (the background looks every two minutes) may be five minutes old.
+    try:hits=nachruecker.existing(dav,nachruecker.planning(dav),email,max_age=300)[0]
     except Exception as error:  # only a display: any failure hides the line, the search goes on
         print("Nachrückliste:",type(error).__name__,flush=True);hits=[]
     if len(_known)>200:_known.clear()
@@ -3537,6 +3538,9 @@ def ack(cfg,password,recipient,mid,lines,words,links=None):
 
 _swept={}
 
+_sync_seen={}
+_sync_done=[]
+
 def sweep_cancellations():
     """Staff cancels in Nextcloud by writing the word Absage into the title. Only entries changed since the last look are read."""
     if settings()["mode"]!="live":return
@@ -3549,8 +3553,16 @@ def sweep_cancellations():
         for name,entry in dav.calendars.items():
             if entry.get("blocks_only"):continue
             row=db.execute("SELECT token FROM sync WHERE calendar=?",(name,)).fetchone()
+            # J81: one request for the tokens of all calendars (shared by the mailboxes); a calendar is asked for its
+            # changes only when its token moved and no other mailbox has already looked at that state.
+            current=dav.token_of(dav.collection(name)) if hasattr(dav,"token_of") else None
+            seen=_sync_seen.get((dav.home,name))
+            if current and row is not None and current in (row["token"],seen):
+                if current!=row["token"]:
+                    with db:db.execute("INSERT OR REPLACE INTO sync VALUES(?,?)",(name,current))
+                continue
             try:
-                hrefs,token=([],dav.sync_token(name)) if row is None else dav.changed(name,row["token"])
+                hrefs,token=([],current or dav.sync_token(name)) if row is None else dav.changed(name,row["token"])
             except (OSError,ValueError) as error:
                 print("Kalenderabgleich:",type(error).__name__,flush=True)
                 with db:db.execute("DELETE FROM sync WHERE calendar=?",(name,))
@@ -3573,11 +3585,18 @@ def sweep_cancellations():
                     complete=False
                 for item in done:
                     if item["code"]:
-                        with db:db.execute("UPDATE offer SET state='released' WHERE code=? AND state IN ('sent','manual')",(item["code"],))
+                        # J81: the code may belong to another mailbox; each mailbox marks it in its own journal.
+                        _sync_done.append((time.monotonic(),item["code"]))
                     print("Absage im Kalender verarbeitet:",item["raster"],flush=True)
             # Keep the old token after a failure, so the entry is looked at again.
             if complete:
                 with db:db.execute("INSERT OR REPLACE INTO sync VALUES(?,?)",(name,token))
+                _sync_seen[(dav.home,name)]=token
+        # J81: cancellations found by any mailbox in the last quarter of an hour, marked in this mailbox's journal.
+        _sync_done[:]=[(at,code) for at,code in _sync_done if at>time.monotonic()-900]
+        with db:
+            for _,code in _sync_done:
+                db.execute("UPDATE offer SET state='released' WHERE code=? AND state IN ('sent','manual')",(code,))
 
 def pending():
     """Open reservations and cases for staff, shown above the mailbox."""
