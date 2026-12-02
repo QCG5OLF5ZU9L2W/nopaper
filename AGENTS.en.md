@@ -388,4 +388,6 @@ Sections 2 and 9 of this file apply there as well. Unlike section 11, the mail d
 
 The telephone counterpart **johv** (John answering calls on FreePBX) is designed, not built: `johv/AGENTS.md` (German).
 
+The paper counterpart **johp** (John on paper: reading patient details from scanned letters for filing) has a specification, nothing built: `johp/AGENTS.md` (German).
+
 Further tasks a local language model could take on in the practice, with principles and a proposed order: `VORHABEN.md` (German; nothing there is decided).
