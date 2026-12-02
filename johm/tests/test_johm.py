@@ -1227,6 +1227,39 @@ class Wochen(unittest.TestCase):
         self.assertEqual(w["hint"], "01.03.2027–31.03.2027 Mo 08:45–18:00; Di 13:30–18:00 nicht am 08.03.2027 16.03.2027 ab 11:00")
         self.assertEqual(falsch["kind"], "manuell")                         # ungültiges Fenster: wie bisher manuell
 
+    def test_chatfeld_denkt_und_liest_die_absicht(self):
+        # J98: im Chatfeld mit Denkmodus (Einstellung, Vorgabe an); die Absicht liest das Modell, Unbekanntes wird „frage“.
+        alt_http, alt_settings = A.HTTP, A.settings
+        gesendet = []
+
+        def oeffnen(antwort):
+            def open_(request, *a, **k):
+                gesendet.append(json.loads(request.data))
+                return contextlib.closing(io.BytesIO(json.dumps({"done": True, "message": {"content": json.dumps(antwort)}}).encode()))
+            return types.SimpleNamespace(open=open_)
+        try:
+            A.settings = lambda: dict(CFG)
+            A.HTTP = oeffnen({"absicht": "suche"})
+            with contextlib.redirect_stdout(io.StringIO()) as aus:
+                self.assertEqual(A.chat_intent("hat Dr. Beispiel am Dienstag noch was?", "Termin", CFG), "suche")
+            self.assertTrue(gesendet[-1]["think"])
+            self.assertGreaterEqual(gesendet[-1]["options"]["num_predict"], 8000)            # Denken zählt mit
+            self.assertIn("Chatmodell: Absicht gelesen · mit Denken", aus.getvalue())
+            self.assertNotIn("Dienstag", aus.getvalue())                                     # keine Inhalte im Protokoll
+            A.HTTP = oeffnen({"absicht": "irgendwas"})
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(A.chat_intent("hm", "", CFG), "frage")
+            A.settings = lambda: dict(CFG, chat_thinking=False)
+            A.HTTP = oeffnen({"absicht": "nachrueckliste"})
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(A.chat_intent("setz sie auf die Liste", "", CFG), "nachrueckliste")
+            self.assertFalse(gesendet[-1]["think"])
+            self.assertEqual(gesendet[-1]["options"]["num_predict"], 60)
+        finally:
+            A.HTTP, A.settings = alt_http, alt_settings
+        self.assertTrue(A.chat_thinking({}))
+        self.assertFalse(A.chat_thinking({"chat_thinking": False}))
+
     def test_zusatz_lesen(self):
         # J36 Teil 2: Das Modell nennt den Zusatz mit Beleg; ein erfundener Beleg fällt weg.
         alt = A.HTTP

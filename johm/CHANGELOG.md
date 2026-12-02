@@ -1,11 +1,18 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J97 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J98 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.54 (2026-12-02)
+
+Auftrag „so machen wir das.“ Nur offline geprüft.
+
+- **Chatfeld versteht mehr** (J98): Erkennt John keine Indikatorwörter, liest das Modell, was die MFA will (freie Plätze, gebuchter Termin, Nachrückliste, Antwortentwurf, Frage). „hat Dr. X am Dienstag noch was?“ sucht also im Kalender.
+- **Denkmodus im Chatfeld** (J98): John denkt im Chat vor der Antwort nach; Schalter in `/admin`, Vorgabe an. Antworten dauern dadurch länger; die Zeit steht im Protokoll. Die Arbeit im Hintergrund bleibt ohne Denkmodus.
 
 ## 0.10.53 (2026-12-02)
 

@@ -351,6 +351,16 @@ def discuss(item,p):
     if p.get("mode")=="ask" and appointments.asks_for_slots(instruction):
         return appointments.staff_search(ctx,p.get("days"),instruction,p.get("shown"))
     patient_reply=p.get("mode")=="revise" or (p.get("mode")=="ask" and re.search(r"\bantwort\s+(?:vorbereiten|formulieren|erstellen|entwerfen|vorschlagen)\b",instruction,re.I))
+    # J98: no indicator word decided it; the model (with thinking) reads what the MFA wants. On any failure: a question as before.
+    if p.get("mode")=="ask" and not patient_reply:
+        try:intent=appointments.chat_intent(instruction,ctx.get("subject",""),appointments.settings())
+        except Exception as e:
+            print("Chatabsicht:",type(e).__name__,flush=True);intent="frage"
+        if intent in ("suche","auskunft") and appointments.enabled():
+            return appointments.staff_search(ctx,p.get("days"),instruction,p.get("shown"))
+        if intent=="nachrueckliste" and appointments.enabled():
+            return appointments.waitlist_chat(ctx,p.get("days"),instruction,p.get("override"))
+        if intent=="entwurf":patient_reply=True
     # 0.10.40: an internal question needs no draft; an empty draft field no longer stops it ("Text fehlt").
     draft="" if ctx.get("kind")=="review" and not p.get("draft") else bounded(p.get("draft"),8000,"Antwortentwurf",empty=p.get("mode")=="ask")
     selected="[[JOHM_TERMINE]]" in draft
@@ -400,12 +410,10 @@ def discuss(item,p):
     if sum(len(h["content"]) for h in history)+len(material)+len(prompt)+len(instruction)>44000:
         raise ValueError("Vorgang zu lang. Bitte Rückfragen kürzen oder den Vorgang neu öffnen.")
     msgs=[{"role":"system","content":prompt},{"role":"user","content":material},*history,{"role":"user","content":instruction}]
-    req=Request(API+"/api/chat",data=json.dumps({"model":MODEL,"messages":msgs,"stream":False,"think":False,
-                "options":{"temperature":0.15,"num_ctx":32768,"num_predict":1100}}).encode(),
-                headers={"Content-Type":"application/json"})
-    with HTTP.open(req,timeout=300) as resp: result=json.load(resp)
-    if not result.get("done") or result.get("done_reason")=="length":
-        raise ValueError("Antwort unvollständig. Bitte die Anweisung kürzen.")
+    # J98: the answer in the chat field is thought through (setting chat_thinking); only the answer itself is shown.
+    try:result=appointments.chat_call({"model":MODEL,"messages":msgs,"stream":False,"options":{"temperature":0.15,"num_ctx":32768}},
+                                      "Antwort" if not patient_reply else "Antwortentwurf",1100)
+    except ValueError:raise ValueError("Antwort unvollständig. Bitte die Anweisung kürzen.") from None
     text=result["message"]["content"]
     if not str(text or "").strip():raise ValueError("Das Sprachmodell hat keine Antwort geliefert. Bitte erneut fragen.")
     # J66: no question for a phone number the practice already has.

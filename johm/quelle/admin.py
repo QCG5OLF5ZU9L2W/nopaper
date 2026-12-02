@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -125,6 +125,8 @@ def validate(cfg):
     minutes = cfg.get("background_minutes", 2)
     if type(minutes) is not int or not 1 <= minutes <= 15:
         fail("Hintergrundprüfung: 1 bis 15 Minuten.")
+    if not isinstance(cfg.get("chat_thinking", True), bool):
+        fail("Denkmodus im Chatfeld: an oder aus.")
     blocks = cfg.get("day_blocks", [])
     if not isinstance(blocks, list) or len(blocks) > 40 or any(not isinstance(w, str) or not w.strip() or len(w) > 50 or any(ord(ch) < 32 for ch in w) for w in blocks):
         fail("Sperrwörter für ganztägige Einträge: höchstens 40, je höchstens 50 Zeichen, eines je Zeile.")
