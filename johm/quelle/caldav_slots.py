@@ -232,11 +232,11 @@ class DAV:
         """J77: the year a calendar holds, from /admin or a year standing alone in its short label; None for every year.
         Never from the path: paths of Nextcloud and VisitPlan carry random characters ("…a2041b…"), and a calendar read
         as the wrong year was left out of every search (0.10.27/0.10.28, fixed in 0.10.29)."""
-        if type(entry.get("year")) is int:return entry["year"]
-        found={int(y) for y in re.findall(r"(?<![\w])(20\d\d)(?![\w])",entry.get("label",""))}
-        return next(iter(found)) if len(found)==1 else None
+        # 0.10.30: only a year entered in /admin counts; nothing is guessed from label or path.
+        return entry["year"] if type(entry.get("year")) is int else None
     def in_window(self,entry,start,end):
         """J77: only the year calendars the window touches (two across the turn of the year); calendars without a year always."""
+        if self.all_years:return True
         year=self.year_of(entry)
         if year is None:return True
         first=datetime.fromtimestamp(start,self.zone).year;last=datetime.fromtimestamp(max(start,end-1),self.zone).year
@@ -253,6 +253,7 @@ class DAV:
         return url
     # --- J78: copy of the calendars in this server's memory, loaded when staff first need it, never on disk.
     fresh=False
+    all_years=False
     def _report(self,name,start,end,expand,hrefs=None):
         """(href, etag, events) of one calendar from Nextcloud. expand: Nextcloud works out the series for the window.
         hrefs: only these objects (calendar-multiget)."""
@@ -344,6 +345,21 @@ class DAV:
                     if evs is None:hit["rows"].pop(href,None)
                     else:hit["rows"][href]=(etag,evs)
     def scan(self,start,end,held=None):
+        """Free slots in the window. 0.10.30: when the year filter left calendars out or the copy was used and nothing at
+        all is planned in the window, everything is read again from Nextcloud, every calendar, so staff are never told
+        "nothing planned" because of a filter or a copy."""
+        slots=self._scan(start,end,held)
+        skipped=any(not self.in_window(e,start,end) for e in self.calendars.values())
+        copied=not (self.fresh or held is not None) and self.cfg.get("calendar_copy","an") in ("an","probe")
+        if not self.planned and (skipped or copied):
+            print("Kalender: im Fenster nichts gefunden"+(" (Jahresfilter)" if skipped else "")+(" (Kopie)" if copied else "")+"; alles direkt bei Nextcloud nachgelesen",flush=True)
+            if copied:drop_copy("im Fenster leer")
+            was=(self.fresh,self.all_years)
+            self.fresh,self.all_years=True,True
+            try:slots=self._scan(start,end,held)
+            finally:self.fresh,self.all_years=was
+        return slots
+    def _scan(self,start,end,held=None):
         blocked=[]; busy={}; slots=[]
         # J61: every appointment-like entry by day, raster and calendar, free or booked. Tells "nothing planned yet" from "full".
         self.planned=set()
