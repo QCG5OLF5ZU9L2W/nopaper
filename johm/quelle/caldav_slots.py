@@ -403,8 +403,9 @@ class DAV:
     def preload(self):
         """J82: every copy this mailbox's searches use, loaded now (start of the service, nightly), not at the first mail."""
         if self.cfg.get("calendar_copy","an") not in ("an","probe"):return
-        for name in self.calendars:
-            for expand in (True,False):
+        # J86: first the copies the search needs (series worked out), then the large ones for the phone lookup.
+        for expand in (True,False):
+            for name in self.calendars:
                 span=self.span_for(name,expand)
                 if span:self.events(name,*span,expand=expand)
     def copy_span(self,name,start,end,expand):
@@ -649,10 +650,13 @@ class DAV:
             # The calendar app may have dropped John's own properties; the colour is recognised by its value.
             ev.pop("COLOR",None)
         return changed
-    def clean_rebooked(self,name,href):
+    def fetch_entry(self,name,href):
+        """J86: one GET of a changed entry, shared by the cancellation check and the clean-up."""
+        return self.request("GET",self.url(name,href))
+    def clean_rebooked(self,name,href,fetched=None):
         """A freed slot that someone booked again, also in the calendar app: the old name and colour go (J45)."""
         url=self.url(name,href)
-        raw,headers=self.request("GET",url)
+        raw,headers=fetched or self.request("GET",url)
         tag=headers.get("ETag","")
         cal=Calendar.from_ical(raw)
         done=0
@@ -818,10 +822,10 @@ class DAV:
             self.request("PUT",url,cal.to_ical(),{"If-Match":tag,"Content-Type":"text/calendar; charset=utf-8"})
             return "ok"
         return "changed"
-    def reset_cancelled(self,name,href):
+    def reset_cancelled(self,name,href,fetched=None):
         """Staff wrote the word Absage into a title: reset that entry to its free raster title. Never touches a whole series."""
         url=self.url(name,href)
-        raw,headers=self.request("GET",url)
+        raw,headers=fetched or self.request("GET",url)
         tag=headers.get("ETag","")
         cal=Calendar.from_ical(raw)
         done=[]

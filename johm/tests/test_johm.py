@@ -862,8 +862,9 @@ class Kalender(unittest.TestCase):
         dav = C.DAV(dict(CFG, calendar_copy="an"), "geheim")
         gefragt, tor = [], threading.Event()
 
+        arten = []
         def anfrage(methode, url, body=None, headers=None):
-            gefragt.append(url)
+            gefragt.append(url); arten.append(b"<c:expand" in (body or b""))
             tor.wait(1)
             return b'<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"></d:multistatus>', {}
         dav.request = anfrage
@@ -876,6 +877,8 @@ class Kalender(unittest.TestCase):
         C.drop_copy(); gefragt.clear(); tor.set()
         dav.preload()                                                              # beide Arten je Kalender
         self.assertEqual(len(gefragt), 2 * len(dav.calendars))
+        n = len(dav.calendars)                                                     # J86: erst alle Suchkopien
+        self.assertEqual(arten[-2 * n:], [True] * n + [False] * n)
         self.assertEqual(C.copy_days(), {dt.datetime.now(dav.zone).date().isoformat()})
         # Ein gelöschter Eintrag fehlt in der Antwort auf calendar-multiget und verlässt die Kopie.
         kopie = next(h for k, h in C._COPY.items() if k[1] == "termine_a")
@@ -924,6 +927,41 @@ class Kalender(unittest.TestCase):
         for f in faeden: f.join()
         A.warm(ctx)
         self.assertEqual(len(gelesen), 1)
+
+    def test_regelwerk_aus_dem_kollektiv(self):
+        # J89: Seiten über WebDAV, nur freigegebene Zeilen, passend zur Frage; neu gelesen nur bei neuem ETag.
+        import regelwerk as R
+        R._pages.clear(); R._state.update(checked=0.0, path="")
+        seite = ("# Schwangerschaft\n\n| Nr. | Anlass | Regel | Quelle (Stand) | Freigabe |\n|---|---|---|---|---|\n"
+                 "| SS-02 | Vorsorgeuntersuchungen | Alle 4 Wochen, ab 32. SSW alle 2 Wochen. | Mu-RL | Dr. A, 10.12.2026 |\n"
+                 "| SS-04 | 1. Ultraschall-Screening | 8+0 bis 11+6 SSW. | Mu-RL | offen |\n").encode()
+        nachsorge = ("# Nachsorge\n\n| NS-02 | Mammakarzinom, Jahre 1 bis 3 | Vierteljährlich. | S3 | Dr. A, 10.12.2026 |\n").encode()
+        etags = {"1.md": '"a"', "2.md": '"b"'}
+        gefragt = []
+        dav = types.SimpleNamespace(base="https://nc.example.org", cfg={"username": "praxis@example.org"})
+        def anfrage(methode, url, body=None, headers=None):
+            gefragt.append(methode)
+            if methode == "PROPFIND":
+                zeilen = "".join(f"<d:response><d:href>/remote.php/dav/files/x/R/{n}</d:href><d:propstat><d:prop><d:getetag>{e}</d:getetag></d:prop></d:propstat></d:response>" for n, e in etags.items())
+                return ('<d:multistatus xmlns:d="DAV:">' + zeilen + "</d:multistatus>").encode(), {}
+            return (seite if url.endswith("1.md") else nachsorge), {}
+        dav.request = anfrage
+        aus = io.StringIO()
+        with contextlib.redirect_stdout(aus):
+            teil = R.prompt_for(dav, {"rules_path": "Kollektive/Praxis/Praxis-Regelwerk"}, "In welchem Abstand sollten Vorsorgeuntersuchungen in der Schwangerschaft sein?")
+        self.assertIn("[SS-02] Vorsorgeuntersuchungen: Alle 4 Wochen", teil)
+        self.assertNotIn("SS-04", teil)                                             # nicht freigegeben
+        self.assertNotIn("NS-02", teil)                                             # passt nicht zur Frage
+        self.assertEqual(gefragt, ["PROPFIND", "GET", "GET"])
+        self.assertIn("2 Seiten · 3 Regeln · 2 freigegeben", aus.getvalue())
+        self.assertNotIn("Vorsorge", aus.getvalue())                               # keine Inhalte im Protokoll
+        # Ohne passende Regel: kurz sagen, nichts erfinden. Unverändertes ETag: kein GET.
+        R._state["checked"] = 0.0
+        with contextlib.redirect_stdout(io.StringIO()):
+            leer = R.prompt_for(dav, {"rules_path": "Kollektive/Praxis/Praxis-Regelwerk"}, "Wann kommt das Labor?")
+        self.assertIn("Dazu steht keine Regel im Regelwerk", leer)
+        self.assertEqual(gefragt[3:], ["PROPFIND"])
+        self.assertEqual(R.prompt_for(dav, {"rules_path": ""}, "egal"), "")       # aus
 
     def test_zwei_postfaecher_verdraengen_sich_nicht(self):
         # 0.10.32: verschiedene Suchzeiträume (zwei Postfächer) luden denselben Kalender immer wieder neu.
@@ -1167,7 +1205,9 @@ class NachrueckDav:
         self.geteilt, self.schreiben = geteilt, schreiben
         self.plan = plan if plan is not None else {"version": 1, "types": [{"code": "KV", "name": "Vorsorge"}, {"code": "GYN", "name": "Sprechstunde"}],
             "practitioners": [{"id": "p1", "name": "Dr. Erika Muster", "waitlists": {"2027": "anna/visitplan-wait-p1-2027"}},
-                              {"id": "p2", "name": "Max Beispiel", "waitlists": {}}]}
+                              {"id": "p2", "name": "Max Beispiel", "waitlists": {}}],
+            # J88: die eine Nachrückliste der Praxis (hier je Jahr); die Listen je Behandler werden nicht mehr gelesen.
+            "waitlist": {"2027": "anna/visitplan-wait-p1-2027"}}
         N._cache.clear()
 
     def fehler(self, code):
@@ -1266,8 +1306,8 @@ class Nachrueckliste(unittest.TestCase):
             N.create(dav, N.planning(dav), "C", "KV", "p1", "2027-03-01", "2027-03-31", False, "B", "E", "e@example.org")
         with self.assertRaisesRegex(N.Fehler, "noch keine Nachrückliste für 2028 \\(vorhanden: 2027\\)"):
             N.create(dav, N.planning(dav), "C", "KV", "p1", "2027-03-01", "2028-01-31", False, "B", "E", "e@example.org")
-        with self.assertRaisesRegex(N.Fehler, "für Max Beispiel noch keine Nachrückliste. VisitPlan legt sie erst an"):
-            N.waitlist_for(dav, N.planning(dav), "p2", 2027)
+        # J88: die Listen je Behandler gibt es für John nicht mehr; Max Beispiel (ohne eigene Liste) geht in `waitlist`.
+        self.assertTrue(N.list_for(dav, N.planning(dav), 2027).endswith("visitplan-wait-p1-2027_shared_by_anna/"))
         with self.assertRaisesRegex(N.Fehler, "unbekannte Fassung 2"):
             N.planning(NachrueckDav(plan={"version": 2, "types": [], "practitioners": []}))
 
@@ -1277,7 +1317,31 @@ class Nachrueckliste(unittest.TestCase):
         self.assertEqual(A.plan_code(cfg, plan, "vorsorge"), "KV")
         self.assertEqual(A.plan_code(dict(cfg, visitplan_types={"vorsorge": "GYN"}), plan, "vorsorge"), "GYN")
         self.assertEqual(A.plan_practitioner(plan, ["Dr. Muster"]), "p1")
-        self.assertEqual(A.plan_practitioner(plan, []), "p1")                            # nur ein Behandler hat Listen
+        self.assertEqual(A.plan_practitioner(plan, []), "*")                             # J88: ohne Arztwunsch jeder Behandler
+
+    def test_eine_liste_arzt_im_eintrag_alte_listen_ungenutzt(self):
+        # J88: neue Nachrücker nur in die Liste aus `waitlist`; Arztwunsch als X-VISITPLAN-PRACTITIONER, ohne Wunsch
+        # kein Feld; der Arzt wird bei jedem Lesen aus dem Eintrag genommen.
+        dav = NachrueckDav()
+        dav.plan = dict(dav.plan, waitlist="anna/visitplan-wait-p1-2027")                # Form „ein Schlüssel“
+        N._cache.clear(); N._lists.clear()
+        plan = N.planning(dav)
+        url = N.create(dav, plan, "C0DE000001", "KV", "*", "2026-12-01", "2027-02-01", False, "Beispiel", "Erika", "e@example.org")
+        self.assertTrue(url.startswith(dav.home + "visitplan-wait-p1-2027_shared_by_anna/"))
+        self.assertNotIn(b"X-VISITPLAN-PRACTITIONER", dav.ablage[url])
+        mit = N.create(dav, plan, "C0DE000002", "KV", "p1", "2026-12-01", "2027-02-01", False, "Muster", "Max", "m@example.org")
+        self.assertIn(b"X-VISITPLAN-PRACTITIONER:p1", dav.ablage[mit])
+        N._lists.clear()
+        self.assertEqual([h["practitioner"] for h in N.existing(dav, plan, "e@example.org")[0]], ["jeder Behandler"])
+        # Der Eintrag wechselt in VisitPlan den Arzt: John liest es aus dem Eintrag, nichts ist gemerkt.
+        dav.ablage[url] = dav.ablage[url].replace(b"X-VISITPLAN-KIND:waiter", b"X-VISITPLAN-KIND:waiter\r\nX-VISITPLAN-PRACTITIONER:p1")
+        N._lists.clear()
+        self.assertEqual([h["practitioner"] for h in N.existing(dav, plan, "e@example.org")[0]], ["Dr. Erika Muster"])
+        # Ohne `waitlist`: klare Meldung, die alten Listen werden nicht benutzt.
+        ohne = {k: v for k, v in dav.plan.items() if k != "waitlist"}
+        with self.assertRaises(N.Fehler) as fehler:
+            N.create(dav, ohne, "C0DE000003", "KV", "p1", "2026-12-01", "2027-02-01", False, "Muster", "Max", "m@example.org")
+        self.assertIn("`waitlist`", str(fehler.exception))
 
     def nur_nachrueckliste(self, senden=True):
         erstellt, entfernt = [], []
