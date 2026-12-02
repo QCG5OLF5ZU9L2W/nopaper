@@ -42,6 +42,8 @@ _USED={"at":0.0}
 _LOCK=threading.RLock()
 # J80: every request to Nextcloud, for the log. Metadata only: method, calendar label, kind, window, status, size, time
 # and which part of John asked. Never contents, names, hrefs or addresses.
+# J81: sync-tokens of every collection of the account, from one PROPFIND (Depth 1); shared by all mailboxes for 20 s.
+_TOKENS={}
 _STATS={"n":0,"ms":0,"by":Counter(),"by_ms":Counter()}
 _STATS_LOCK=threading.Lock()
 _OWN={"appointments.py","desk.py","admin.py","nachruecker.py","caldav_slots.py","probe.py","mail.py"}
@@ -255,6 +257,8 @@ class DAV:
             except Exception:pass
             # J78: what John wrote is read again into the copy (only the entry, only when a copy is loaded).
             if method in ("PUT","DELETE") and _COPY:self.after_write(url)
+            # J81: what John wrote changes a token; the next look asks Nextcloud again.
+            if method in ("PUT","DELETE"):_TOKENS.clear()
     def label_of(self,url):
         path=urllib.parse.urlsplit(url).path
         for name,entry in self.calendars.items():
@@ -497,6 +501,26 @@ class DAV:
     def closed(self,ts):
         day=datetime.fromtimestamp(ts,self.zone).date()
         return day in holidays(day.year,tuple(self.cfg.get("extra_holidays",())))
+    def collection_tokens(self,max_age=20):
+        """J81: {path: sync-token} of every calendar and task list the account sees, in one request. A collection whose
+        token did not change has nothing new; so one small request per round replaces one REPORT per calendar and list."""
+        key=(self.home,self.cfg.get("username"))
+        hit=_TOKENS.get(key)
+        if hit and hit[0]>monotonic()-max_age:return hit[1]
+        xml=b'<d:propfind xmlns:d="DAV:"><d:prop><d:sync-token/></d:prop></d:propfind>'
+        raw,_=self.request("PROPFIND",self.home,xml,{"Depth":"1","Content-Type":"application/xml"})
+        root=ET.fromstring(raw)
+        if root.tag!=D+"multistatus":raise ValueError("Ungültige CalDAV-Antwort.")
+        out={}
+        for row in root.findall(D+"response"):
+            token=row.findtext(".//"+D+"sync-token")
+            if token:out[urllib.parse.unquote(urllib.parse.urlsplit(row.findtext(D+"href") or "").path).rstrip("/")+"/"]=token
+        _TOKENS[key]=(monotonic(),out)
+        return out
+    def token_of(self,url,max_age=20):
+        """J81: the current sync-token of one collection, or None (then the caller reads as before)."""
+        try:return self.collection_tokens(max_age).get(urllib.parse.unquote(urllib.parse.urlsplit(url).path).rstrip("/")+"/")
+        except Exception:return None
     def sync_token(self,name):
         xml=b'<d:propfind xmlns:d="DAV:"><d:prop><d:sync-token/></d:prop></d:propfind>'
         raw,_=self.request("PROPFIND",self.collection(name),xml,{"Depth":"0","Content-Type":"application/xml"})
