@@ -464,6 +464,23 @@ def mark_more(wants):
 
 _old={}
 
+def old_from_code(dav,ctx):
+    """The appointment John booked under the code in "[VERLEGEN code]" (or "[ABSAGE code]"), found by its calendar entry
+    and start, never by name: the title may hold another spelling or no name at all. Empty when there is no such booking."""
+    m=re.search(r"\[(?:VERLEGEN|ABSAGE)\s+([0-9A-F]{10})\s*\]",str(ctx.get("subject","")))
+    if not m:return []
+    with contextlib.closing(journal()) as db:
+        row=db.execute("SELECT slot,recipient FROM offer WHERE code=? AND state='booked'",(m.group(1),)).fetchone()
+    if not row:return []
+    from email.utils import parseaddr
+    if parseaddr(str(ctx.get("sender","")))[1].casefold()!=str(row["recipient"]).casefold():return []
+    s=json.loads(row["slot"])
+    day=instant(dt.datetime.fromtimestamp(s["start"],dav.zone).date(),dav.zone)
+    hits=[r for r in dav.agenda(day,day+86400) if r["href"]==s.get("href") and r["start"]==s["start"]]
+    for r in hits:
+        r["id"]=hashlib.sha256(json.dumps([r["path"],r["href"],r["start"],r["title"]]).encode()).hexdigest()[:16]
+    return [dict(hits[0],sure=True)] if len(hits)==1 else []
+
 def find_old(dav,w,sender,source=""):
     """Existing appointments a patient may want to move, looked up in the calendar by name, with date and time if the mail gives them.
     Returns candidates; "sure" marks the one that can be preselected. Without a date the next six months are searched."""
@@ -1279,7 +1296,8 @@ def _search_timed(ctx,days,override,double,dav,watch):
         w["old_options"]=[];w["old_pick"]="";w["old_refs"]={}
         if w["action"]=="verschieben":
             try:
-                found=find_old(dav,w,ctx.get("sender",""),ctx.get("source",""))
+                # 0.10.32: a move by link carries the code of the booking; the journal names the entry exactly.
+                found=old_from_code(dav,ctx) or find_old(dav,w,ctx.get("sender",""),ctx.get("source",""))
             except (OSError,ValueError,KeyError,TypeError) as error:
                 print("Bisheriger Termin:",type(error).__name__,flush=True)
                 found=[]

@@ -749,6 +749,28 @@ class Kalender(unittest.TestCase):
         self.assertIsNone(self.dav.year_of({"path": "x", "label": "A 2027"}))
         self.assertEqual(self.dav.year_of({"path": "x", "label": "A", "year": 2026}), 2026)
 
+    def test_zwei_postfaecher_verdraengen_sich_nicht(self):
+        # 0.10.32: verschiedene Suchzeiträume (zwei Postfächer) luden denselben Kalender immer wieder neu.
+        C.drop_copy()
+        gefragt = []
+
+        def anfrage(methode, url, body=None, headers=None):
+            if url.endswith("termine_a/"):gefragt.append(url)
+            return b'<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"></d:multistatus>', {}
+        lang, kurz = C.DAV(dict(CFG, calendar_copy="an", max_days_mfa=365), "g"), C.DAV(dict(CFG, calendar_copy="an", max_days_mfa=14), "g")
+        lang.request = kurz.request = anfrage
+        jetzt = int(time.time())
+        for _ in range(3):
+            lang.agenda(jetzt, jetzt + 100 * 86400)
+            kurz.agenda(jetzt, jetzt + 10 * 86400)
+        self.assertEqual(len(gefragt), 1)                                         # einmal geladen, die kürzere Suche nutzt die längere Kopie mit
+        # Ein leeres Fenster (nichts geplant) verwirft die Kopie nicht; es wird nur einmal direkt nachgesehen.
+        for _ in range(3):
+            lang.scan(jetzt, jetzt + 7 * 86400)
+        self.assertNotEqual(C._COPY, {})
+        self.assertEqual(len(gefragt), 1)                                           # kein Neuladen, keine Nachschau
+        C.drop_copy()
+
     def test_nummernsuche_aus_der_kopie(self):
         # 0.10.31: J66 fragt neun Abschnitte über 18 Monate; aus der Kopie ist das eine einzige Anfrage je Kalender.
         C.drop_copy()
@@ -1247,6 +1269,28 @@ class Mailadresse(unittest.TestCase):
         self.assertEqual(A.locate(dav, "", "", [], jetzt, "fremd@example.org"), ([], None))
         # Am genannten Tag ebenso.
         self.assertEqual(A.locate(dav, "2027-02-04", "10:15", ["beispiel"], jetzt, "erika@example.org")[1]["href"], "/a.ics")
+
+
+class VerlegenPerLink(unittest.TestCase):
+    """0.10.32: [VERLEGEN Code] findet den gebuchten Termin über das Journal, nicht über den Namen im Titel."""
+
+    def test_bisheriger_termin_ueber_den_code(self):
+        start = stempel(2026, 12, 7, 13, 45)
+        slot = {"cal": "termine_a", "href": "/x/termine_a/t7.ics", "start": start, "end": start + 900}
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("DELETE FROM offer")
+            db.execute("INSERT INTO offer VALUES(?,?,?,?,?,?,?,?,?,?,?)", ("2B91A93EAE", "1-1", json.dumps(slot), "A", "", "anja@example.org", "<m@x>", 0, 0, "booked", ""))
+        zeilen = [dict(start=start, end=start + 900, title="Reservierung", calendar="A", raster=True, free=False, path="termine_a", href="/x/termine_a/t7.ics", email=""),
+                  dict(start=start, end=start + 900, title="Termin: Max Muster", calendar="B", raster=True, free=False, path="termine_b", href="/x/termine_b/m.ics", email="")]
+        dav = types.SimpleNamespace(zone=ZONE, agenda=lambda a, b: [dict(z) for z in zeilen if a <= z["start"] < b])
+        ctx = {"subject": "Terminverlegung [VERLEGEN 2B91A93EAE]", "sender": "Anja Beispiel <anja@example.org>"}
+        gefunden = A.old_from_code(dav, ctx)
+        self.assertEqual([(g["href"], g["sure"]) for g in gefunden], [("/x/termine_a/t7.ics", True)])
+        # Fremde Adresse oder unbekannter Code: nichts (dann sucht John wie bisher über den Namen).
+        self.assertEqual(A.old_from_code(dav, dict(ctx, sender="fremd@example.org")), [])
+        self.assertEqual(A.old_from_code(dav, dict(ctx, subject="Terminverlegung [VERLEGEN 0000000000]")), [])
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("DELETE FROM offer")
 
 
 class Antworten(unittest.TestCase):
