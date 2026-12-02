@@ -449,6 +449,16 @@ async def guard(req,handler):
 
 async def route(req):
     action=req.match_info.get("action")
+    # J87: the desk goes first; reading ahead waits while staff open, read or ask about a mail.
+    interactive=action in ("open","appointments","reading","chat","waitlist")
+    if interactive:PREFETCH["busy"]+=1
+    try:return await _route(req,action)
+    finally:
+        if interactive:PREFETCH["busy"]-=1
+        # J87: refreshing the list makes John read the mails in it ahead.
+        if action=="list" and PREFETCH["event"]:PREFETCH["event"].set()
+
+async def _route(req,action):
     if action=="pdf" and req.method=="GET":
         # Opened by the MFA in a new tab (J47). The browser shows the PDF with its own viewer; nothing is stored.
         try:number=int(req.query.get("n",""))
@@ -839,6 +849,55 @@ async def calendar_worker(app):
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):await task
 
+# J87: mails read ahead by the language model (reading aid and appointment wishes), so staff hardly wait on opening.
+# Only the model's reading is done ahead and kept in memory; the calendar is searched when the mail is opened, and
+# nothing is released, booked or sent ahead.
+PREFETCH={"busy":0,"event":None,"done":{}}
+PREFETCH_HOURS=8
+
+def warm_item(item):
+    with mailbox() as (c,cfg,folder):
+        ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+    appointments.warm(ctx)
+
+async def prefetch_round():
+    began=time.monotonic();count=0
+    done=PREFETCH["done"]
+    for key in [k for k,until in done.items() if until<=time.monotonic()]:done.pop(key,None)
+    for box in list(boxes.catalog().values()):
+        with boxes.use(box):
+            try:rows=await asyncio.to_thread(list_mail)
+            except Exception as e:
+                print("Vorab lesen:",type(e).__name__,flush=True);continue
+            for row in rows[:40]:
+                key=(str(box.get("id","")),str(row.get("id","")),str(row.get("revision","")))
+                if not row.get("id") or key in done:continue
+                # Staff first: wait while a mail is being opened or read.
+                while PREFETCH["busy"]>0:await asyncio.sleep(0.3)
+                try:await asyncio.to_thread(warm_item,row["id"])
+                except Exception as e:
+                    print("Vorab lesen:",type(e).__name__,flush=True)
+                    done[key]=time.monotonic()+600;continue
+                done[key]=time.monotonic()+PREFETCH_HOURS*3600;count+=1
+    if count:print(f"Vorab gelesen: {count} Mails · {int(time.monotonic()-began)} s",flush=True)
+
+async def prefetch_worker(app):
+    PREFETCH["event"]=asyncio.Event()
+    async def run():
+        while True:
+            # J87: on refreshing the list, and else with the background interval.
+            try:minutes=int(appointments.settings().get("background_minutes",2))
+            except (ValueError,TypeError,OSError,KeyError):minutes=2
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(PREFETCH["event"].wait(),60*min(max(minutes,1),15))
+            PREFETCH["event"].clear()
+            try:await prefetch_round()
+            except Exception as e:print("Vorab lesen:",type(e).__name__,flush=True)
+    task=asyncio.create_task(run())
+    yield
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):await task
+
 async def admin_page(req):
     name=req.match_info.get("name","")
     if name not in ("","admin.js","style.css"):raise web.HTTPNotFound()
@@ -890,6 +949,7 @@ async def admin_api(req):
 def make_app():
     app=web.Application(middlewares=[guard],client_max_size=192*1024)
     app.cleanup_ctx.append(calendar_worker)
+    app.cleanup_ctx.append(prefetch_worker)
     app.cleanup_ctx.append(recovery)
     app.cleanup_ctx.append(fax_worker)
     async def landing(req):

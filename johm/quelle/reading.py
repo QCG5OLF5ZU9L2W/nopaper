@@ -126,6 +126,7 @@ wenn ein Terminbezug möglich ist, sonst none."""+area_rule(signals),
 
 # Reuse the reading for the calendar lookup immediately following the open request.
 from threading import Lock
+_gates = {}
 from time import monotonic
 import hashlib
 import boxes
@@ -141,10 +142,18 @@ def analyse(ctx):
             del _recent[expired]
         if key in _recent:
             return _recent[key][1]
-    result = interpret(ctx)
-    with _lock:
-        if len(_recent)>=16:
-            del _recent[next(iter(_recent))]
-        # J73: fifteen minutes; the mail does not change, the reading of it neither (temperature 0).
-        _recent[key]=(monotonic()+900,result)
+        # J87: reading ahead and staff opening the same mail at once: read once, the other waits for it.
+        gate = _gates.setdefault(key, Lock())
+    with gate:
+        with _lock:
+            if key in _recent:
+                return _recent[key][1]
+        result = interpret(ctx)
+        with _lock:
+            _gates.pop(key, None)
+            if len(_recent)>=400:
+                del _recent[next(iter(_recent))]
+            # J73: the mail does not change, the reading of it neither (temperature 0). J87: eight hours (before fifteen
+            # minutes), so a mail read ahead is not read again when it is opened.
+            _recent[key]=(monotonic()+8*3600,result)
     return result
