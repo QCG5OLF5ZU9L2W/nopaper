@@ -6,7 +6,10 @@ import json
 import re
 import ssl
 from time import monotonic
+import os
+import sys
 import threading
+from collections import Counter
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -37,6 +40,30 @@ _COPY={}
 _FAILED={}
 _USED={"at":0.0}
 _LOCK=threading.RLock()
+# J80: every request to Nextcloud, for the log. Metadata only: method, calendar label, kind, window, status, size, time
+# and which part of John asked. Never contents, names, hrefs or addresses.
+_STATS={"n":0,"ms":0,"by":Counter(),"by_ms":Counter()}
+_STATS_LOCK=threading.Lock()
+_OWN={"appointments.py","desk.py","admin.py","nachruecker.py","caldav_slots.py","probe.py","mail.py"}
+_PLUMBING={"request","_report","events","_scan","<lambda>","<listcomp>","<genexpr>","run","_worker","wrapper","after_write"}
+def caller():
+    """J80: the chain of John's own functions that led to a request, outermost first (a›b›c)."""
+    names=[];frame=sys._getframe(2)
+    while frame is not None:
+        if os.path.basename(frame.f_code.co_filename) in _OWN and frame.f_code.co_name not in _PLUMBING:names.append(frame.f_code.co_name)
+        frame=frame.f_back
+    names=[n for i,n in enumerate(reversed(names)) if i==0 or n!=names[::-1][i-1]]
+    if len(names)>4:names=names[:2]+["…"]+names[-2:]
+    return "›".join(names) or "?"
+def stats_snapshot():
+    with _STATS_LOCK:return _STATS["n"],_STATS["ms"]
+def stats_report(reset=True):
+    """J80: one line for the period since the last report: requests, time, the five most expensive causes."""
+    with _STATS_LOCK:
+        n,ms,by,by_ms=_STATS["n"],_STATS["ms"],_STATS["by"].copy(),_STATS["by_ms"].copy()
+        if reset:_STATS.update(n=0,ms=0,by=Counter(),by_ms=Counter())
+    top=" · ".join(f"{k} {by[k]}× {v} ms" for k,v in by_ms.most_common(5))
+    return f"{n} Anfragen · {ms} ms"+(f" · davon {top}" if top else "")
 
 def overlaps(ev,zone,start,end):
     """Like Nextcloud's time-range: the entry overlaps the window; an entry without length counts at its start."""
@@ -209,17 +236,51 @@ class DAV:
     calls=0;spent=0.0
     def request(self,method,url,body=None,headers=None):
         req=urllib.request.Request(url,data=body,method=method,headers={**self.headers,**(headers or {})})
-        began=monotonic()
+        began=monotonic();status="?";size=0
         try:
             with self.http.open(req,timeout=25) as response:
                 raw=response.read(20*1024*1024+1)
+                status=str(response.status);size=len(raw)
                 if len(raw)>20*1024*1024:raise ValueError("Kalenderantwort zu groß.")
                 return raw,response.headers
+        except Exception as error:
+            status=str(getattr(error,"code","") or type(error).__name__)
+            raise
         finally:
             # J77: how many requests and how long Nextcloud took, for the time log. No content, no names.
-            self.calls+=1;self.spent+=monotonic()-began
+            took=monotonic()-began
+            self.calls+=1;self.spent+=took
+            # J80: one line per request, and the totals for the background lines and the ten-minute summary.
+            try:self.log_request(method,url,body,headers or {},status,size,took)
+            except Exception:pass
             # J78: what John wrote is read again into the copy (only the entry, only when a copy is loaded).
             if method in ("PUT","DELETE") and _COPY:self.after_write(url)
+    def label_of(self,url):
+        path=urllib.parse.urlsplit(url).path
+        for name,entry in self.calendars.items():
+            if path.startswith(urllib.parse.urlsplit(self.collection(name)).path):return entry.get("label") or "Kalender"
+        return "Kalenderliste" if path.rstrip("/")==urllib.parse.urlsplit(self.home).path.rstrip("/") else "andere Adresse"
+    def log_request(self,method,url,body,headers,status,size,took):
+        """J80: Nextcloud: METHOD label kind · window · status · size · ms · cause."""
+        text=body.decode("utf-8","replace") if isinstance(body,bytes) else str(body or "")
+        kind=""
+        if method=="REPORT":
+            if "calendar-multiget" in text:kind=f"Einzeln {text.count('<d:href>')}"
+            elif "sync-collection" in text:kind="Änderungen"
+            elif "<c:expand" in text:kind="Serien ausgerechnet"
+            else:kind="wie gespeichert"
+        elif method=="PROPFIND":kind="Eigenschaften Tiefe "+str(headers.get("Depth","?"))
+        elif method in ("GET","PUT","DELETE"):kind="Eintrag"+(" mit If-Match" if "If-Match" in headers else "")
+        window=""
+        found=re.search(r'time-range start="(\d{8})T\d+Z" end="(\d{8})T',text) or re.search(r'expand start="(\d{8})T\d+Z" end="(\d{8})T',text)
+        if found:
+            a,b=(f"{v[6:8]}.{v[4:6]}.{v[2:4]}" for v in found.groups());window=f" · {a}–{b}"
+        ms=int(took*1000);who=caller()
+        slow=" · LANGSAM" if took>=5 else ""
+        print(f"Nextcloud: {method} {self.label_of(url)} {kind}{window} · {status} · {size//1024} KB · {ms} ms · {who}{slow}",flush=True)
+        root=who.split("›")[0]
+        with _STATS_LOCK:
+            _STATS["n"]+=1;_STATS["ms"]+=ms;_STATS["by"][root]+=1;_STATS["by_ms"][root]+=ms
     def after_write(self,url):
         path=urllib.parse.urlsplit(url).path
         for name in self.calendars:
