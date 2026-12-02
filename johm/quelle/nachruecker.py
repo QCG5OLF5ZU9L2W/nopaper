@@ -18,6 +18,8 @@ C = "{urn:ietf:params:xml:ns:caldav}"
 API = "/ocs/v2.php/apps/visitplan/api/v1/planning?format=json"
 FIELDS = ("Name", "Vorname", "Telefon", "E-Mail", "Angebot per Mail", "Angebot per SMS", "Anmerkung")
 _cache = {}
+# J81: entries of each list with the sync-token they were read at: (token, checked, entries).
+_lists = {}
 
 
 class Fehler(ValueError):
@@ -35,7 +37,12 @@ def call(dav, method, url, body=None, headers=None, what="Zugriff auf die Nachr√
     """dav.request with a qualified message for every failure."""
     user = dav.cfg.get("username", "")
     try:
-        return dav.request(method, url, body, headers)
+        result = dav.request(method, url, body, headers)
+        # J81: what John changed in a list is read again on the next look.
+        if method in ("PUT", "DELETE"):
+            for key in [k for k in _lists if url.startswith(k)]:
+                _lists.pop(key, None)
+        return result
     except urllib.error.HTTPError as error:
         code = error.code
         text = (on or {}).get(code)
@@ -61,7 +68,7 @@ def call(dav, method, url, body=None, headers=None, what="Zugriff auf die Nachr√
 
 
 def planning(dav, fresh=False):
-    """VisitPlan's planning data (docs/planungsdaten.md), five minutes cached."""
+    """VisitPlan's planning data (docs/planungsdaten.md), ten minutes cached (J81; before five)."""
     key = ("plan", dav.base, dav.cfg.get("username"))
     hit = _cache.get(key)
     if hit and not fresh and hit[0] > time.monotonic():
@@ -78,12 +85,12 @@ def planning(dav, fresh=False):
         raise Fehler(what + f": unbekannte Fassung {data.get('version') if isinstance(data, dict) else '?'}; johm kennt Fassung 1. johm aktualisieren.")
     if not isinstance(data.get("types"), list) or not isinstance(data.get("practitioners"), list):
         raise Fehler(what + ": Terminarten oder Behandler fehlen in der Antwort.")
-    _cache[key] = (time.monotonic() + 300, data)
+    _cache[key] = (time.monotonic() + 600, data)
     return data
 
 
 def collections(dav):
-    """Paths of every calendar and task list the account sees, five minutes cached."""
+    """Paths of every calendar and task list the account sees, ten minutes cached (J81; before five)."""
     key = ("home", dav.base, dav.cfg.get("username"))
     hit = _cache.get(key)
     if hit and hit[0] > time.monotonic():
@@ -95,7 +102,7 @@ def collections(dav):
     except ET.ParseError:
         raise Fehler("Liste der Kalender des Kontos: ung√ºltige Antwort der Nextcloud.") from None
     paths = {urllib.parse.unquote(e.text or "").rstrip("/") + "/" for e in root.iter(D + "href")}
-    _cache[key] = (time.monotonic() + 300, paths)
+    _cache[key] = (time.monotonic() + 600, paths)
     return paths
 
 
@@ -293,8 +300,22 @@ def change(dav, url, fields=None, status=None, due=None, extra=None, drop=()):
     return {"first": get(props, "DTSTART"), "due": get(props, "DUE"), "status": get(props, "STATUS")}
 
 
-def entries(dav, url):
-    """All entries of one list: [(href, properties)]."""
+def entries(dav, url, max_age=0):
+    """All entries of one list: [(href, properties)]. J81: read again only when the list's sync-token changed; max_age:
+    seconds the last answer may be used without asking (for the display at the desk)."""
+    hit = _lists.get(url)
+    if hit and max_age and hit[1] > time.monotonic() - max_age:
+        return list(hit[2])
+    token = dav.token_of(url) if hasattr(dav, "token_of") else None
+    if hit and token and hit[0] == token:
+        _lists[url] = (token, time.monotonic(), hit[2])
+        return list(hit[2])
+    out = _entries(dav, url)
+    _lists[url] = (token, time.monotonic(), out)
+    return list(out)
+
+
+def _entries(dav, url):
     body = (f'<c:calendar-query xmlns:d="DAV:" xmlns:c="{C[1:-1]}"><d:prop><c:calendar-data/></d:prop>'
             '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter></c:calendar-query>').encode()
     raw, _ = call(dav, "REPORT", url, body, {"Depth": "1", "Content-Type": "application/xml"}, "Nachr√ºckliste lesen")
@@ -310,7 +331,7 @@ def entries(dav, url):
     return out
 
 
-def existing(dav, plan, email):
+def existing(dav, plan, email, max_age=0):
     """Open entries for this address in every list the account sees. Returns (hits, problems)."""
     hits, problems = [], []
     today = dt.date.today().year
@@ -321,7 +342,7 @@ def existing(dav, plan, email):
             if not str(year).isdigit() or int(year) < today:
                 continue
             try:
-                for _, props in entries(dav, list_url(dav, key, p.get("name", ""))):
+                for _, props in entries(dav, list_url(dav, key, p.get("name", "")), **({"max_age": max_age} if max_age else {})):
                     if get(props, "STATUS") in ("NEEDS-ACTION", "IN-PROCESS") and template_get(get(props, "DESCRIPTION")).get("E-Mail", "").casefold() == email.casefold():
                         hits.append({"practitioner": p.get("name", ""), "summary": get(props, "SUMMARY"), "from": get(props, "DTSTART"), "to": get(props, "DUE")})
             except Fehler as error:
