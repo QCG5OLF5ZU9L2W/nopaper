@@ -960,14 +960,17 @@ def lookup_booked(db,dav,w,text,sender,now,period=None,exact=False):
     from email.utils import parseaddr
     today=dt.datetime.fromtimestamp(now,dav.zone).date()
     words=name_parts(w,sender)
-    clocks=set()
+    clocks=set();mail_period=False
     if period:
         first,last=dt.date.fromisoformat(period[0]),dt.date.fromisoformat(period[1])
         days=[first+dt.timedelta(days=i) for i in range(min((last-first).days+1,31))]
     else:
         own=own_text(text)
-        days=sorted(d for d in days_in_text(own,today) if d>=today)
+        spans=ranges_in_text(own,today)
+        days=sorted({d for d in days_in_text(own,today)}|{d for span in spans for d in span})
+        days=[d for d in days if d>=today]
         clocks=times_in_text(own)
+        if spans and days:period=[days[0].isoformat(),days[-1].isoformat()];mail_period=True
         if not days:
             address=parseaddr(str(sender or ""))[1].casefold()
             starts=sorted({json.loads(r["slot"])["start"] for r in db.execute("SELECT slot,recipient FROM offer WHERE state='booked'")
@@ -1000,7 +1003,7 @@ def lookup_booked(db,dav,w,text,sender,now,period=None,exact=False):
     # J76: an entry with another address than the sender's is never preselected; staff decide whether to name it.
     mine=lambda r:not r.get("email") or r["email"]==parseaddr(str(sender or ""))[1].casefold()
     return {"state":"gefunden" if options else "nicht_gefunden","options":options,"pick":full[0]["id"] if len(full)==1 and mine(full[0]) else "",
-            "period":("Tage laut Mail: "+shown) if shown and not period else ("Zeitraum der MFA: "+shown if period else "Suche nach dem Namen, sechs Monate")}
+            "period":("Tage laut Mail: "+shown) if shown and not period else (("Zeitraum laut Mail: " if mail_period else "Zeitraum der MFA: ")+shown if period else "Suche nach dem Namen, sechs Monate")}
 
 WEEKDAYS_LONG=("Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag")
 
@@ -1149,8 +1152,37 @@ Termin finden, keinen Termin vorschlagen); suche, wenn sie freie Plätze für ei
     with HTTP.open(req,timeout=60) as res:packet=json.load(res)
     if not packet.get("done") or packet.get("done_reason")=="length":raise ValueError("Suchvorgabe unvollständig.")
     found=json.loads(packet["message"]["content"])
-    return {"lookup":found.get("zweck")=="auskunft","kind":found.get("art"),"doctors":found.get("arzt"),"weekdays":found.get("wochentage"),"date_from":found.get("datum_von"),
+    return {"lookup":wants_lookup(found.get("zweck"),instruction),"kind":found.get("art"),"doctors":found.get("arzt"),"weekdays":found.get("wochentage"),"date_from":found.get("datum_von"),
             "date_to":found.get("datum_bis"),"from":found.get("von"),"to":found.get("bis")}
+
+# J90: words with which staff ask for the booked appointment of the person, not for free slots.
+LOOKUP_WORDS=re.compile(r"(?i)\b(?:ihr(?:en|em)?|sein(?:en|em)?|den\s+(?:bestehenden|vorhandenen|gebuchten))\s+termin|\bgebucht|\bvergeben(?:en)?\s+termin|\bbestehende[nm]?\b|"
+                       r"\bvorhandene[nm]?\s+termin|\beingetragen|\bschon\s+(?:einen\s+|ein\s+)?termin|\bwann\s+(?:hat|ist)\b|\bhat\s+(?:sie|er)\s+(?:schon\s+)?(?:einen\s+)?termin|"
+                       r"\bterminauskunft|\bwelchen\s+termin\s+hat")
+
+def wants_lookup(purpose,instruction):
+    """J90: the model may read "finde alle termine" as a request for the booked appointment. Staff look for the booked
+    appointment only when they say so; otherwise John searches free slots."""
+    if purpose!="auskunft":return False
+    if LOOKUP_WORDS.search(str(instruction or "")):return True
+    print("Chatsuche: Auskunft ohne Hinweis der MFA, gesucht werden freie Plätze",flush=True)
+    return False
+
+def ranges_in_text(text,today):
+    """J90: periods the text names, "vom 04.01. bis zum 10.01.", "04.01.–10.01.", "zwischen dem 4.1. und 10.1.". Each period
+    becomes all its days, at most 31."""
+    date=r"(\d{1,2}\.\s?\d{1,2}\.(?:\s?(?:\d{4}|\d{2})(?!\d))?)"
+    out=[]
+    for a,b in re.findall(date+r"\s*(?:-|–|bis(?:\s+(?:zum|einschließlich|inklusive))?)\s*(?:den\s+|zum\s+)?"+date,text)+\
+               re.findall(r"(?i)zwischen\s+(?:dem\s+)?"+date+r"\s+und\s+(?:dem\s+)?"+date,text):
+        first,last=sorted(days_in_text(a,today)),sorted(days_in_text(b,today))
+        if not first or not last:continue
+        first,last=first[0],last[0]
+        if last<first:
+            try:last=last.replace(year=last.year+1)
+            except ValueError:continue
+        out.append([first+dt.timedelta(days=i) for i in range(min((last-first).days+1,31))])
+    return out
 
 def staff_search(ctx,days,instruction,shown=None):
     """The MFA asks John to look for appointments. Her request overrides a manual classification, never a pregnancy block;

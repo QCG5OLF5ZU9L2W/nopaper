@@ -3620,6 +3620,31 @@ class Absagen(unittest.TestCase):
         self.assertEqual((w[0]["options"], w[0]["lookup"]["options"][0]["label"].split(" · ")[0]), ([], "Do 10.12.2026 09:45"))
         self.assertEqual(A.clean_override({"lookup": True}, CFG)["lookup"], True)
 
+    def test_chat_auskunft_nur_mit_hinweis_der_mfa(self):
+        # J90: „finde alle termine“ ist eine Suche nach freien Plätzen, auch wenn das Modell Auskunft liest.
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            self.assertFalse(A.wants_lookup("auskunft", "finde alle termine"))
+        self.assertIn("gesucht werden freie Plätze", aus.getvalue())
+        for frage in ("wann hat sie ihren Termin?", "finde ihren Termin", "hat sie schon einen Termin?", "den gebuchten Termin bitte", "Terminauskunft"):
+            self.assertTrue(A.wants_lookup("auskunft", frage), frage)
+        self.assertFalse(A.wants_lookup("suche", "wann hat sie ihren Termin?"))
+
+    def test_zeitraum_in_der_mail_ist_ein_zeitraum(self):
+        # J90: „vom 04.01. bis zum 10.01.“ sind sieben Tage, nicht zwei.
+        heute = dt.date(2026, 12, 2)
+        text = "Ich habe in der Woche vom 04.01. bis zum 10.01. Urlaub."
+        tage = A.ranges_in_text(text, heute)
+        self.assertEqual((len(tage), tage[0][0], tage[0][-1], len(tage[0])), (1, dt.date(2027, 1, 4), dt.date(2027, 1, 10), 7))
+        self.assertEqual(A.ranges_in_text("zwischen dem 28.12. und 3.1.", heute)[0][-1], dt.date(2027, 1, 3))
+        self.assertEqual(A.ranges_in_text("am 10.12. um 9 Uhr", heute), [])
+        self.eintrag("Termin: Erika Beispiel", 2027, 1, 6, 9, 45)
+        self.plaetze = []
+        self.wuensche = [self.auskunft()]
+        ergebnis, _ = self.suche("Hallo, habe ich vom 04.01. bis zum 10.01. einen Termin bei Ihnen?")
+        look = ergebnis["wishes"][0]["lookup"]
+        self.assertEqual([o["label"].split(" · ")[0] for o in look["options"]], ["Mi 06.01.2027 09:45"])
+        self.assertEqual(look["period"], "Zeitraum laut Mail: 04.01.2027–10.01.2027")
+
     def test_absage_eines_doppeltermins_gibt_beide_plaetze_frei(self):
         # J64: freie Absage, John findet den ersten Teil sicher; der zweite (aus dem Journal) geht mit, nur wenn er unverändert ist.
         self.eintrag("Termin: Erika Beispiel", 2026, 11, 27, 14, 20)
