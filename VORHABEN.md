@@ -19,6 +19,7 @@ Metadaten.
 | Chat | Praxiskalender lesen, eintragen und entfernen aus Open WebUI, mit Bestätigungsdialog | `johm/` (J23, J33, J34) |
 | Kalenderpflege | Serien in Einzeltermine auflösen, leere Jahre aus einer Vorlagewoche anlegen | `johm/werkzeuge/serien-aufloesen.py` |
 | Telefon | Anrufe annehmen, aufschreiben, reservieren | `johv/` (entworfen, nicht gebaut) |
+| Papier | Patientendaten auf gescannten Schreiben lesen, für die Ablage im Archiv | `johp/` (Pflichtenheft, nicht gebaut) |
 | SMS | Terminerinnerung über den eigenen LTE-Router | `johm/AGENTS.md` Abschnitt 8 (nicht gebaut) |
 
 ## 2. Grundsätze für alles Weitere
