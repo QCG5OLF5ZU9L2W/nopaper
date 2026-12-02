@@ -521,6 +521,10 @@ class Kalender(unittest.TestCase):
         slot = {"cal": "termine_a", "href": self.href, "start": start, "end": start + 900, "title": "termin:", "uid": "t9", "rid": None, "etag": '"1"'}
         self.eintrag("UID:t9", "DTSTART:20270204T101500", "DTEND:20270204T103000", "SUMMARY:Termin:", "DESCRIPTION:Notiz der Praxis")
         stand = self.dav.change(slot, "C0DE000009", "hold", name="Erika Beispiel", until="02.02. 09:00", email="erika@example.org")
+        # J79: ein zweites Angebot auf denselben Platz sagt, welcher Platz und warum.
+        with self.assertRaises(ValueError) as fehler:
+            self.dav.change(slot, "C0DE000010", "hold", name="Max Muster", until="02.02. 09:00")
+        self.assertEqual(str(fehler.exception), "Termin 04.02.2027 10:15 ist schon für ein anderes Angebot von John reserviert (Code C0DE000009). Bitte einen anderen Platz wählen.")
         self.dav.change(slot, "C0DE000009", "book", name="Erika Beispiel", phone="0151 000000", sms="ja", expected=stand, email="erika@example.org")
         self.assertEqual(self.gelesen(), [("Termin: Erika Beispiel", "Notiz der Praxis\nTelefon: 0151 000000\nSMS-Erinnerung: ja\nE-Mail: erika@example.org")])
         self.assertTrue(self.dav.cancel_entry(slot, "Erika Beispiel"))
@@ -2310,6 +2314,33 @@ class Antworten(unittest.TestCase):
             self.kontakte = []
             self.nummer(tage=-400)                                              # älter als zwölf Monate
             self.assertIsNone(A.known_phone(dav, db, "patientin@example.org", "Erika Beispiel", jetzt))
+
+    def test_derselbe_platz_fuer_zwei_wuensche(self):
+        # J79, Anlass 2026-12-02: Mutter Doppeltermin 09:45+10:00, Tochter 09:45 – vorher „Termin inzwischen belegt“.
+        test = self
+        start = stempel(2027, 1, 12, 9, 45)
+        dav = A.client()
+        dav.cfg = dict(CFG)
+        A.client = lambda: dav
+        mutter = dict(A.blank_wish("Absenderin"), kind="vorsorge", label="Vorsorge", options=[{"id": "s1+s2", "start": start}], extras=[], note="")
+        tochter = dict(A.blank_wish("Tochter"), kind="vorsorge", label="Vorsorge", options=[{"id": "s1", "start": start}], extras=[], note="")
+        alt_suche, A.search = A.search, lambda ctx, days, override, double=None, **kw: {"wishes": [mutter, tochter], "lang": "de"}
+        alt_wechsel = type(dav).change
+        type(dav).change = lambda self, slot, code, action, **w: test.kalender.append((code, action)) or "fp"
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "praxis@example.org", "patientin@example.org", "<zwei@example.org>"
+        nachricht.set_content("Guten Tag,\n\n[[JOHM_TERMINE]]\n\nFreundliche Grüße")
+        frist = int(time.time()) // 60 * 60 + 3600
+        wahl = [{"id": "s1+s2", "index": 0, "days": 60, "deadline": frist, "person": "Absenderin", "kind": "vorsorge", "year": 0, "name": ""},
+                {"id": "s1", "index": 1, "days": 60, "deadline": frist, "person": "Tochter", "kind": "vorsorge", "year": 0, "name": ""}]
+        try:
+            with self.assertRaises(ValueError) as fehler:
+                with A.prepare(wahl, {"source": "9-9", "sender": "patientin@example.org"}, nachricht, "patientin@example.org"):
+                    pass
+            self.assertEqual(str(fehler.exception), "Derselbe Platz ist zweimal gewählt (für „Absenderin“ und „Tochter“). Bitte einen anderen Platz wählen.")
+            self.assertEqual(self.kalender, [])                               # nichts reserviert
+        finally:
+            A.search, type(dav).change = alt_suche, alt_wechsel
 
     def test_suche_der_mfa_ohne_terminart_reserviert_auch_fremde_raster(self):
         # Anlass 2026-12-01: „finde termine“ ohne Terminart zeigte ein sSchw:-Raster; beim Senden „Termin inzwischen belegt“,

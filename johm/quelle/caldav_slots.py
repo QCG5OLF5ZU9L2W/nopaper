@@ -253,6 +253,12 @@ class DAV:
         return [s for s in sorted(slots,key=lambda x:x["start"]) if start<=s["start"]<end and not self.closed(s["start"]) and
                 not any(s["start"]<b and a<s["end"] for a,b in blocked+busy[s["cal"]]) and
                 not any(other is not s and s["cal"]==other["cal"] and s["start"]<other["end"] and other["start"]<s["end"] for other in candidates_by_day.get((s["cal"],s["start"]//86400),[]))]
+    def taken(self,slot,ev):
+        """J79: which slot is no longer free, and why, for the notice of staff. No names from the entry."""
+        when=datetime.fromtimestamp(slot["start"],self.zone).strftime("%d.%m.%Y %H:%M")
+        if ev.get("X-JOHM-CODE"):return f"Termin {when} ist schon für ein anderes Angebot von John reserviert (Code {ev.get('X-JOHM-CODE')}). Bitte einen anderen Platz wählen."
+        return f"Termin {when} ist im Kalender inzwischen belegt oder umbenannt. Bitte neu suchen."
+
     def calendar_color(self,name):
         """Colour of the calendar in Nextcloud, remembered for ten minutes. Never a reason to fail."""
         import time as clock
@@ -678,7 +684,7 @@ class DAV:
         if vp:
             # J44: VisitPlan's slot, written through its template.
             if action=="hold":
-                if not vp_free(ev) or ev.get("X-JOHM-CODE"):raise ValueError("Termin inzwischen belegt.")
+                if not vp_free(ev) or ev.get("X-JOHM-CODE"):raise ValueError(self.taken(slot,ev))
                 person=str(name).split(" · ")[0].strip()
                 last,first=("Reservierung","") if "@" in person or not person else vp_split(person)
                 stamp=datetime.fromtimestamp(until_ts,self.zone).strftime("Reserviert bis %d.%m.%Y %H:%M") if until_ts else ""
@@ -702,7 +708,7 @@ class DAV:
         if action=="hold":
             title=str(ev.get("SUMMARY",""))
             if norm(title) not in {norm(t) for t in self.cfg["free_titles"]} or ev.get("X-JOHM-CODE"):
-                raise ValueError("Termin inzwischen belegt.")
+                raise ValueError(self.taken(slot,ev))
             # The name of whoever cancelled before must not appear in the next reservation (J45).
             self.unmark(ev)
             ev.add("X-JOHM-ORIGINAL",title)

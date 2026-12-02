@@ -1942,14 +1942,19 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
         starts=[o["start"] for w in fresh["wishes"] if w["kind"]==ALL for o in w["options"]]
         if starts:widen(dav,min(starts),max(starts)+86400)
     selected=[]
-    used=set()
+    used={}
     for p in picks:
         i=p["index"]
         if type(i)!=int or not 0<=i<len(fresh["wishes"]):raise ValueError("Terminauswahl bitte aktualisieren.")
         w=fresh["wishes"][i]
         if (p.get("person"),p.get("kind"),p.get("year"))!=(w["person"],w["kind"],w["year"]):raise ValueError("Terminwunsch wurde anders zugeordnet. Bitte erneut auswählen.")
-        if not any(s["id"]==p["id"] for s in w["options"]) or p["id"] in used:raise ValueError("Termin inzwischen belegt oder Suche geändert.")
-        used.add(p["id"])
+        if not any(s["id"]==p["id"] for s in w["options"]):raise ValueError("Termin inzwischen belegt oder Suche geändert.")
+        # J79: a slot counts once, also as half of a double appointment ("<id1>+<id2>"); before anything is held.
+        for part in str(p["id"]).split("+"):
+            if part in used:
+                other=used[part]
+                raise ValueError("Derselbe Platz ist zweimal gewählt"+(" (für „"+other+"“ und „"+w["person"]+"“)" if other!=w["person"] else "")+". Bitte einen anderen Platz wählen.")
+            used[part]=w["person"]
         selected.append((p,w))
     # The existing appointment to give up is chosen by staff from what the calendar search found now, never taken from the browser.
     give_up={}
@@ -2010,7 +2015,8 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 ids=p["id"].split("+")
                 around={x["id"]:x for x in dav.scan(start,start+(len(ids)+1)*cfg["slot_minutes"]*60)}
                 s=around.get(ids[0])
-                if not s or not all(i in around for i in ids):raise ValueError("Termin inzwischen belegt.")
+                if not s or not all(i in around for i in ids):
+                    raise ValueError("Termin "+dt.datetime.fromtimestamp(start,dav.zone).strftime("%d.%m.%Y %H:%M")+(" (Doppeltermin)" if len(ids)==2 else "")+" ist im Kalender nicht mehr frei zu finden (belegt, gelöscht oder Raster geändert). Bitte neu suchen.")
                 if len(ids)==2:
                     second=around[ids[1]]
                     if second.get("cal")!=s.get("cal") or second["start"]!=s["end"]:raise ValueError("Doppeltermin nicht mehr zusammenhängend. Bitte Termine neu suchen.")
