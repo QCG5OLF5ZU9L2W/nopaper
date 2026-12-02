@@ -1065,15 +1065,19 @@ class Kalender(unittest.TestCase):
                                  + ("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n" + daten + "\r\nEND:VEVENT\r\nEND:VCALENDAR").replace("<", "&lt;") + "</c:calendar-data></d:prop></d:propstat></d:response>"
                                  for href, daten in objekte.items() if "termine_a" in url)
                 return ('<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + zeilen + "</d:multistatus>").encode(), {}
-            dav = C.DAV(dict(CFG, calendar_copy="aus"), "geheim")
+            dav = C.DAV(dict(CFG, calendar_copy="aus", day_blocks=woerter), "geheim")
             dav.request = anfrage
             jetzt = int(time.time())
             return [p["title"] for p in dav.scan(jetzt, jetzt + 14 * 86400)]
+        woerter = ["Urlaub", "Praxis zu", "Fortbildung"]
         self.assertEqual(lauf("Vormittags bitte keine Schwangeren einplanen"), ["termin:"])
         self.assertEqual(lauf("Erika - B (Info)"), ["termin:"])
         self.assertEqual(lauf("Urlaub Dr. Beispiel"), [])
         self.assertEqual(lauf("Praxis zu"), [])
         self.assertEqual(lauf("Fortbildung"), [])
+        self.assertEqual(lauf("Kongress"), ["termin:"])                            # nicht in der Liste der Praxis
+        woerter = None                                                              # ohne Liste sperrt kein ganztägiger Eintrag
+        self.assertEqual(lauf("Urlaub Dr. Beispiel"), ["termin:"])
         self.assertTrue(C.day_block({"day_blocks": ["Betriebsausflug"]}, "betriebsausflug team"))
         self.assertFalse(C.day_block({"day_blocks": ["Betriebsausflug"]}, "urlaub"))
         C.drop_copy()
