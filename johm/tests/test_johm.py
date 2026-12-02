@@ -749,6 +749,28 @@ class Kalender(unittest.TestCase):
         self.assertIsNone(self.dav.year_of({"path": "x", "label": "A 2027"}))
         self.assertEqual(self.dav.year_of({"path": "x", "label": "A", "year": 2026}), 2026)
 
+    def test_zwei_postfaecher_verdraengen_sich_nicht(self):
+        # 0.10.32: verschiedene Suchzeiträume (zwei Postfächer) luden denselben Kalender immer wieder neu.
+        C.drop_copy()
+        gefragt = []
+
+        def anfrage(methode, url, body=None, headers=None):
+            if url.endswith("termine_a/"):gefragt.append(url)
+            return b'<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"></d:multistatus>', {}
+        lang, kurz = C.DAV(dict(CFG, calendar_copy="an", max_days_mfa=365), "g"), C.DAV(dict(CFG, calendar_copy="an", max_days_mfa=14), "g")
+        lang.request = kurz.request = anfrage
+        jetzt = int(time.time())
+        for _ in range(3):
+            lang.agenda(jetzt, jetzt + 100 * 86400)
+            kurz.agenda(jetzt, jetzt + 10 * 86400)
+        self.assertEqual(len(gefragt), 1)                                         # einmal geladen, die kürzere Suche nutzt die längere Kopie mit
+        # Ein leeres Fenster (nichts geplant) verwirft die Kopie nicht; es wird nur einmal direkt nachgesehen.
+        for _ in range(3):
+            lang.scan(jetzt, jetzt + 7 * 86400)
+        self.assertNotEqual(C._COPY, {})
+        self.assertEqual(len(gefragt), 1)                                           # kein Neuladen, keine Nachschau
+        C.drop_copy()
+
     def test_nummernsuche_aus_der_kopie(self):
         # 0.10.31: J66 fragt neun Abschnitte über 18 Monate; aus der Kopie ist das eine einzige Anfrage je Kalender.
         C.drop_copy()

@@ -307,9 +307,12 @@ class DAV:
         if fresh or self.fresh or mode not in ("an","probe"):return self._report(name,start,end,expand)
         span=self.copy_span(name,start,end,expand)
         if span is None:return self._report(name,start,end,expand)
-        key=(self.home,name,expand)
-        hit=_COPY.get(key)
-        if not hit or not (hit["span"][0]<=start and end<=hit["span"][1]):
+        # 0.10.32: one copy per span. Mailboxes with other settings (another search window) asked for other spans of the
+        # same calendar and replaced each other's copy, so a calendar was loaded again and again.
+        key=(self.home,name,expand,span)
+        hit=_COPY.get(key) or next((h for (home,cal,exp,_),h in list(_COPY.items()) if home==self.home and cal==name and exp==expand
+                                     and h["span"][0]<=start and end<=h["span"][1]),None)
+        if not hit:
             # A load that failed (too large, too slow) is not tried again for ten minutes; meanwhile Nextcloud directly.
             if _FAILED.get(key,0)>monotonic():return self._report(name,start,end,expand)
             began=monotonic()
@@ -339,11 +342,12 @@ class DAV:
     def refresh_copy(self,name,hrefs):
         """J78: entries John wrote or Nextcloud reported as changed are read again into the copy, one request per calendar."""
         hrefs=[h for h in dict.fromkeys(hrefs) if h]
-        for (home,cal,expand),hit in list(_COPY.items()):
+        for key,hit in list(_COPY.items()):
+            home,cal,expand=key[:3]
             if home!=self.home or cal!=name or not hrefs:continue
             try:fresh=self._report(name,*hit["span"],expand,hrefs=hrefs)
             except (OSError,ValueError) as error:
-                print("Kalenderkopie:",type(error).__name__,flush=True);_COPY.pop((home,cal,expand),None);continue
+                print("Kalenderkopie:",type(error).__name__,flush=True);_COPY.pop(key,None);continue
             with _LOCK:
                 for href,etag,evs in fresh:
                     if evs is None:hit["rows"].pop(href,None)
@@ -354,14 +358,19 @@ class DAV:
         "nothing planned" because of a filter or a copy."""
         slots=self._scan(start,end,held)
         skipped=any(not self.in_window(e,start,end) for e in self.calendars.values())
-        copied=not (self.fresh or held is not None) and self.cfg.get("calendar_copy","an") in ("an","probe")
-        if not self.planned and (skipped or copied):
-            print("Kalender: im Fenster nichts gefunden"+(" (Jahresfilter)" if skipped else "")+(" (Kopie)" if copied else "")+"; alles direkt bei Nextcloud nachgelesen",flush=True)
-            if copied:drop_copy("im Fenster leer")
+        # 0.10.32: only the year filter is second-guessed. The copy is Nextcloud's own answer; an empty window there is
+        # empty, and asking Nextcloud again for every empty window cost seconds each time.
+        copied=False
+        if not self.planned and skipped:
             was=(self.fresh,self.all_years)
             self.fresh,self.all_years=True,True
             try:slots=self._scan(start,end,held)
             finally:self.fresh,self.all_years=was
+            # 0.10.32: the copy goes only when Nextcloud really has what the copy lacked; an empty window is normal
+            # (blocks only, nothing planned yet) and dropping the copy there made John load it again and again.
+            if self.planned:
+                print("Kalender: im Fenster nichts gefunden"+(" (Jahresfilter)" if skipped else "")+(" (Kopie)" if copied else "")+", bei Nextcloud schon; nachgelesen",flush=True)
+                if copied:drop_copy("Kopie unvollständig")
         return slots
     def _scan(self,start,end,held=None):
         blocked=[]; busy={}; slots=[]
