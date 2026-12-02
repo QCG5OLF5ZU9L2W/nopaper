@@ -885,11 +885,8 @@ async def prefetch_worker(app):
     PREFETCH["event"]=asyncio.Event()
     async def run():
         while True:
-            # J87: on refreshing the list, and else with the background interval.
-            try:minutes=int(appointments.settings().get("background_minutes",2))
-            except (ValueError,TypeError,OSError,KeyError):minutes=2
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(PREFETCH["event"].wait(),60*min(max(minutes,1),15))
+            # J87: only when staff refresh the list (decision of 2026-12-02), not on a timer.
+            await PREFETCH["event"].wait()
             PREFETCH["event"].clear()
             try:await prefetch_round()
             except Exception as e:print("Vorab lesen:",type(e).__name__,flush=True)

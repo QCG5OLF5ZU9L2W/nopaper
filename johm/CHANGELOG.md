@@ -12,7 +12,7 @@ Neueste Fassung zuerst. Die Nummern J1–J87 verweisen auf die Entscheidungen in
 
 Auf Frage und Freigabe des Verantwortlichen („bau j87“). Nur offline geprüft; das Vorablesen im Dienst selbst ist ungetestet.
 
-- **Mails vorab lesen** (J87): Beim Aktualisieren der Liste und im Hintergrundtakt liest das Sprachmodell Lesehilfe und Terminwünsche der Mails vorab; beim Öffnen sucht John nur noch im Kalender. Die MFA hat Vorrang, vorab wird nichts freigegeben, gebucht oder versandt. Ergebnisse acht Stunden im Arbeitsspeicher.
+- **Mails vorab lesen** (J87): Beim Aktualisieren der Liste liest das Sprachmodell Lesehilfe und Terminwünsche der Mails vorab; beim Öffnen sucht John nur noch im Kalender. Die MFA hat Vorrang, vorab wird nichts freigegeben, gebucht oder versandt. Ergebnisse acht Stunden im Arbeitsspeicher.
 
 ## 0.10.37 (2026-12-02)
 
