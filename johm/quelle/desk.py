@@ -806,6 +806,13 @@ async def calendar_worker(app):
     async def run():
         while True:
             catalog=list(boxes.catalog().values())
+            # J82: the calendar copy is loaded at the start and each night, not at the first mail of the desk.
+            try:
+                if appointments.copy_due():
+                    for box in catalog:
+                        with boxes.use(box):await asyncio.to_thread(appointments.preload_copy)
+                    caldav_slots.drop_older(time.strftime("%Y-%m-%d"))
+            except Exception as e: print("Kalenderkopie:",type(e).__name__,flush=True)
             for number,box in enumerate(catalog,1):
                 with boxes.use(box):
                     try:
@@ -823,9 +830,6 @@ async def calendar_worker(app):
             if time.monotonic()-SUMMARY["at"]>=600:
                 SUMMARY["at"]=time.monotonic()
                 print("Nextcloud 10 Minuten:",caldav_slots.stats_report(),flush=True)
-            # J78: the calendar copy goes when the model goes.
-            try:await asyncio.to_thread(appointments.copy_housekeeping)
-            except Exception as e: print("Kalenderkopie:",type(e).__name__,flush=True)
             # J78: interval of the background work from /admin (minutes), formerly 30 seconds.
             try:minutes=int(appointments.settings().get("background_minutes",2))
             except (ValueError,TypeError,OSError):minutes=2

@@ -2,6 +2,7 @@
 import base64
 import copy
 import hashlib
+import http.cookiejar
 import json
 import re
 import ssl
@@ -10,6 +11,7 @@ import os
 import sys
 import threading
 from collections import Counter
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -47,7 +49,7 @@ _TOKENS={}
 _STATS={"n":0,"ms":0,"by":Counter(),"by_ms":Counter()}
 _STATS_LOCK=threading.Lock()
 _OWN={"appointments.py","desk.py","admin.py","nachruecker.py","caldav_slots.py","probe.py","mail.py"}
-_PLUMBING={"request","_report","events","_scan","<lambda>","<listcomp>","<genexpr>","run","_worker","wrapper","after_write"}
+_PLUMBING={"request","_report","events","_scan","<lambda>","<listcomp>","<genexpr>","run","_worker","wrapper","after_write","_request"}
 def caller():
     """J80: the chain of John's own functions that led to a request, outermost first (a›b›c)."""
     names=[];frame=sys._getframe(2)
@@ -72,11 +74,31 @@ def overlaps(ev,zone,start,end):
     a,b=interval(ev,zone)
     return a<end and (b>start or (a==b and a>=start))
 
-def drop_copy(why=""):
-    """J78: forget every copy, e.g. when the model was unloaded or after a reservation found a slot taken."""
-    if _COPY:
-        with _LOCK:_COPY.clear()
-        print("Kalenderkopie verworfen"+(": "+why if why else ""),flush=True)
+def drop_copy(why="",name=None):
+    """J78: forget the copies (of one calendar when name is given), e.g. after a reservation found a slot taken.
+    J82: no longer with the model; the copy stays until an error, a restart or the nightly reload."""
+    with _LOCK:
+        keys=[k for k in _COPY if name is None or k[1]==name]
+        for k in keys:_COPY.pop(k,None)
+    if keys:print("Kalenderkopie verworfen"+(": "+why if why else ""),flush=True)
+
+def copy_days():
+    """J82: the days the loaded copies were made on."""
+    with _LOCK:return {h.get("day") for h in _COPY.values()}
+
+def drop_older(day):
+    """J82: after the nightly reload, the copies of earlier days go."""
+    with _LOCK:
+        keys=[k for k,h in _COPY.items() if h.get("day")!=day]
+        for k in keys:_COPY.pop(k,None)
+    if keys:print(f"Kalenderkopie: {len(keys)} vom Vortag verworfen",flush=True)
+
+# J85: Nextcloud's session cookie, in memory only, one jar per server and account. With it Nextcloud does not check the
+# app password again for every request (measured 2026-12-02: 0.6 s without, 0.07 s with the session).
+_JARS={}
+_KEYLOCKS={}
+def jar_for(base,user):
+    with _LOCK:return _JARS.setdefault((base,user),http.cookiejar.CookieJar())
 
 # --- Entries written by VisitPlan (J44). The format is VisitPlan's docs/kalendereintrag.md (0.5.22): one entry per
 # slot with X-VISITPLAN-KIND:slot, its state in X-VISITPLAN-STATE, the person in a template in DESCRIPTION that wins
@@ -233,10 +255,20 @@ class DAV:
             self.calendars[name]=entry
         auth=base64.b64encode((cfg["username"]+":"+password).encode()).decode()
         self.headers={"Authorization":"Basic "+auth}
+        self.jar=jar_for(self.base,cfg["username"])
         self.http=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
-            urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+            urllib.request.HTTPSHandler(context=ssl.create_default_context()),urllib.request.HTTPCookieProcessor(self.jar))
     calls=0;spent=0.0
     def request(self,method,url,body=None,headers=None):
+        """J85: with the session cookie; refused (401) with a cookie: the cookie goes and the request is made once more
+        with the app password alone, so John is never slower than without the session."""
+        try:return self._request(method,url,body,headers)
+        except urllib.error.HTTPError as error:
+            if error.code!=401 or not len(self.jar):raise
+            self.jar.clear()
+            print("Nextcloud: Sitzung abgelehnt, neu angemeldet",flush=True)
+            return self._request(method,url,body,headers)
+    def _request(self,method,url,body=None,headers=None):
         req=urllib.request.Request(url,data=body,method=method,headers={**self.headers,**(headers or {})})
         began=monotonic();status="?";size=0
         try:
@@ -348,6 +380,26 @@ class DAV:
             etag=next((ps.findtext(D+"prop/"+D+"getetag") for ps in ok if ps.findtext(D+"prop/"+D+"getetag")),None)
             out.append((href,etag,Calendar.from_ical(data).walk("VEVENT")))
         return out
+    def span_for(self,name,expand):
+        """J82: the span today's copy of a calendar holds, or None."""
+        today=datetime.now(self.zone).replace(hour=0,minute=0,second=0,microsecond=0)
+        if expand:
+            a=int((today-timedelta(days=1)).timestamp())
+            b=int((today+timedelta(days=int(self.cfg.get("max_days_mfa",90))+2)).timestamp())
+        else:
+            a=int((today-timedelta(days=367)).timestamp())
+            b=int((today+timedelta(days=190)).timestamp())
+        year=self.year_of(self.calendars[name])
+        if year:
+            a=max(a,int(datetime(year,1,1,tzinfo=self.zone).timestamp()));b=min(b,int(datetime(year+1,1,1,tzinfo=self.zone).timestamp()))
+        return (a,b) if a<b else None
+    def preload(self):
+        """J82: every copy this mailbox's searches use, loaded now (start of the service, nightly), not at the first mail."""
+        if self.cfg.get("calendar_copy","an") not in ("an","probe"):return
+        for name in self.calendars:
+            for expand in (True,False):
+                span=self.span_for(name,expand)
+                if span:self.events(name,*span,expand=expand)
     def copy_span(self,name,start,end,expand):
         """The span one copy of a calendar holds: from yesterday (a year back for phone numbers) to the upper limit of the
         search (at least half a year ahead for cancellations), within the calendar's year (J77). None: not from a copy."""
@@ -375,26 +427,38 @@ class DAV:
         # 0.10.32: one copy per span. Mailboxes with other settings (another search window) asked for other spans of the
         # same calendar and replaced each other's copy, so a calendar was loaded again and again.
         key=(self.home,name,expand,span)
-        hit=_COPY.get(key) or next((h for (home,cal,exp,_),h in list(_COPY.items()) if home==self.home and cal==name and exp==expand
+        find=lambda:_COPY.get(key) or next((h for (home,cal,exp,_),h in list(_COPY.items()) if home==self.home and cal==name and exp==expand
                                      and h["span"][0]<=start and end<=h["span"][1]),None)
+        hit=find()
         if not hit:
-            # A load that failed (too large, too slow) is not tried again for ten minutes; meanwhile Nextcloud directly.
-            if _FAILED.get(key,0)>monotonic():return self._report(name,start,end,expand)
-            began=monotonic()
-            try:loaded={"span":span,"rows":{h:(e,evs) for h,e,evs in self._report(name,*span,expand)}}
-            except (OSError,ValueError) as error:
-                _FAILED[key]=monotonic()+600
-                print(f"Kalenderkopie nicht geladen: {self.calendars[name].get('label','')} · {type(error).__name__}; zehn Minuten direkt",flush=True)
-                return self._report(name,start,end,expand)
-            with _LOCK:hit=_COPY[key]=loaded
-            print(f"Kalenderkopie geladen: {self.calendars[name].get('label','')} · {len(hit['rows'])} Einträge · {int((monotonic()-began)*1000)} ms",flush=True)
+            # 0.10.35: one load per copy. Two searches at the same time both found the copy missing and both loaded it.
+            with _LOCK:gate=_KEYLOCKS.setdefault(key,threading.Lock())
+            with gate:hit=find() or self._load(name,start,end,expand,key,span)
+        if hit is None:return self._report(name,start,end,expand)
+        return self._from_copy(hit,start,end,expand)
+    def _load(self,name,start,end,expand,key,span):
+        """J78: load one copy; None when it failed (then Nextcloud directly for ten minutes)."""
+        # A load that failed (too large, too slow) is not tried again for ten minutes; meanwhile Nextcloud directly.
+        if _FAILED.get(key,0)>monotonic():return None
+        began=monotonic()
+        try:loaded={"span":span,"day":datetime.now(self.zone).date().isoformat(),"rows":{h:(e,evs) for h,e,evs in self._report(name,*span,expand)}}
+        except (OSError,ValueError) as error:
+            _FAILED[key]=monotonic()+600
+            print(f"Kalenderkopie nicht geladen: {self.calendars[name].get('label','')} · {type(error).__name__}; zehn Minuten direkt",flush=True)
+            return None
+        with _LOCK:_COPY[key]=loaded
+        print(f"Kalenderkopie geladen: {self.calendars[name].get('label','')} · {len(loaded['rows'])} Einträge · {int((monotonic()-began)*1000)} ms",flush=True)
+        return loaded
+    def _from_copy(self,hit,start,end,expand):
+        name=next((k[1] for k,h in list(_COPY.items()) if h is hit),"")
+        mode=self.cfg.get("calendar_copy","an")
         _USED["at"]=monotonic()
         local=[]
         with _LOCK:rows=list(hit["rows"].items())
         for href,(etag,evs) in rows:
             inside=[ev for ev in evs if (not expand and any(k in ev for k in ("RRULE","RDATE"))) or overlaps(ev,self.zone,start,end)]
             if inside:local.append((href,etag,inside))
-        if mode=="probe":
+        if mode=="probe" and name:
             direct=self._report(name,start,end,expand)
             seen=lambda rows:{(h,instant(ev.decoded("RECURRENCE-ID"),self.zone) if "RECURRENCE-ID" in ev else interval(ev,self.zone)[0],
                                str(ev.get("SUMMARY",""))) for h,_,evs in rows for ev in evs if not expand or overlaps(ev,self.zone,start,end)}
@@ -414,9 +478,14 @@ class DAV:
             except (OSError,ValueError) as error:
                 print("Kalenderkopie:",type(error).__name__,flush=True);_COPY.pop(key,None);continue
             with _LOCK:
+                answered=set()
                 for href,etag,evs in fresh:
+                    answered.add(href)
                     if evs is None:hit["rows"].pop(href,None)
                     else:hit["rows"][href]=(etag,evs)
+                # J82: an entry Nextcloud no longer returns was deleted; the copy lives on, so it must go here too.
+                for href in hrefs:
+                    if href not in answered:hit["rows"].pop(href,None)
     def scan(self,start,end,held=None):
         """Free slots in the window. 0.10.30: when the year filter left calendars out or the copy was used and nothing at
         all is planned in the window, everything is read again from Nextcloud, every calendar, so staff are never told
@@ -536,6 +605,9 @@ class DAV:
         if root.tag!=D+"multistatus":raise ValueError("Ungültige CalDAV-Antwort.")
         hrefs=[row.findtext(D+"href") for row in root.findall(D+"response")
                if any(" 200 " in (ps.findtext(D+"status") or "") for ps in row.findall(D+"propstat"))]
+        # J82: deleted entries come as 404; they leave the copy (refresh_copy), the rest of the sweep does not see them.
+        self.gone=getattr(self,"gone",{})
+        self.gone[name]=[row.findtext(D+"href") for row in root.findall(D+"response") if " 404 " in (row.findtext(D+"status") or "")]
         return [h for h in hrefs if h],root.findtext(D+"sync-token") or token
     def clear_entry(self,ev,raster,note=""):
         """Back to the free raster title. Phone, SMS and e-mail lines go (J72), other notes of the practice stay."""

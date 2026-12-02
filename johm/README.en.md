@@ -86,7 +86,7 @@ important ones:
 | `pregnancy_from`, `pregnancy_to` | Optional: window for the first appointment in pregnancy, as weeks+days from the first day of the last period; default `6+1` and `8+0` (J69). Applies only if a type in `appointment_types` has `"pregnancy": true`; without one John proposes nothing by itself and searches only when staff ask, also never before the earliest week. |
 | `medical_reply` | Optional: the sentence in the draft when the mail asks a medical question; John never answers it. Empty = a fixed sentence that the practice will discuss the questions in person (J69). |
 | `pregnancy_info_url`, `pregnancy_info_text` | Optional: link for pregnant patients asking about behaviour, nutrition or sport, and the sentence for it with `{link}` (J70). Empty = no link; `medical_reply` applies. |
-| `calendar_copy` | Calendar copy in memory (J78): `an` (default; search from the copy), `probe` (Nextcloud counts as well, differences logged; slow), `aus`. |
+| `calendar_copy` | Calendar copy in memory (J78, J82): loaded at service start and nightly from 3 a.m., kept current in the background; `an` (default; search from the copy), `probe` (Nextcloud counts as well, differences logged; slow), `aus`. |
 | `background_minutes` | Background check every n minutes, 1–15, default 2 (J78). |
 | `double_extras` | Optional: words for extras that need a double appointment, e.g. `["Brustultraschall"]` (J64). Empty = John never proposes one by itself; staff can still choose it. |
 | `privacy_url` | Optional: the practice's privacy notice (https), linked in every mail John writes itself (J56). |

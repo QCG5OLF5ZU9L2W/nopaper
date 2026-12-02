@@ -1179,19 +1179,21 @@ class Stopwatch:
 
 _searches={}
 
-def copy_housekeeping():
-    """J78: the calendar copy goes when the model goes: no model loaded at Ollama on this server, or 30 minutes without
-    use when Ollama cannot be asked. Called by the background loop."""
-    import caldav_slots,urllib.request
-    if not caldav_slots._COPY:return
-    idle=time.monotonic()-caldav_slots._USED["at"]
-    try:
-        with urllib.request.urlopen(API+"/api/ps",timeout=5) as response:loaded=json.loads(response.read(1_000_000)).get("models") or []
-    except (OSError,ValueError):
-        loaded=None
-    if loaded==[] or (loaded is None and idle>1800):
-        caldav_slots.drop_copy("Modell entladen" if loaded==[] else "30 Minuten ohne Nutzung")
-        _searches.clear()
+def copy_due():
+    """J82: the copies are loaded when none is loaded (start of the service, after an error) and again each night from
+    3 o'clock, because the search window moves a day. No longer dropped with the model (J78 (5), changed in 0.10.35)."""
+    import caldav_slots
+    days=caldav_slots.copy_days()
+    today=dt.date.today().isoformat()
+    if not days:return True
+    return today not in days and dt.datetime.now().hour>=3
+
+def preload_copy():
+    """J82: the copies this mailbox's searches use, loaded now. Called by the background loop for every mailbox."""
+    if not enabled():return
+    began=time.monotonic()
+    client().preload()
+    print(f"Kalenderkopie vorab geladen: {int((time.monotonic()-began)*1000)} ms",flush=True)
 
 def search(ctx,days=None,override=None,double=None,fresh=False):
     """The search for one mail. The same search within two minutes is answered from memory (J73): the chat answer, the
@@ -2111,7 +2113,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 s=around.get(ids[0])
                 if not s or not all(i in around for i in ids):
                     # J78: the copy was out of date; the next search loads the calendar again.
-                    __import__("caldav_slots").drop_copy("Platz beim Senden nicht mehr frei")
+                    __import__("caldav_slots").drop_copy("Platz beim Senden nicht mehr frei",p.get("cal"))
                     raise ValueError("Termin "+dt.datetime.fromtimestamp(start,dav.zone).strftime("%d.%m.%Y %H:%M")+(" (Doppeltermin)" if len(ids)==2 else "")+" ist im Kalender nicht mehr frei zu finden (belegt, gelöscht oder Raster geändert). Bitte neu suchen.")
                 if len(ids)==2:
                     second=around[ids[1]]
@@ -3551,7 +3553,8 @@ def sweep_cancellations():
     with contextlib.closing(journal()) as db:
         db.execute("CREATE TABLE IF NOT EXISTS sync(calendar TEXT PRIMARY KEY, token TEXT)")
         for name,entry in dav.calendars.items():
-            if entry.get("blocks_only"):continue
+            # J82: calendars of blocks only are followed too, so their copy stays current; nothing is reset there.
+            blocks=bool(entry.get("blocks_only"))
             row=db.execute("SELECT token FROM sync WHERE calendar=?",(name,)).fetchone()
             # J81: one request for the tokens of all calendars (shared by the mailboxes); a calendar is asked for its
             # changes only when its token moved and no other mailbox has already looked at that state.
@@ -3569,10 +3572,11 @@ def sweep_cancellations():
                 continue
             complete=True
             # J78: what changed in Nextcloud is read again into the copy; one request, only when a copy is loaded.
-            if hrefs:
-                try:dav.refresh_copy(name,hrefs)
+            gone=(getattr(dav,"gone",None) or {}).get(name) or []
+            if hrefs or gone:
+                try:dav.refresh_copy(name,hrefs+gone)
                 except Exception as error:print("Kalenderkopie:",type(error).__name__,flush=True)
-            for href in hrefs:
+            for href in ([] if blocks else hrefs):
                 try:
                     done=dav.reset_cancelled(name,href)
                 except (OSError,ValueError,KeyError) as error:
