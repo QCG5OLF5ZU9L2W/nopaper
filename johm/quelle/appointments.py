@@ -1895,6 +1895,15 @@ def mail_status(source,mid="",subject=""):
 # Enough to tell a German mail; a confirmation in another language is left to staff.
 GERMAN=re.compile(r"(?i)\b(?:ich|leider|termin|bitte|vielen|danke|absagen|muss)\b")
 
+def all_slots(options):
+    """J93: all slots, one line per day: "Di 05.01.2027 · Dr. Beispiel sKV: 12:15, 12:30 · Dr. Muster KV: 15:15"."""
+    days={}
+    for o in sorted(options,key=lambda o:o["start"]):
+        groups=days.setdefault(o["date"],{"label":o["label"][:13],"groups":{}})["groups"]
+        groups.setdefault((o["doctor"],o["raster"]),[]).append(o["time"]+(" (Doppeltermin)" if o.get("double") else ""))
+    return "\n".join(d["label"]+" · "+" · ".join(doctor+(" "+raster.rstrip(":") if raster.rstrip(":") else "")+": "+", ".join(times) for (doctor,raster),times in d["groups"].items())
+                     for d in days.values())
+
 def availability_answer(ctx,days=None,override=None):
     if not enabled():return "Für dieses Postfach ist die Kalendersuche nicht aktiviert."
     try:
@@ -1916,6 +1925,11 @@ def availability_answer(ctx,days=None,override=None):
             continue
         if wish["kind"]=="manuell":
             lines.append(prefix+": manuelle Vergabe.")
+        elif wish["options"] and wish.get("staff"):
+            # J93: staff asked; every slot found, by day, doctor and raster, not a sample (J16, J46).
+            count,day_count=len(wish["options"]),len({o["date"] for o in wish["options"]})
+            lines.append(prefix+(" – im Wunschzeitraum nichts frei, alle freien Plätze danach laut Nextcloud:\n" if wish["fallback"] else " – alle freien Plätze laut Nextcloud:\n")
+                         +all_slots(wish["options"])+f"\nInsgesamt {count}{' oder mehr' if count>=400 else ''} freie Plätze an {day_count} Tagen.")
         elif wish["options"]:
             # A short answer: the closest slots on different days and the totals. The full list is in the week view.
             sample=[]
