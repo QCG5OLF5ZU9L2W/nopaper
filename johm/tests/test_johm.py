@@ -904,6 +904,27 @@ class Kalender(unittest.TestCase):
         dav._request = lambda *a, **k: (_ for _ in ()).throw(urllib.error.HTTPError("u", 401, "nein", {}, None))
         with self.assertRaises(urllib.error.HTTPError): dav.request("GET", dav.home)   # ohne Cookie: kein zweiter Versuch
 
+    def test_vorab_lesen_liest_einmal_und_sucht_nichts(self):
+        # J87: Vorab liest das Modell Lesehilfe und Terminwünsche; beim Öffnen wird nicht noch einmal gelesen.
+        # Gleichzeitig vorab und beim Öffnen: das Modell liest die Mail trotzdem nur einmal.
+        import threading
+        A._wishes.clear()
+        gelesen, tor = [], threading.Event()
+        alt_lesen, alt_analyse = A.read_wishes, A.reading.analyse
+        def lesen(text, today, cfg, hinted=False, with_facts=False):
+            gelesen.append(text); tor.wait(1)
+            return {"wishes": [], "facts": {}}
+        A.read_wishes = lesen
+        A.reading.analyse = lambda ctx: {"translation": "", "appointment": "request"}
+        self.addCleanup(setattr, A, "read_wishes", alt_lesen); self.addCleanup(setattr, A.reading, "analyse", alt_analyse)
+        ctx = {"subject": "Termin", "original": "Ich hätte gern einen Termin.", "sender": "e@example.org", "to": "e@example.org"}
+        faeden = [threading.Thread(target=A.warm, args=(ctx,)) for _ in range(2)]
+        for f in faeden: f.start()
+        tor.set()
+        for f in faeden: f.join()
+        A.warm(ctx)
+        self.assertEqual(len(gelesen), 1)
+
     def test_zwei_postfaecher_verdraengen_sich_nicht(self):
         # 0.10.32: verschiedene Suchzeiträume (zwei Postfächer) luden denselben Kalender immer wieder neu.
         C.drop_copy()

@@ -10,6 +10,7 @@ import secrets
 import smtplib
 import sqlite3
 import ssl
+import threading
 import time
 from email import policy
 from email.message import EmailMessage
@@ -227,15 +228,32 @@ WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachrueck
         "alt_datum":{"type":"string"},"alt_uhrzeit":{"type":"string"}}}}}}
 
 _wishes={}
+_reading_lock=threading.Lock()
+_reading_gates={}
+
+def warm(ctx):
+    """J87: the language model reads a mail ahead, as the search will read it: reading aid, then the appointment wishes.
+    Only the readings are kept (in memory); nothing is searched, released, booked or sent."""
+    info=reading.analyse(ctx)
+    if not enabled():return
+    from zoneinfo import ZoneInfo
+    cfg=settings()
+    read=ctx["subject"]+"\n"+(info["translation"] or ctx["original"])
+    wishes(read,dt.datetime.now(ZoneInfo(cfg["timezone"])),cfg,info.get("appointment")!="none")
 
 def wishes(text,today,cfg,hinted=False):
-    """Appointment requests in a mail. One mail is read once per fifteen minutes (J73), however many steps ask for it."""
+    """Appointment requests in a mail. One mail is read once per eight hours (J73, J87), however many steps ask for it."""
     key=hashlib.sha256((text+"\0"+today.date().isoformat()+"\0"+str(hinted)+"\0"+json.dumps(cfg["appointment_types"],sort_keys=True)).encode()).digest()
-    for expired in [k for k,(end,_) in _wishes.items() if end<=time.monotonic()]:del _wishes[expired]
-    if key not in _wishes:
-        if len(_wishes)>=32:del _wishes[next(iter(_wishes))]
-        # J73: the model reads the same mail the same way (temperature 0); fifteen minutes spare a second reading.
-        _wishes[key]=(time.monotonic()+900,json.dumps(read_wishes(text,today,cfg,hinted,True)))
+    for expired in [k for k,(end,_) in list(_wishes.items()) if end<=time.monotonic()]:_wishes.pop(expired,None)
+    # J87: reading ahead and staff opening the same mail at once: the model reads it once, the other waits for it.
+    with _reading_lock:gate=_reading_gates.setdefault(key,threading.Lock())
+    with gate:
+        if key not in _wishes:
+            if len(_wishes)>=400:_wishes.pop(next(iter(_wishes)),None)
+            # J73: the model reads the same mail the same way (temperature 0). J87: kept eight hours (before fifteen
+            # minutes), so a mail read ahead is not read again when it is opened.
+            _wishes[key]=(time.monotonic()+8*3600,json.dumps(read_wishes(text,today,cfg,hinted,True)))
+    with _reading_lock:_reading_gates.pop(key,None)
     return json.loads(_wishes[key][1])["wishes"]
 
 def mail_facts(text,today,cfg,hinted=False):
