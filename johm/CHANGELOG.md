@@ -8,6 +8,13 @@ Neueste Fassung zuerst. Die Nummern J1–J87 verweisen auf die Entscheidungen in
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 - **Startreihenfolge und ein Abruf je geändertem Eintrag** (J86, 2026-12-02): beim Start zuerst die Suchkopien, dann die für die Nummernsuche; im Abgleich ein `GET` statt zwei je geändertem Eintrag.
 
+## 0.10.39 (2026-12-02)
+
+Auf eine Zeitmessung des Verantwortlichen: Nextcloud hält die Sitzung über 2 Minuten Pause, John meldet sich trotzdem neu an. Nur offline geprüft.
+
+- **Protokoll zur Sitzung** (J80, J85): Jede `Nextcloud:`-Zeile sagt „mit Sitzung“ oder „ohne Sitzung“ und nennt die Namen der Cookies, die Nextcloud setzt (keine Werte). Damit wird sichtbar, wo John die Sitzung verliert.
+- **Chat-Suche bricht nicht mehr ab**, wenn das Modell die Anweisung der MFA in unerwarteter Form liest; John sucht dann ohne Einschränkungen.
+
 ## 0.10.38 (2026-12-02)
 
 Auf Frage und Freigabe des Verantwortlichen („bau j87“). Nur offline geprüft; das Vorablesen im Dienst selbst ist ungetestet.

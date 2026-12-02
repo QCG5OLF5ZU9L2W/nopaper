@@ -271,10 +271,13 @@ class DAV:
     def _request(self,method,url,body=None,headers=None):
         req=urllib.request.Request(url,data=body,method=method,headers={**self.headers,**(headers or {})})
         began=monotonic();status="?";size=0
+        # J85 diagnosis: did the request carry a session, and did Nextcloud set cookies (names only, never values)?
+        session={"sent":len(self.jar)>0,"set":[]}
         try:
             with self.http.open(req,timeout=25) as response:
                 raw=response.read(20*1024*1024+1)
                 status=str(response.status);size=len(raw)
+                session["set"]=[c.split("=",1)[0].strip() for c in (getattr(response.headers,"get_all",lambda *_:None)("Set-Cookie") or [])]
                 if len(raw)>20*1024*1024:raise ValueError("Kalenderantwort zu groß.")
                 return raw,response.headers
         except Exception as error:
@@ -285,7 +288,7 @@ class DAV:
             took=monotonic()-began
             self.calls+=1;self.spent+=took
             # J80: one line per request, and the totals for the background lines and the ten-minute summary.
-            try:self.log_request(method,url,body,headers or {},status,size,took)
+            try:self.log_request(method,url,body,headers or {},status,size,took,session)
             except Exception:pass
             # J78: what John wrote is read again into the copy (only the entry, only when a copy is loaded).
             if method in ("PUT","DELETE") and _COPY:self.after_write(url)
@@ -296,7 +299,7 @@ class DAV:
         for name,entry in self.calendars.items():
             if path.startswith(urllib.parse.urlsplit(self.collection(name)).path):return entry.get("label") or "Kalender"
         return "Kalenderliste" if path.rstrip("/")==urllib.parse.urlsplit(self.home).path.rstrip("/") else "andere Adresse"
-    def log_request(self,method,url,body,headers,status,size,took):
+    def log_request(self,method,url,body,headers,status,size,took,session=None):
         """J80: Nextcloud: METHOD label kind · window · status · size · ms · cause."""
         text=body.decode("utf-8","replace") if isinstance(body,bytes) else str(body or "")
         kind=""
@@ -313,7 +316,11 @@ class DAV:
             a,b=(f"{v[6:8]}.{v[4:6]}.{v[2:4]}" for v in found.groups());window=f" · {a}–{b}"
         ms=int(took*1000);who=caller()
         slow=" · LANGSAM" if took>=5 else ""
-        print(f"Nextcloud: {method} {self.label_of(url)} {kind}{window} · {status} · {size//1024} KB · {ms} ms · {who}{slow}",flush=True)
+        mark=""
+        if session is not None:
+            mark=" · mit Sitzung" if session["sent"] else " · ohne Sitzung"
+            if session["set"]:mark+=" · setzt "+",".join(sorted(set(session["set"])))[:120]
+        print(f"Nextcloud: {method} {self.label_of(url)} {kind}{window} · {status} · {size//1024} KB · {ms} ms · {who}{mark}{slow}",flush=True)
         root=who.split("›")[0]
         with _STATS_LOCK:
             _STATS["n"]+=1;_STATS["ms"]+=ms;_STATS["by"][root]+=1;_STATS["by_ms"][root]+=ms

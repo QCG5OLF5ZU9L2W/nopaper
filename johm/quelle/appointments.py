@@ -1159,7 +1159,8 @@ def staff_search(ctx,days,instruction,shown=None):
     cfg=settings()
     try:
         override=staff_filter(instruction,cfg)
-    except (OSError,ValueError,KeyError,TypeError) as error:
+    # 0.10.39: an answer of another shape (e.g. a list) means no limits read, not a failed search.
+    except (OSError,ValueError,KeyError,TypeError,AttributeError) as error:
         print("Suchvorgabe der MFA:",type(error).__name__,flush=True)
         override={}
     # "alle Termine": no limit per day.
