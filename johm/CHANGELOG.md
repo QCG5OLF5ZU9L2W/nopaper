@@ -9,6 +9,13 @@ Neueste Fassung zuerst. Die Nummern J1–J88 verweisen auf die Entscheidungen in
 - **Eine Nachrückliste `waitlist`** (J88, 2026-12-02): neue Nachrücker nur dorthin, Arztwunsch als `X-VISITPLAN-PRACTITIONER` (ohne Wunsch kein Feld), alte Listen nicht mehr nutzen (Laufendes zu Ende führen), Arzt nie gemerkt. Form von `waitlist` in den Planungsdaten noch offen.
 - **Startreihenfolge und ein Abruf je geändertem Eintrag** (J86, 2026-12-02): beim Start zuerst die Suchkopien, dann die für die Nummernsuche; im Abgleich ein `GET` statt zwei je geändertem Eintrag.
 
+## 0.10.40 (2026-12-02)
+
+Auf eine Rückfrage der MFA im Chat, die mit „Text fehlt oder ist zu lang.“ abbrach. Nur offline geprüft.
+
+- **Chat:** Eine Frage an John braucht keinen Antwortentwurf mehr; ein leeres Entwurfsfeld hielt die Frage bisher mit „Text fehlt oder ist zu lang.“ auf. Ein leerer früherer Chatbeitrag (etwa eine fehlgeschlagene Antwort) wird übergangen. Liefert das Modell nichts, sagt John das.
+- **Meldungen** nennen, was fehlt oder zu lang ist (Frage der MFA, Antwortentwurf, früherer Chatbeitrag, Antwort von John, Antworttext, Empfänger), mit der Zeichenzahl.
+
 ## 0.10.39 (2026-12-02)
 
 Auf eine Zeitmessung des Verantwortlichen: Nextcloud hält die Sitzung über 2 Minuten Pause, John meldet sich trotzdem neu an. Nur offline geprüft.

@@ -327,23 +327,27 @@ def replace_current(c,cfg,folder,item,revision,text,action,db,acct):
     result=transfer.replace(c,folder,db,acct,action,item,revision[:64],msg)
     return {"saved":True,"id":result}
 
-def bounded(value,maximum):
-    if not isinstance(value,str) or not value.strip() or len(value)>maximum:
-        raise ValueError("Text fehlt oder ist zu lang.")
+def bounded(value,maximum,what="Text",empty=False):
+    """0.10.40: the message names what is missing or too long; empty=True lets an empty text through."""
+    if not isinstance(value,str):value="" if empty and value is None else value
+    if not isinstance(value,str):raise ValueError(what+" fehlt.")
+    if not value.strip() and not empty:raise ValueError(what+" fehlt.")
+    if len(value)>maximum:raise ValueError(f"{what} ist zu lang ({len(value)} von höchstens {maximum} Zeichen).")
     return value
 
 def discuss(item,p):
     ctx=read_item(item)
     if ctx["revision"]!=p.get("revision"):
         raise Conflict("Entwurf wurde im Postfach geändert. Bitte neu öffnen.")
-    instruction=bounded(p.get("question"),2500)
+    instruction=bounded(p.get("question"),2500,"Frage der MFA")
     # J52: "auf die Nachrückliste" fills the form; recognised by words, not by the model.
     if p.get("mode")=="ask" and appointments.WAIT_COMMAND.search(instruction):
         return appointments.waitlist_chat(ctx,p.get("days"),instruction,p.get("override"))
     if p.get("mode")=="ask" and appointments.asks_for_slots(instruction):
         return appointments.staff_search(ctx,p.get("days"),instruction,p.get("shown"))
     patient_reply=p.get("mode")=="revise" or (p.get("mode")=="ask" and re.search(r"\bantwort\s+(?:vorbereiten|formulieren|erstellen|entwerfen|vorschlagen)\b",instruction,re.I))
-    draft="" if ctx.get("kind")=="review" and not p.get("draft") else bounded(p.get("draft"),8000)
+    # 0.10.40: an internal question needs no draft; an empty draft field no longer stops it ("Text fehlt").
+    draft="" if ctx.get("kind")=="review" and not p.get("draft") else bounded(p.get("draft"),8000,"Antwortentwurf",empty=p.get("mode")=="ask")
     selected="[[JOHM_TERMINE]]" in draft
     if selected and re.fullmatch(r"\s*(?:bitte\s+)?(?:schick(?:e)?|send(?:e)?|zeige?)\s+(?:die\s+)?terminvorschläge[.! ]*",instruction,re.I):
         return {"text":draft,"patientReply":True}
@@ -354,7 +358,10 @@ def discuss(item,p):
     for entry in hist:
         if not isinstance(entry,dict) or entry.get("role") not in ("assistant","user"):
             raise ValueError("Ungültiger Verlauf.")
-        history.append({"role":entry["role"],"content":bounded(entry.get("content"),8000)})
+        # 0.10.40: an empty turn in the chat history (e.g. an answer that failed) is left out instead of stopping the chat.
+        content=entry.get("content")
+        if isinstance(content,str) and not content.strip():continue
+        history.append({"role":entry["role"],"content":bounded(content,8000,"Ein früherer Chatbeitrag")})
     mode=p.get("mode")
     if mode not in ("ask","revise"): raise ValueError("Unbekannter Modus.")
     task=("Beantworte die interne Rückfrage der MFA auf Deutsch." if not patient_reply else
@@ -392,9 +399,10 @@ def discuss(item,p):
     if not result.get("done") or result.get("done_reason")=="length":
         raise ValueError("Antwort unvollständig. Bitte die Anweisung kürzen.")
     text=result["message"]["content"]
+    if not str(text or "").strip():raise ValueError("Das Sprachmodell hat keine Antwort geliefert. Bitte erneut fragen.")
     # J66: no question for a phone number the practice already has.
     if patient_reply:text=wording.addressed(text if appointments.phone_known(ctx) else wording.with_contact(text,contact),lang,ctx.get("to",""))
-    return {"text":bounded(text,8000),"patientReply":bool(patient_reply)}
+    return {"text":bounded(text,8000,"Antwort von John"),"patientReply":bool(patient_reply)}
 
 @web.middleware
 async def guard(req,handler):
@@ -521,18 +529,18 @@ async def _route(req,action):
             note=p.get("note","")
             if not isinstance(note,str) or len(note)>4000:raise ValueError("Notiz zu lang.")
             async with write_lock():
-                value=await asyncio.to_thread(forward_mail,item,p.get("revision"),bounded(p.get("to"),2000),note)
+                value=await asyncio.to_thread(forward_mail,item,p.get("revision"),bounded(p.get("to"),2000,"Empfänger"),note)
         elif action=="finish":
             async with write_lock():
                 value=await asyncio.to_thread(finish_item,item,p.get("revision"))
         elif action=="send":
             if "[Vorname Nachname]" in str(p.get("text","")):raise ValueError("Bitte Vor- und Nachnamen in der Anrede ergänzen.")
             async with write_lock():
-                value=await asyncio.to_thread(send_reply,item,p.get("revision"),bounded(p.get("text"),8000),p.get("picks"),p.get("waitlist"))
+                value=await asyncio.to_thread(send_reply,item,p.get("revision"),bounded(p.get("text"),8000,"Antworttext"),p.get("picks"),p.get("waitlist"))
                 if p.get("waitlist") and isinstance(value,dict) and value.get("notice"):value["notice"]+=" Auf die Nachrückliste gesetzt."
         else:
             async with write_lock():
-                value=await asyncio.to_thread(new_version,item,p.get("revision"),bounded(p.get("text"),8000),p.get("action"))
+                value=await asyncio.to_thread(new_version,item,p.get("revision"),bounded(p.get("text"),8000,"Antworttext"),p.get("action"))
     else:raise web.HTTPNotFound()
     return web.json_response(value)
 
