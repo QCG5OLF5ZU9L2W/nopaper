@@ -1636,7 +1636,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark", "phone_fixed", "cancel_confirm"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark", "phone_fixed", "cancel_confirm", "unclear_offer", "staff_ok"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -1734,6 +1734,73 @@ class Antworten(unittest.TestCase):
         MODEL["reply"] = {"klar": False, "entscheidungen": [], "name": "", "telefon": "", "sms": "offen"}
         A.maintain(self.postfach)
         self.assertEqual((self.stand(), self.kalender), ({self.M: "manual"}, []))
+
+    def zweite_antwort(self, text):
+        nachricht = EmailMessage(policy=policy.default)
+        nachricht["From"], nachricht["To"], nachricht["Message-ID"] = "Erika Beispiel <patientin@example.org>", "praxis@example.org", "<antwort2@example.org>"
+        nachricht["In-Reply-To"] = self.ANGEBOT
+        nachricht.set_content(text)
+        roh = nachricht.as_bytes()
+        self.post[2] = {b"INTERNALDATE": dt.datetime.now(), b"RFC822.SIZE": len(roh), b"BODY[]": roh}
+
+    def test_zusage_nach_rueckfrage_wird_gebucht(self):
+        # J92: erst eine Rückfrage (unklar, an die MFA), dann die Zusage: John liest die neue Antwort und bucht.
+        self.angebot((self.M, 0))
+        self.antwort("Um wie viel Uhr wäre denn der Termin am 11.01.?")
+        MODEL["reply"] = {"klar": False, "entscheidungen": [], "name": "", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        self.assertEqual(self.stand(), {self.M: "manual"})
+        A.maintain(self.postfach)                                   # ohne neue Antwort bleibt es bei der MFA
+        self.assertEqual((self.stand(), MODEL["calls"]), ({self.M: "manual"}, 1))
+        self.zweite_antwort("Ach Entschuldigung, habe weiter unten die Uhrzeit gesehen. Den Termin würde ich sehr gerne wahrnehmen!")
+        MODEL["reply"] = {"klar": True, "entscheidungen": [{"code": self.M, "aktion": "bestaetigen"}], "name": "", "telefon": "", "sms": "offen"}
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            A.maintain(self.postfach)
+        self.assertIn("Antwort nach Rückfrage: aufgenommen", aus.getvalue())
+        self.assertEqual(self.stand(), {self.M: "booked"})
+        self.assertEqual(self.kalender, [(self.M, "book", "Erika Beispiel", "", "offen")])
+        self.assertEqual((MODEL["calls"], len(self.bestaetigungen)), (2, 1))
+        A.maintain(self.postfach)
+        self.assertEqual((MODEL["calls"], len(self.kalender)), (2, 1))
+
+    def test_rueckfrage_dann_wieder_unklar_bleibt_bei_der_mfa(self):
+        self.angebot((self.M, 0))
+        self.antwort("Um wie viel Uhr?")
+        MODEL["reply"] = {"klar": False, "entscheidungen": [], "name": "", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        self.zweite_antwort("Ich muss noch meinen Dienstplan prüfen.")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.kalender, MODEL["calls"]), ({self.M: "manual"}, [], 2))
+
+    def test_mfa_bucht_reservierung_in_johm(self):
+        # J92: die MFA bucht die Reservierung zur geöffneten Mail; der Hintergrund bucht ohne Modell und bestätigt.
+        self.angebot((self.M, 0), (self.T, 1))
+        self.antwort("Um wie viel Uhr wäre der Termin?")
+        MODEL["reply"] = {"klar": False, "entscheidungen": [], "name": "", "telefon": "", "sms": "offen"}
+        A.maintain(self.postfach)
+        ctx = {"sender": "Erika Beispiel <patientin@example.org>", "refs": [self.ANGEBOT], "subject": "Re: Ihr Termin", "mid": "<antwort@example.org>"}
+        alt = A.enabled
+        A.enabled = lambda: True
+        try:
+            gehalten = A.held_for(ctx)
+            self.assertEqual(sorted(h["code"] for h in gehalten), [self.M, self.T])
+            self.assertEqual(A.held_for(dict(ctx, sender="fremd@example.org")), [])
+            self.assertEqual(A.held_for(dict(ctx, refs=[])), [])                     # Mail gehört nicht zum Angebot
+            self.unveraendert = False
+            with self.assertRaises(ValueError):A.staff_book(ctx, self.M)            # Eintrag geändert: von Hand
+            self.unveraendert = True
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertIn("11.01.2027", A.staff_book(ctx, self.M)["when"])
+            self.assertTrue(A.held_for(ctx)[0]["asked"])
+            with contextlib.redirect_stdout(io.StringIO()):
+                A.maintain(self.postfach)
+            self.assertEqual(self.stand(), {self.M: "booked", self.T: "released"})
+            self.assertEqual(self.kalender[0], (self.M, "book", "Erika Beispiel", "", "offen"))
+            self.assertEqual((MODEL["calls"], len(self.bestaetigungen)), (1, 1))
+            self.assertEqual(A.held_for(ctx), [])
+            with self.assertRaises(ValueError):A.staff_book(ctx, self.T)
+        finally:
+            A.enabled = alt
 
     def test_erfundener_name_und_erfundene_nummer_werden_verworfen(self):
         self.angebot((self.M, 0))
