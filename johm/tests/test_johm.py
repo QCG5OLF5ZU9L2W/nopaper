@@ -3431,6 +3431,123 @@ class ChatWerkzeug(unittest.TestCase):
             self.zeit("2026-12-10", "2026-12-01")
 
 
+    def test_abstand_zu_einem_datum(self):
+        # J102: das Modell sagt, was es braucht; das Werkzeug rechnet die Tage aus.
+        heute = dt.date(2026, 12, 3)
+        zeit = lambda von, bis="": tuple(d.isoformat() for d in self.W.period(von, bis, heute))
+        self.assertEqual(zeit("30.10.2026 + 6W1T", "30.10.2026 + 8W"), ("2026-12-12", "2026-12-25"))
+        self.assertEqual(zeit("30.10.+6w1t", "30.10. + 8 Wochen"), ("2026-12-12", "2026-12-25"))   # ohne Jahr: das nächste zu heute
+        self.assertEqual(zeit("2026-10-30 + 43 Tage"), ("2026-12-12", "2026-12-18"))
+        self.assertEqual(zeit("heute - 2W"), ("2026-11-19", "2026-11-25"))
+        self.assertEqual(zeit("ab 30.10.2026 + 6 Wochen 1 Tag"), ("2026-12-12", "2026-12-18"))
+        self.assertTrue(self.W.computed("30.10.2026 + 6W1T"))
+        self.assertFalse(self.W.computed("KW 2"))
+        self.assertFalse(self.W.computed("2026-10-30"))
+        with self.assertRaises(ValueError):
+            zeit("30.10.2026 + 6 Monate")
+
+    def test_terminarten_mit_regeln(self):
+        arten = [{"bezeichnung": "Vorsorge", "raster": ["Termin", "sTermin"], "akut": False, "regel": ""},
+                 {"bezeichnung": "Akuttermin", "raster": ["Akut"], "akut": True, "regel": ""},
+                 {"bezeichnung": "Schwangerschaft", "raster": ["Schw"], "akut": False,
+                  "regel": "frühestens SSW 6+1, spätestens SSW 8+0, gerechnet ab dem ersten Tag der letzten Periode"}]
+        zeile = self.W.kinds_line(arten)
+        self.assertIn("Vorsorge (Raster Termin, sTermin)", zeile)
+        self.assertIn("Akuttermin (Raster Akut; Akut)", zeile)
+        self.assertIn("Schwangerschaft (Raster Schw; Praxisregel: frühestens SSW 6+1", zeile)
+        self.assertEqual(self.W.kinds_line([]), "")
+
+    def kalender(self, zeilen, **werte):
+        # Ruft praxiskalender mit einer nachgestellten Antwort von johm auf, ohne Netz.
+        werkzeug = self.W.Tools()
+        werkzeug.valves = types.SimpleNamespace(johm_url="http://127.0.0.1:3301", johm_key="k", zeitzone="Europe/Berlin", tabelle=False)
+        antwort = {"count": len(zeilen), "truncated": False, "rows": zeilen, "doctors": ["Dr. Muster"], "today": "Do 03.12.2026",
+                   "arten": [{"bezeichnung": "Schwangerschaft", "raster": ["Schw"], "akut": False, "regel": "frühestens SSW 6+1"}]}
+
+        class Antwort(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        gesehen = {}
+
+        def oeffnen(anfrage, timeout=None):
+            gesehen["url"] = anfrage.full_url
+            return Antwort(json.dumps(antwort).encode())
+        alt = self.W.urllib.request.build_opener
+        self.W.urllib.request.build_opener = lambda *a: types.SimpleNamespace(open=oeffnen)
+        try:
+            return asyncio.run(werkzeug.praxiskalender(**werte)), gesehen
+        finally:
+            self.W.urllib.request.build_opener = alt
+
+    def test_grosse_liste_nur_als_zusammenfassung(self):
+        # J102: eine volle Woche darf den Kontext des Modells nicht füllen (Anlass: truncated = 1 bei 252 Einträgen).
+        zeilen = [{"day": f"Mo {14 + i // 40:02d}.12.2026", "day_link": "", "doctor": "Dr. Muster", "raster": "Schw:",
+                   "time": f"{8 + (i % 40) // 4:02d}:{(i % 4) * 15:02d}", "link": "", "title": "Schw:", "free": True, "minutes": 15}
+                  for i in range(80)]
+        text, gesehen = self.kalender(zeilen, von="30.10.2026 + 6W1T", bis="30.10.2026 + 8W", art="Schwangerschaft")
+        self.assertIn("von=2026-12-12", gesehen["url"])
+        self.assertIn("bis=2026-12-25", gesehen["url"])
+        self.assertIn("art=Schwangerschaft", gesehen["url"])
+        self.assertIn("Sa 12.12.2026 bis Fr 25.12.2026 (berechnet aus von „30.10.2026 + 6W1T“, bis „30.10.2026 + 8W“)", text)
+        self.assertIn("Terminarten der Praxis", text)
+        self.assertIn("Praxisregel: frühestens SSW 6+1", text)
+        self.assertIn("Mo 14.12.2026 · Dr. Muster · Schw: 40 frei, 08:00–17:45", text)
+        self.assertNotIn("08:15", text)                                         # keine einzelnen Uhrzeiten
+        self.assertIn("auch fachliche; antworte nie leer", text)
+        self.assertNotIn("Nichts ergänzen", text)
+        kurz, _ = self.kalender(zeilen[:3])
+        self.assertIn("08:00, 08:15, 08:30", kurz.replace("](", " ").replace("[", ""))   # bis 60 Einträge die volle Liste
+        self.assertNotIn("berechnet aus", kurz)
+
+    def test_belegte_eintraege_nur_gezaehlt(self):
+        zeilen = [{"day": "Mo 14.12.2026", "day_link": "", "doctor": "Dr. Muster", "raster": "Schw:", "time": f"{8 + i // 4:02d}:{(i % 4) * 15:02d}",
+                   "link": "", "title": "Schw: Erika Beispiel" if i % 2 else "Schw:", "free": not i % 2, "minutes": 15} for i in range(70)]
+        text, _ = self.kalender(zeilen, nur_frei=False)
+        self.assertIn("Mo 14.12.2026 · Dr. Muster: 35 belegt, 35 frei (frei ab 08:00)", text)
+        self.assertNotIn("Erika", text)
+
+
+class ChatUebersicht(unittest.TestCase):
+    """J102: der Server nennt die Terminarten mit ihren Regeln; art nimmt auch die Bezeichnung."""
+
+    def test_terminarten_und_bezeichnung_als_art(self):
+        import ast
+        quelle = (ROOT / "quelle" / "desk.py").read_text(encoding="utf-8")
+        teile = [n for n in ast.parse(quelle).body if isinstance(n, ast.FunctionDef) and n.name in ("flat_name", "calendar_overview")]
+        start = stempel(2026, 12, 14, 8, 0)
+        cfg = dict(CFG, pregnancy_from="6+1", pregnancy_to="8+0", free_titles=CFG["free_titles"] + ["Schw:"],
+                   appointment_types=dict(CFG["appointment_types"], schwanger={"label": "Schwangerschaft", "free_titles": ["Schw:"], "pregnancy": True}))
+
+        class Dav:
+            zone = ZONE
+
+            def agenda(self, a, b):
+                return [dict(title=t, free=True, start=start + i * 900, end=start + i * 900 + 900, calendar="A", href=f"/{i}.ics")
+                        for i, t in enumerate(("Schw:", "Termin:", "Akut:"))]
+
+            def web_link(self, *a):
+                return ""
+
+            def day_link(self, *a):
+                return ""
+        ns = {"re": __import__("re"), "web": types.SimpleNamespace(HTTPForbidden=PermissionError),
+              "boxes": types.SimpleNamespace(catalog=lambda: {"1": {"config": {"username": "praxis@example.org"}}}, allowed=lambda u, b: True),
+              "appointments": types.SimpleNamespace(settings=lambda: cfg, client=lambda: Dav(), doctors=A.doctors, doctor_of=A.doctor_of, kinds=A.kinds)}
+        exec(compile(ast.Module(body=teile, type_ignores=[]), "desk.py", "exec"), ns)
+        frage = lambda **w: ns["calendar_overview"](dict({"von": "2026-12-14", "bis": "2026-12-14", "frei": "1"}, **w), {"email": "mfa@example.org"})
+        alles = frage()
+        schw = next(a for a in alles["arten"] if a["bezeichnung"] == "Schwangerschaft")
+        self.assertEqual(schw["raster"], ["Schw"])
+        self.assertIn("frühestens SSW 6+1, spätestens SSW 8+0", schw["regel"])
+        self.assertTrue(next(a for a in alles["arten"] if a["bezeichnung"] == "Akuttermin")["akut"])
+        self.assertEqual([r["title"] for r in frage(art="Schwangerschaft")["rows"]], ["Schw:"])   # Bezeichnung statt Raster
+        self.assertEqual([r["title"] for r in frage(art="Schw")["rows"]], ["Schw:"])              # Raster wie bisher
+        self.assertEqual([r["title"] for r in frage(art="vorsorge")["rows"]], ["Termin:"])
+
+
 class ChatEintragen(unittest.TestCase):
     """Eintragen aus dem Chat: Prüfung, Bestätigung, Schreiben in einen freien Platz."""
 
