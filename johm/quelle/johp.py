@@ -516,6 +516,51 @@ def leeren():
 AKTUELL = {"id": None}
 
 
+def vergleichswert(wert):
+    d = datum(wert)
+    return d.isoformat() if d else woerter(wert).strip()
+
+
+def abweichungen(car):
+    """Felder, in denen beide Leser einen Wert gelesen haben und die Werte verschieden sind (P5)."""
+    leser = [e for e in (car or {}).get("leser", {}).values() if e.get("felder")]
+    if len(leser) < 2:
+        return []
+    werte = [{f["pfad"]: f["gelesen"] for f in e["felder"] if f.get("gelesen")} for e in leser]
+    return sorted(p for p in set(werte[0]) & set(werte[1]) if vergleichswert(werte[0][p]) != vergleichswert(werte[1][p]))
+
+
+def person_von(werte):
+    """Name, Vorname, Geburtsdatum der übernommenen Person (P6), sonst None."""
+    w = werte or {}
+    p = w.get("patient") if "patient" in w else w
+    if not p or not (p.get("nachname") and p.get("vorname") and p.get("geburtsdatum")):
+        return None
+    return (woerter(p["nachname"]).strip(), woerter(p["vorname"]).strip(), p["geburtsdatum"])
+
+
+def einigkeit(car):
+    """P7: sicher (beide Leser übernehmen dieselbe Person), ein_modell, widerspruch, keine."""
+    personen = [person_von(e.get("werte")) for e in (car or {}).get("leser", {}).values()]
+    gefunden = [p for p in personen if p]
+    if not gefunden:
+        return "keine"
+    if len(set(gefunden)) > 1:
+        return "widerspruch"
+    return "sicher" if len(gefunden) == len(personen) and len(personen) >= 2 else "ein_modell"
+
+
+def zaehlung(car):
+    """Je Leser: wie viele Felder belegt, leer, verworfen (nicht belegt oder ungültig), nur Modell (P5)."""
+    out = {}
+    for key, e in (car or {}).get("leser", {}).items():
+        z = {"belegt": 0, "leer": 0, "verworfen": 0, "modellangabe": 0, "fehler": 1 if e.get("fehler") else 0}
+        for f in e.get("felder", []):
+            z["verworfen" if f["status"] in ("nicht_belegt", "ungueltig") else f["status"]] += 1
+        out[key] = z
+    return out
+
+
 def liste():
     rows = []
     for meta_path in ordner().glob("*.meta.json"):
@@ -534,9 +579,12 @@ def liste():
         if car:
             for leser in car.get("leser", {}).values():
                 codes += leser.get("codes", []) + ([leser["fehler"]] if leser.get("fehler") else [])
+        fertig = status == "fertig"
         rows.append({"id": doc_id, "name": meta.get("name", ""), "schema": meta.get("schema", "ablage"),
                      "hochgeladen": meta.get("hochgeladen"), "loeschen_ab": (meta.get("hochgeladen") or 0) + FRIST_S,
-                     "status": status, "codes": sorted(set(codes))})
+                     "status": status, "codes": sorted(set(codes)),
+                     "zaehlung": zaehlung(car) if fertig else {}, "abweichungen": len(abweichungen(car)) if fertig else 0,
+                     "person": einigkeit(car) if fertig else None})
     rows.sort(key=lambda r: r["hochgeladen"] or 0, reverse=True)
     return {"dokumente": rows, "ordner": str(ordner()), "frist_stunden": FRIST_S // 3600,
             "schemata": {k: v["titel"] for k, v in SCHEMATA.items()}}
@@ -546,7 +594,8 @@ def dokument(doc_id):
     meta = json_lesen(pfad(doc_id, ".meta.json"))
     if meta is None or not pfad(doc_id, ".pdf").exists():
         raise ValueError("Dokument nicht gefunden.")
-    return {"id": doc_id, "meta": meta, "sidecar": json_lesen(pfad(doc_id, ".johp.json"))}
+    car = json_lesen(pfad(doc_id, ".johp.json"))
+    return {"id": doc_id, "meta": meta, "sidecar": car, "abweichungen": abweichungen(car), "person": einigkeit(car) if car else None}
 
 
 def neu_lesen(doc_id, schema):

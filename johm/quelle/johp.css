@@ -1,12 +1,31 @@
-.johp{display:block;max-width:1400px;margin:0 auto 4em;padding:0 4vw}.johp .box{margin:1em 0;padding:16px 20px}.johp h2{font-size:19px}
-.johp .row{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1em;margin:.5em 0}.johp label{display:inline;margin:0;font-weight:400}
-.johp select{border:1px solid #9aaea8;border-radius:5px;padding:6px 8px;font:inherit}
-.johp .grid{border-collapse:collapse;width:100%;margin:.6em 0}.johp .grid th,.johp .grid td{border-bottom:1px solid #e1e9e6;padding:5px 8px;text-align:left;vertical-align:top}
-.johp #liste tbody tr{cursor:pointer}.johp #liste tbody tr:hover,.johp #liste tbody tr[aria-current=true]{background:#eef6f3}
-.johp .split{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,1.6fr);gap:20px}@media(max-width:900px){.johp .split{grid-template-columns:1fr}}
-.johp .seite img{max-width:100%;border:1px solid #cddbd7;background:white}.johp .seite .row button{padding:4px 10px}
+body.johp-seite{height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.johp-leiste{display:flex;flex-wrap:wrap;align-items:center;gap:.4em 1em;padding:8px 2vw;border-bottom:1px solid #d6e2de;background:#fff}
+.johp-leiste label{display:inline;margin:0;font-weight:400}.johp-leiste .hint{margin:0;font-size:13px;color:#5b726c}
+.johp-leiste #status{position:static;margin:0;min-height:0;padding:0;border:0;background:none;font-weight:600}
+.johp-leiste #status[data-kind=error]{color:#9b1c1c}.johp-leiste #status[data-kind=warn]{color:#7a4a00}
+.johp label{display:inline;margin:0;font-weight:400}.johp select{border:1px solid #9aaea8;border-radius:5px;padding:4px 6px;font:inherit}.johp-leiste select{border:1px solid #9aaea8;border-radius:5px;padding:4px 6px;font:inherit}
+main.johp{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(0,1.15fr);grid-template-rows:minmax(0,1fr);gap:0;margin:0;padding:0;flex:1;min-height:0;max-width:none}
+.johp .spalte{overflow:auto;min-height:0;align-self:stretch;margin:0;padding:10px 14px;border:0;border-right:1px solid #d6e2de;border-radius:0;box-shadow:none;background:#fff}
+.johp .spalte.felder{border-right:0}.johp h2{font-size:17px;margin:.2em 0}
+.johp .kopf{display:flex;justify-content:space-between;align-items:center;gap:.5em}.johp .kopf button{padding:3px 8px;font-size:13px}
+.johp ol{list-style:none;margin:6px 0;padding:0}
+.johp li{padding:6px 8px;border-radius:6px;cursor:pointer;border:1px solid transparent;margin-bottom:2px}
+.johp li:hover{background:#eef6f3}.johp li[aria-current=true]{background:#dcefe4;border-color:#9cc9b0}
+.johp li .name{display:block;font-size:14px;overflow-wrap:anywhere}.johp li .info{display:block;font-size:12px;color:#5b726c}
+.johp .summe{font-size:12px;color:#415c55;border:1px solid #e1e9e6;border-radius:6px;padding:6px 8px}.johp .summe table{width:100%;border-collapse:collapse}
+.johp .summe td,.johp .summe th{padding:1px 3px;font-size:11px;text-align:right}.johp .summe td:first-child,.johp .summe th:first-child{text-align:left}
+.johp .row{display:flex;flex-wrap:wrap;align-items:center;gap:.4em .8em;margin:.3em 0 .6em}.johp .row button{padding:4px 10px}
+.johp .bild img{max-width:100%;border:1px solid #cddbd7;background:white;display:block}
+.johp .grid{border-collapse:collapse;width:100%;margin:.4em 0}.johp .grid th,.johp .grid td{border-bottom:1px solid #e1e9e6;padding:5px 6px;text-align:left;vertical-align:top}
+.johp .grid tr.abweichung td{background:#fff4d6}.johp .grid tr.abweichung td:first-child{box-shadow:inset 4px 0 #d99a00}
 .johp .wert{display:block;overflow-wrap:anywhere}.johp .marke{display:inline-block;font-size:12px;border-radius:4px;padding:0 6px;margin-top:2px}
 .johp .belegt{background:#dcefe4;color:#14532d}.johp .nicht_belegt,.johp .ungueltig{background:#fde2e1;color:#7f1d1d}
-.johp .modellangabe{background:#fff0cc;color:#523000}.johp .leer{background:#eef1f0;color:#5b726c}
-.johp .verworfen{text-decoration:line-through;color:#7f1d1d}.johp .codes{color:#415c55;font-size:14px}
-.johp .fehler{color:#7f1d1d;font-weight:600}.johp code{overflow-wrap:anywhere}
+.johp .modellangabe{background:#fff0cc;color:#523000}.johp .leer{background:#eef1f0;color:#5b726c}.johp p.leer{background:none}
+.johp .verworfen{text-decoration:line-through;color:#7f1d1d}.johp .codes{color:#415c55;font-size:13px}
+.johp .fehler{color:#7f1d1d;font-weight:600}.johp code{overflow-wrap:anywhere}.johp .marke.abw{background:#ffe2a8;color:#523000}
+@media(max-width:1100px){body.johp-seite{height:auto;overflow:auto}main.johp{grid-template-columns:1fr}.johp .spalte{border-right:0;border-bottom:1px solid #d6e2de;max-height:none}}
+.johp .p-sicher{background:#cfeedd;color:#0f4a2a;font-weight:600}.johp .p-ein_modell{background:#fff0cc;color:#523000}
+.johp .p-widerspruch{background:#fde2e1;color:#7f1d1d;font-weight:600}.johp .p-keine{background:#eef1f0;color:#5b726c}
+.johp .marke.gross{font-size:14px;padding:2px 8px}.johp .personen{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.johp li .marke{margin:2px 0}
+.johp .sidecar{margin-top:1.2em}.johp .sidecar h3{font-size:15px;margin:.4em 0}.johp .sidecar code{font-size:13px}

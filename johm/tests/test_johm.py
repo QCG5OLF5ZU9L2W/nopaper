@@ -2427,7 +2427,7 @@ class Antworten(unittest.TestCase):
         neu = wording.polite(wording.DE, wording.DE["ok_body"].format(when="Montag, 11.01.2027, 09:00 Uhr"), "", "Erika Beispiel")
         self.assertTrue(A.nothing_more(neu, felder, ["Erika Beispiel"]))
         self.assertTrue(A.nothing_more("Ich bestätige den Termin am Montag, 11.01.2027, 09:00 Uhr.", felder, []))
-        # 0.10.59: das Mailprogramm bricht den Satz um; es bleibt trotzdem nichts weiter in der Mail.
+        # 0.10.61: das Mailprogramm bricht den Satz um; es bleibt trotzdem nichts weiter in der Mail.
         umbruch = "Guten Tag,\n\nvielen Dank für Ihr Angebot. Gern bestätige ich den Termin am Dienstag,\n05.01.2027, 11:00 Uhr.\n\nViele Grüße\n"
         self.assertTrue(A.nothing_more(umbruch, felder, []))
         self.assertTrue(A.nothing_more("Ich bestätige den Termin am Dienstag,\n05.01.2027, 11:00 Uhr.", felder, []))   # alter Satz

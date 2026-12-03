@@ -7,14 +7,23 @@ Neueste Fassung zuerst. Die Nummern J1–J103 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
-## 0.10.60 (2026-12-03)
+## 0.10.62 (2026-12-03)
 
 - **Bestätigungsfrist je Platz** (J102): Bei einer Suche über alle Raster bekam jeder Platz die kürzeste Frist aller Terminarten, im Anlassfall drei Stunden für einen Termin sieben Wochen später. Jetzt gilt die Frist der Terminart des Platzes; das Angebot nimmt die früheste Frist der gewählten Plätze, der Satz im Entwurf folgt der Auswahl.
 - **Zusage nach Fristablauf** (J103): Ist der Platz noch frei, reserviert John ihn neu und bucht wie gewohnt, mit Bestätigung und Ablage. Ist er vergeben oder fehlt der Code, bekommt die MFA einen Hinweis und eine Statuszeile; bisher blieb so eine Antwort ohne jede Meldung liegen.
 
-## 0.10.59 (2026-12-03)
+## 0.10.61 (2026-12-03)
 
 - **Umgebrochene Zusage gilt als „nichts weiter“** (J39, J75): Bricht das Mailprogramm den vorbereiteten Satz um, sah John „Ihr Angebot“ als weiteren Text, zeigte „neuer Wunsch oder weitere Angaben – bitte lesen“ und legte die Mail nicht nach „Erledigt“. Gebucht wurde trotzdem richtig. Gilt für den neuen und den alten Satz.
+
+## 0.10.60 (2026-12-03)
+
+- **Johp: Werte im Sidecar zusätzlich** (johp P8): In der dritten Spalte steht unter dem Feldvergleich der Block „Werte im Sidecar“ mit den übernommenen Werten je Modell, so wie sie im Sidecar gespeichert sind. Im Browser gegen eine nachgestellte Schnittstelle geprüft.
+
+## 0.10.59 (2026-12-03)
+
+- **Johp-Testseite in drei Spalten** (johp P5, Befund „die navigation ist unerträglich“): links Dokumentenliste mit Zählung über alle gelesenen Dokumente, Mitte Seitenbild, rechts Feldvergleich; jede Spalte scrollt für sich. Tasten ↑/↓ oder J/K für das Dokument, ←/→ für die Seite; abweichende Lesungen der beiden Modelle sind markiert; Upload beginnt direkt nach der Dateiauswahl. Im Browser gegen eine nachgestellte Schnittstelle geprüft.
+- **Johp: Anzeige „beide sicher“** (johp P7): je Dokument, ob beide Modelle dieselbe Person (Name, Vorname, Geburtsdatum) übernehmen, nur eines, verschiedene oder keine.
 
 ## 0.10.58 (2026-12-03)
 

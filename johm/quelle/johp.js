@@ -1,7 +1,8 @@
 "use strict";
-// Johp-Testseite (johp/AGENTS.md P3, P4). Alles mit DOM-Methoden; kein Wert aus einem Dokument wird als Markup eingesetzt.
+// Johp-Testseite (johp/AGENTS.md P3, P4, P5). Drei Spalten: Liste, Seitenbild, Feldvergleich.
+// Alles mit DOM-Methoden; kein Wert aus einem Dokument wird als Markup eingesetzt.
 const $ = id => document.getElementById(id);
-const S = {liste: null, offen: null, seite: 1, leerenBestaetigt: false, timer: null};
+const S = {liste: null, offen: null, seite: 1, seiten: 1, fertig: false, leerenBestaetigt: false, timer: null};
 
 function el(tag, attrs, kids) {
   const node = document.createElement(tag);
@@ -26,58 +27,94 @@ const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "sh
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
 const MARKE = {belegt: "im Text belegt", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
+const PERSON = {sicher: "Person: beide sicher", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
+
+// ---------------------------------------------------------------- Liste und Zählung
+function summe(docs) {
+  const z = {}, pers = {sicher: 0, ein_modell: 0, widerspruch: 0, keine: 0};
+  let abw = 0, fertig = 0;
+  for (const d of docs) {
+    if (d.status !== "fertig") continue;
+    fertig++; abw += d.abweichungen || 0;
+    if (d.person in pers) pers[d.person]++;
+    for (const [k, w] of Object.entries(d.zaehlung || {})) {
+      z[k] = z[k] || {belegt: 0, leer: 0, verworfen: 0, modellangabe: 0, fehler: 0};
+      for (const [s, n] of Object.entries(w)) z[k][s] = (z[k][s] || 0) + n;
+    }
+  }
+  const box = $("summe");
+  if (!fertig) { box.replaceChildren(el("span", {text: "Noch nichts gelesen."})); return; }
+  const spalten = [["belegt", "belegt"], ["leer", "leer"], ["verworfen", "verw."], ["modellangabe", "Modell"]];
+  if (Object.values(z).some(w => w.fehler)) spalten.push(["fehler", "Fehler"]);
+  const kopf = el("tr", {}, [el("th", {text: "Leser"}), ...spalten.map(([, t]) => el("th", {text: t}))]);
+  const zeilen = Object.entries(z).map(([k, w]) => el("tr", {}, [el("td", {text: LESER[k] || k}),
+    ...spalten.map(([s]) => el("td", {text: String(w[s] || 0)}))]));
+  box.replaceChildren(el("div", {text: `${fertig} gelesen · ${abw} Feld(er) mit abweichender Lesung`}),
+    el("div", {class: "personen"}, Object.entries(pers).map(([k, n]) => el("span", {class: "marke p-" + k, text: `${PERSON[k].replace("Person: ", "")} ${n}`}))),
+    el("table", {}, [el("thead", {}, kopf), el("tbody", {}, zeilen)]));
+}
 
 async function laden() {
-  try {
-    S.liste = await api("liste");
-  } catch (e) { note(e.message, "error"); return; }
+  try { S.liste = await api("liste"); } catch (e) { note(e.message, "error"); planen(20000); return; }
   $("ordner").textContent = S.liste.ordner;
   $("frist").textContent = S.liste.frist_stunden;
   const sel = $("schema");
   if (!sel.options.length) for (const [k, t] of Object.entries(S.liste.schemata)) sel.append(el("option", {value: k, text: t}));
-  const body = $("liste").tBodies[0];
-  body.replaceChildren(...S.liste.dokumente.map(d => el("tr", {"aria-current": String(d.id === S.offen), on: {click: () => oeffnen(d.id)}}, [
-    el("td", {text: d.name}), el("td", {text: zeit(d.hochgeladen)}), el("td", {text: S.liste.schemata[d.schema] || d.schema}),
-    el("td", {text: STATUS[d.status] || d.status}), el("td", {class: "codes", text: d.codes.join(", ")})])));
-  if (!S.liste.dokumente.length) body.append(el("tr", {}, el("td", {colspan: 5, text: "Noch keine Dokumente."})));
-  const wartend = S.liste.dokumente.filter(d => d.status !== "fertig").length;
-  note(wartend ? `${wartend} Dokument(e) warten oder werden gelesen …` : `${S.liste.dokumente.length} Dokument(e) im Testordner.`);
-  const offen = S.liste.dokumente.find(d => d.id === S.offen);
-  if (offen && offen.status === "fertig" && $("detail").dataset.fertig !== "1") oeffnen(S.offen, true);
-  clearTimeout(S.timer);
-  S.timer = setTimeout(laden, wartend ? 4000 : 20000);
+  const docs = S.liste.dokumente;
+  $("liste").replaceChildren(...docs.map(d => el("li", {"aria-current": String(d.id === S.offen), "data-id": d.id, on: {click: () => oeffnen(d.id)}}, [
+    el("span", {class: "name", text: d.name}),
+    d.person ? el("span", {class: "marke p-" + d.person, text: PERSON[d.person]}) : null,
+    el("span", {class: "info", text: [zeit(d.hochgeladen), S.liste.schemata[d.schema] || d.schema, STATUS[d.status] || d.status,
+      d.abweichungen ? d.abweichungen + " abweichend" : null, d.codes.length ? d.codes.join(", ") : null].filter(Boolean).join(" · ")})])));
+  if (!docs.length) $("liste").append(el("li", {class: "leer", text: "Noch keine Dokumente."}));
+  summe(docs);
+  const wartend = docs.filter(d => d.status !== "fertig").length;
+  if (!$("status").dataset.kind || $("status").dataset.kind === "info")
+    note(wartend ? `${wartend} Dokument(e) warten oder werden gelesen …` : `${docs.length} Dokument(e) im Testordner.`, "info");
+  const offen = docs.find(d => d.id === S.offen);
+  if (S.offen && !offen) { S.offen = null; leerAnzeigen(); }
+  else if (offen && offen.status === "fertig" && !S.fertig) oeffnen(S.offen, true);
+  else if (!S.offen && docs.length) oeffnen(docs[0].id);
+  planen(wartend ? 4000 : 20000);
 }
+function planen(ms) { clearTimeout(S.timer); S.timer = setTimeout(laden, ms); }
 
+// ---------------------------------------------------------------- Hochladen und Leeren
 async function hochladen() {
   const files = [...$("dateien").files];
-  if (!files.length) { note("Bitte zuerst eine oder mehrere PDF-Dateien wählen.", "warn"); return; }
+  if (!files.length) return;
   $("hoch").disabled = true;
-  let n = 0;
+  let n = 0, erste = null;
   try {
     for (const f of files) {
-      note(`Lade ${f.name} hoch …`);
+      note(`Lade ${f.name} hoch …`, "info");
       const r = await fetch("api/hochladen", {method: "POST", body: f, cache: "no-store",
         headers: {"Content-Type": "application/pdf", "X-Dateiname": encodeURIComponent(f.name), "X-Schema": $("schema").value}});
       if (!r.ok) throw new Error(f.name + ": " + (await r.text() || r.status));
       const {id} = await r.json();
-      if (n === 0) S.offen = id;
-      n++;
+      erste = erste || id; n++;
     }
-    $("dateien").value = "";
-    note(`${n} Datei(en) hochgeladen. John liest sie nacheinander.`);
+    note(`${n} Datei(en) hochgeladen. John liest sie nacheinander.`, "info");
   } catch (e) { note(e.message, "error"); }
+  $("dateien").value = "";
   $("hoch").disabled = false;
+  if (erste) S.offen = erste;
   await laden();
-  if (S.offen) oeffnen(S.offen);
+  if (erste) oeffnen(erste);
 }
 
 async function leeren() {
   const b = $("leeren");
   if (!S.leerenBestaetigt) { S.leerenBestaetigt = true; b.textContent = "Wirklich alles löschen?"; setTimeout(() => { S.leerenBestaetigt = false; b.textContent = "Liste leeren"; }, 5000); return; }
   S.leerenBestaetigt = false; b.textContent = "Liste leeren";
-  try { const r = await api("leeren", {}); note(`${r.geloescht} Dokument(e) gelöscht.`); } catch (e) { note(e.message, "error"); }
-  S.offen = null; $("detail").hidden = true;
-  laden();
+  try { const r = await api("leeren", {}); note(`${r.geloescht} Dokument(e) gelöscht.`, "info"); } catch (e) { note(e.message, "error"); }
+  S.offen = null; leerAnzeigen(); laden();
+}
+
+// ---------------------------------------------------------------- Detail
+function leerAnzeigen() {
+  $("bild").replaceChildren(el("p", {class: "leer", text: "Dokument links wählen."}));
+  $("felder").replaceChildren();
 }
 
 function wertZelle(f) {
@@ -88,7 +125,7 @@ function wertZelle(f) {
     el("span", {class: "marke " + f.status, title: f.code || "", text: MARKE[f.status] + (f.code && f.status !== "modellangabe" ? " · " + f.code : "")})]);
 }
 
-function vergleich(car) {
+function vergleich(car, abweichend) {
   const leser = Object.keys(car.leser || {});
   const pfade = [], label = {};
   for (const k of leser) for (const f of car.leser[k].felder || []) if (!(f.pfad in label)) { pfade.push(f.pfad); label[f.pfad] = f.label; }
@@ -97,50 +134,124 @@ function vergleich(car) {
     return el("th", {}, [el("div", {text: LESER[k] || k}), el("div", {class: "codes", text: [e.modell, e.lesart, e.dauer_s != null ? e.dauer_s + " s" : null].filter(Boolean).join(" · ")}),
       e.fehler ? el("div", {class: "fehler", text: e.fehler}) : null]);
   })]);
-  const zeilen = pfade.map(p => el("tr", {}, [el("td", {text: label[p]}),
+  const zeilen = pfade.map(p => el("tr", {class: abweichend.includes(p) ? "abweichung" : null}, [
+    el("td", {}, [label[p], abweichend.includes(p) ? el("div", {}, el("span", {class: "marke abw", text: "Lesungen weichen ab"})) : null]),
     ...leser.map(k => wertZelle((car.leser[k].felder || []).find(f => f.pfad === p)))]));
   const codes = el("tr", {}, [el("td", {text: "Prüfcodes"}), ...leser.map(k => el("td", {class: "codes", text: (car.leser[k].codes || []).join(", ") || "–"}))]);
-  const patient = el("tr", {}, [el("td", {text: "Übernommen"}), ...leser.map(k => {
+  const person = el("tr", {}, [el("td", {text: "Übernommen"}), ...leser.map(k => {
     const w = car.leser[k].werte;
     if (!w) return el("td", {text: "–"});
     if ("patient" in w) return el("td", {text: w.patient ? [w.patient.nachname, w.patient.vorname, w.patient.geburtsdatum].join(", ") : "keine Person"});
     return el("td", {text: [w.nachname, w.vorname, w.geburtsdatum].filter(Boolean).join(", ") || "–"});
   })]);
-  return el("table", {class: "grid"}, [el("thead", {}, kopf), el("tbody", {}, [...zeilen, patient, codes])]);
+  return el("table", {class: "grid"}, [el("thead", {}, kopf), el("tbody", {}, [person, ...zeilen, codes])]);
+}
+
+// P8: die Werte, wie sie im Sidecar stehen (je Leser `werte`), zusätzlich zum Feldvergleich.
+function sidecarWerte(car) {
+  const leser = Object.keys(car.leser || {});
+  const flach = w => {
+    const out = {};
+    for (const [k, v] of Object.entries(w || {})) {
+      if (v && typeof v === "object") for (const [k2, v2] of Object.entries(v)) out[`${k}.${k2}`] = v2;
+      else out[k] = v;
+    }
+    return out;
+  };
+  const werte = Object.fromEntries(leser.map(k => [k, flach(car.leser[k].werte)]));
+  const schluessel = [];
+  for (const k of leser) for (const s of Object.keys(werte[k])) if (!schluessel.includes(s)) schluessel.push(s);
+  const zelle = v => el("td", {class: v == null ? "codes" : null}, el("code", {text: v == null ? "null" : String(v)}));
+  return el("div", {class: "sidecar"}, [
+    el("h3", {text: "Werte im Sidecar"}),
+    el("table", {class: "grid"}, [
+      el("thead", {}, el("tr", {}, [el("th", {text: "Schlüssel"}), ...leser.map(k => el("th", {text: LESER[k] || k}))])),
+      el("tbody", {}, schluessel.map(s => el("tr", {}, [el("td", {}, el("code", {text: s})), ...leser.map(k => zelle(werte[k][s]))])))])]);
+}
+
+function seiteZeigen(id) {
+  const img = $("seitenbild");
+  if (!img) return;
+  img.src = `api/bild/${id}?seite=${S.seite}`;
+  img.alt = `Seite ${S.seite}`;
+  $("seitenzahl").textContent = `Seite ${S.seite} von ${S.seiten}`;
+  $("zurueck").disabled = S.seite <= 1;
+  $("vor").disabled = S.seite >= S.seiten;
+}
+function blaettern(schritt) {
+  if (!S.offen) return;
+  const neu = Math.min(Math.max(1, S.seite + schritt), S.seiten);
+  if (neu !== S.seite) { S.seite = neu; seiteZeigen(S.offen); }
 }
 
 async function oeffnen(id, still) {
+  const wechsel = id !== S.offen || !still;
   S.offen = id;
-  for (const tr of $("liste").tBodies[0].rows) tr.setAttribute("aria-current", "false");
+  for (const li of $("liste").children) li.setAttribute("aria-current", String(li.dataset.id === id));
+  const aktiv = [...$("liste").children].find(li => li.dataset.id === id);
+  if (aktiv) aktiv.scrollIntoView({block: "nearest"});
   let d;
   try { d = await api("dokument/" + id); } catch (e) { note(e.message, "error"); return; }
-  if (!still) S.seite = 1;
-  const box = $("detail");
-  box.hidden = false;
+  if (S.offen !== id) return; // inzwischen anderes Dokument gewählt
   const car = d.sidecar;
-  box.dataset.fertig = car && car.schema === d.meta.schema ? "1" : "0";
+  S.fertig = !!(car && car.schema === d.meta.schema);
   const seiten = (car && car.seiten) || 1;
-  const bild = el("img", {alt: "Seite " + S.seite + " von " + d.meta.name, src: `api/bild/${id}?seite=${S.seite}`});
-  const blaettern = el("div", {class: "row"}, [
-    el("button", {type: "button", class: "quiet", disabled: S.seite <= 1, text: "◀", on: {click: () => { S.seite--; oeffnen(id, true); }}}),
-    el("span", {text: `Seite ${S.seite} von ${seiten}`}),
-    el("button", {type: "button", class: "quiet", disabled: S.seite >= seiten, text: "▶", on: {click: () => { S.seite++; oeffnen(id, true); }}})]);
+  if (wechsel) S.seite = 1;
+  S.seiten = seiten;
   const wahl = el("select", {}, Object.entries(S.liste ? S.liste.schemata : {}).map(([k, t]) => el("option", {value: k, text: t, selected: k === d.meta.schema})));
+  $("bild").replaceChildren(
+    el("h2", {text: d.meta.name}),
+    el("div", {class: "row"}, [
+      el("button", {type: "button", class: "quiet", id: "zurueck", text: "◀", on: {click: () => blaettern(-1)}}),
+      el("span", {id: "seitenzahl"}),
+      el("button", {type: "button", class: "quiet", id: "vor", text: "▶", on: {click: () => blaettern(1)}})]),
+    el("img", {id: "seitenbild"}));
+  seiteZeigen(id);
   const aktionen = el("div", {class: "row"}, [
     el("label", {}, ["Neu lesen als ", wahl]),
-    el("button", {type: "button", text: "Neu lesen", on: {click: async () => { try { await api("neu/" + id, {schema: wahl.value}); note("Wird neu gelesen …"); laden(); oeffnen(id); } catch (e) { note(e.message, "error"); } }}}),
-    car ? el("a", {href: "api/sidecar/" + id, download: id + ".johp.json", text: "Sidecar herunterladen"}) : null,
-    el("button", {type: "button", class: "quiet", text: "Dokument löschen", on: {click: async () => { try { await api("loeschen/" + id, {}); S.offen = null; box.hidden = true; laden(); } catch (e) { note(e.message, "error"); } }}})]);
+    el("button", {type: "button", text: "Neu lesen", on: {click: async () => { try { await api("neu/" + id, {schema: wahl.value}); S.fertig = false; note("Wird neu gelesen …", "info"); laden(); oeffnen(id, true); } catch (e) { note(e.message, "error"); } }}}),
+    car ? el("a", {href: "api/sidecar/" + id, download: id + ".johp.json", text: "Sidecar"}) : null,
+    el("button", {type: "button", class: "quiet", text: "Löschen", on: {click: async () => {
+      const docs = S.liste ? S.liste.dokumente : [];
+      const i = docs.findIndex(x => x.id === id);
+      try { await api("loeschen/" + id, {}); } catch (e) { note(e.message, "error"); return; }
+      const nachbar = docs[i + 1] || docs[i - 1];
+      S.offen = nachbar ? nachbar.id : null;
+      if (!S.offen) leerAnzeigen();
+      await laden();
+      if (S.offen) oeffnen(S.offen);
+    }}})]);
   let inhalt;
-  if (!car || box.dataset.fertig !== "1") inhalt = el("p", {text: "Noch nicht gelesen. Die Anzeige erscheint, sobald John fertig ist."});
+  if (!S.fertig) inhalt = el("p", {text: "Noch nicht gelesen. Die Anzeige erscheint, sobald John fertig ist."});
   else inhalt = el("div", {}, [
     el("p", {class: "codes", text: `Schema ${S.liste.schemata[car.schema] || car.schema} · Text: ${car.textquelle} · ${car.seiten} Seite(n) · ${car.dauer_s} s` +
       (car.hinweise && car.hinweise.length ? " · " + car.hinweise.join(", ") : "")}),
+    d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
+      ({sicher: " – beide Modelle übernehmen dieselbe Person", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
-    vergleich(car)]);
-  box.replaceChildren(el("h2", {text: d.meta.name}), aktionen, el("div", {class: "split"}, [el("div", {class: "seite"}, [blaettern, bild]), el("div", {}, inhalt)]));
+    vergleich(car, d.abweichungen || []),
+    sidecarWerte(car)]);
+  $("felder").replaceChildren(aktionen, inhalt);
+  if (wechsel) $("felder").scrollTop = 0;
 }
 
-$("hoch").addEventListener("click", hochladen);
+function naechstes(schritt) {
+  const docs = S.liste ? S.liste.dokumente : [];
+  if (!docs.length) return;
+  const i = docs.findIndex(d => d.id === S.offen);
+  const j = i < 0 ? 0 : Math.min(Math.max(0, i + schritt), docs.length - 1);
+  if (docs[j].id !== S.offen) oeffnen(docs[j].id);
+}
+
+document.addEventListener("keydown", e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const k = e.key;
+  if (k === "ArrowDown" || k === "j" || k === "J") { e.preventDefault(); naechstes(1); }
+  else if (k === "ArrowUp" || k === "k" || k === "K") { e.preventDefault(); naechstes(-1); }
+  else if (k === "ArrowRight") { e.preventDefault(); blaettern(1); }
+  else if (k === "ArrowLeft") { e.preventDefault(); blaettern(-1); }
+});
+$("hoch").addEventListener("click", () => $("dateien").click());
+$("dateien").addEventListener("change", hochladen);
 $("leeren").addEventListener("click", leeren);
 laden();

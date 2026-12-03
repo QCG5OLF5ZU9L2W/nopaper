@@ -177,7 +177,7 @@ def lead_hours(cfg,kind):
 def slot_hold(cfg,kind,raster):
     """J102: hours to confirm a slot. A search for one type keeps that type's time. A search over every raster (J46) takes
     the time of the type whose raster the slot has (several types: the shortest of them); only a raster of no type gets the
-    shortest time any type allows. Until 0.10.60 every slot of such a search got the shortest time (three hours for a
+    shortest time any type allows. Until 0.10.62 every slot of such a search got the shortest time (three hours for a
     slot seven weeks ahead, seen 2026-12-01)."""
     if kind!=ALL:return lead_hours(cfg,kind)
     norm=lambda t:" ".join(str(t).casefold().split())
@@ -3263,7 +3263,7 @@ def nothing_more(text,labels,names=()):
     sentences=[re.escape(w[k].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN) for k in ("ok_body","no_body")]
     sentences+=[re.escape(v).replace(re.escape("{when}"),".+") for k in ("ok_body","no_body") for v in wording.LEGACY[k]]
     allowed=PLAIN|{w.casefold() for n in names for w in re.findall(r"\w+",str(n or ""))}
-    # 0.10.59: mail programs wrap long lines ("… am Dienstag,\n05.01.2027, 11:00 Uhr."); the prepared sentence is
+    # 0.10.61: mail programs wrap long lines ("… am Dienstag,\n05.01.2027, 11:00 Uhr."); the prepared sentence is
     # taken out of the whole text with any whitespace between its words, before the lines are looked at.
     for p in sentences:
         loose=p.replace(r"\ ",r"\s+").replace(".+",r"[\s\S]{1,80}?")
