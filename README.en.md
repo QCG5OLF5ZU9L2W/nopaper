@@ -430,6 +430,7 @@ With the defaults the model gets up to 12,000 characters of text (about four to 
 | Key | Default | Effect |
 |---|---|---|
 | `kontext` | 8192 | Text budget: 12,000 characters per 8,192 tokens. With 65536 that is 96,000 characters. |
+| `kontext_fest` | `{}` | Models that always get the same context, e.g. `{"qwen3.8:27b": 32768}`. For a model nopaper shares with other services: Ollama reloads a model when the context size changes. Not smaller than `kontext`. |
 | `nuextract_seiten` | 3 | Page images for NuExtract in image mode. Never more are used than fit into the context (about 3,500 tokens per page; with 65536 up to 18 pages). |
 
 More context needs more memory and computing time; on a machine without a graphics card this is of limited use. `ollama ps` shows whether the model still fits completely into graphics memory (`100% GPU`).

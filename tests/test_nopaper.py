@@ -1298,6 +1298,24 @@ class NopaperTest(unittest.TestCase):
                          [8192, 16384, 16384, 65536, 16384])     # nach dem langen Dokument wieder die mittlere Stufe
         self.assertEqual(o.kontext("b", 4096), 4096)             # je Modell getrennt
 
+    def test_kontext_fest_fuer_geteiltes_modell(self):
+        o = llm.Ollama("http://127.0.0.1:1", num_ctx=32768, fest={"gross": 32768})
+        self.assertEqual([o.kontext("gross", k) for k in (4096, 8192, 16384, 65536)], [32768] * 4)
+        self.assertEqual(o.kontext("bild", 16384), 16384)        # andere Modelle wie bisher
+
+    def test_kontext_fest_einstellung(self):
+        d = json.loads((self.tmp / "config.json").read_text())
+        self.assertEqual(config.load(self.tmp / "config.json").kontext_fest, {})
+        d["modelle"]["kontext"] = 32768
+        for falsch in ([], {"m": "32768"}, {"m": True}, {"m": 1024}, {"m": 16384}, {"": 32768}):
+            d["modelle"]["kontext_fest"] = falsch
+            (self.tmp / "config.json").write_text(json.dumps(d))
+            with self.assertRaises(config.ConfigError):
+                config.load(self.tmp / "config.json")
+        d["modelle"]["kontext_fest"] = {"gross": 32768}
+        (self.tmp / "config.json").write_text(json.dumps(d))
+        self.assertEqual(config.load(self.tmp / "config.json").kontext_fest, {"gross": 32768})
+
     def test_vorlauf_einstellung(self):
         d = json.loads((self.tmp / "config.json").read_text())
         for falsch in (0, 9, "3", True):

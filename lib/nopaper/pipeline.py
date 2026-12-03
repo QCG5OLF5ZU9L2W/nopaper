@@ -274,7 +274,7 @@ class Nopaper:
                  codes_lesen=None):
         self.cfg = cfg
         self.pl = pl or Paperless(cfg.paperless_url, cfg.token, cfg.ca_datei)
-        self.ki = ki or llm.Ollama(cfg.ollama_url, cfg.num_ctx, cfg.ollama_timeout)
+        self.ki = ki or llm.Ollama(cfg.ollama_url, cfg.num_ctx, cfg.ollama_timeout, cfg.kontext_fest)
         if cfg.zustandslos:
             self.state = state or Merker()
             self.kumero = None
@@ -1040,10 +1040,11 @@ class Nopaper:
         self.sidecars_zustellen()
 
     def laufen(self) -> None:
-        log.info("nopaper %s gestartet (betriebsart=%s, extraktion=%s/%s, bild=%s, glaettung=%s)", VERSION,
+        log.info("nopaper %s gestartet (betriebsart=%s, extraktion=%s/%s, bild=%s, glaettung=%s, kontext_fest=%s)", VERSION,
                  self.cfg.betriebsart, self.cfg.extraktor,
                  extraktions_modell(self.cfg), self.cfg.modell_bild or "-",
-                 self.cfg.modell_glaettung or self.cfg.modell_text)
+                 self.cfg.modell_glaettung or self.cfg.modell_text,
+                 ",".join(f"{m}:{k}" for m, k in self.cfg.kontext_fest.items()) or "-")
         while True:
             try:
                 self.ein_durchlauf()

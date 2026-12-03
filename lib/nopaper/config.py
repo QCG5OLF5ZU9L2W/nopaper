@@ -92,6 +92,7 @@ class Config:
     dokumentdatum_setzen: bool = True      # nur Betriebsart paperless: "Erstellt am" = Rechnungsdatum (E66)
     positionen: bool = False               # E72: Rechnungspositionen lesen und in den Sidecar schreiben
     vorlauf: int = 3                       # E79: so viele Dokumente gleichzeitig holen und erkennen (1-8)
+    kontext_fest: dict[str, int] = field(default_factory=dict)  # E86: Modell -> immer genau dieser Kontext
 
     @property
     def zustandslos(self) -> bool:
@@ -122,6 +123,27 @@ def _str_list(v, name: str) -> list[str]:
         raise ConfigError(f"{name} muss eine Liste von Texten sein")
     return [x.strip() for x in v]
 
+
+
+def _kontext_fest(mod: dict) -> dict[str, int]:
+    """E86: modelle.kontext_fest = {"<modell>": <token>}. Diese Modelle bekommen in jedem Aufruf genau diesen
+    Kontext, damit ein Modell, das sich nopaper mit anderen Diensten teilt (z. B. das Chatmodell auf dem Rechner
+    von John), nicht wegen einer anderen Kontextgroesse neu geladen wird. Nie kleiner als modelle.kontext, sonst
+    schnitte Ollama lange Texte ohne Meldung ab."""
+    roh = mod.get("kontext_fest", {})
+    if not isinstance(roh, dict):
+        raise ConfigError("modelle.kontext_fest muss ein Objekt {\"modell\": token} sein")
+    kontext = int(mod.get("kontext", 8192))
+    fest: dict[str, int] = {}
+    for name, wert in roh.items():
+        if not (isinstance(name, str) and name.strip()):
+            raise ConfigError("modelle.kontext_fest: Modellname fehlt")
+        if not (isinstance(wert, int) and not isinstance(wert, bool) and 2048 <= wert <= 262144):
+            raise ConfigError(f"modelle.kontext_fest.{name} muss eine ganze Zahl von 2048 bis 262144 sein")
+        if wert < kontext:
+            raise ConfigError(f"modelle.kontext_fest.{name} ({wert}) ist kleiner als modelle.kontext ({kontext})")
+        fest[name.strip()] = wert
+    return fest
 
 def load(path: str | Path = DEFAULT_PATH, read_token: bool = True, testlauf: bool = False) -> Config:
     """testlauf=True: paperless-Angaben und Platzhalter werden nicht geprueft (kein paperless noetig)."""
@@ -189,6 +211,7 @@ def load(path: str | Path = DEFAULT_PATH, read_token: bool = True, testlauf: boo
     betriebsart = str(d.get("betriebsart", "scanner")).strip().lower()
     if betriebsart not in ("scanner", "paperless"):
         raise ConfigError("betriebsart muss 'scanner' oder 'paperless' sein")
+    fest = _kontext_fest(mod)
     ein, aus = d.get("eingang") or {}, d.get("ausgang") or {}
     if betriebsart == "scanner":       # Ordner sind nur fuer den Scanner-Weg Pflicht
         _req(d, "eingang.rechnungen"), _req(d, "eingang.dokumente"), _req(d, "ausgang.rechnungsdaten")
@@ -239,6 +262,7 @@ def load(path: str | Path = DEFAULT_PATH, read_token: bool = True, testlauf: boo
         dokumentdatum_setzen=bool(d.get("dokumentdatum_setzen", True)),
         positionen=d.get("positionen", False),
         vorlauf=d.get("vorlauf", 3),
+        kontext_fest=fest,
     )
     if not testlauf and (not cfg.empfaenger or cfg.empfaenger.lower().startswith("muster")):
         raise ConfigError("empfaenger ist noch der Platzhalter – bitte den Namen der eigenen Organisation eintragen")

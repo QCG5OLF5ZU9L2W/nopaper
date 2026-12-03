@@ -428,6 +428,7 @@ Mit den Standardwerten bekommt das Modell bis zu 12.000 Zeichen Text (etwa vier 
 | Schlüssel | Standard | Wirkung |
 |---|---|---|
 | `kontext` | 8192 | Textbudget: 12.000 Zeichen je 8.192 Token. Mit 65536 sind es 96.000 Zeichen. |
+| `kontext_fest` | `{}` | Modelle mit immer gleichem Kontext, z. B. `{"qwen3.8:27b": 32768}`. Für ein Modell, das sich nopaper mit anderen Diensten teilt: Ollama lädt ein Modell bei anderer Kontextgröße neu. Nicht kleiner als `kontext`. |
 | `nuextract_seiten` | 3 | Seitenbilder für NuExtract im Bild-Modus. Es werden nie mehr verwendet, als in den Kontext passen (etwa 3.500 Token je Seite; mit 65536 bis zu 18 Seiten). |
 
 Mehr Kontext braucht mehr Speicher und Rechenzeit; auf einer Maschine ohne Grafikkarte ist das nur begrenzt sinnvoll. Mit `ollama ps` siehst du, ob das Modell noch ganz in den Grafikspeicher passt (`100% GPU`).

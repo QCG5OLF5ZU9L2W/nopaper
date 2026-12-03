@@ -6,6 +6,11 @@ Neueste Fassung zuerst. Ältere Fassungen (1.0 bis 1.4.0) sind in `AGENTS.md` un
 
 - **Wissensdatenbank in Open WebUI aus Nextcloud-Ordnern** (E85, 2026-12-02): Praxisdokumente werden per rclone (nur lesend) und oikb in eine Wissensdatenbank von Open WebUI gespiegelt, das Praxis-Regelwerk vollständig. Umsetzung durch den Betreiber auf dem Rechner von John; kein Code in diesem Repository.
 
+## 1.10.1
+
+- **Fester Kontext für geteilte Modelle** (E86): Neue Einstellung `modelle.kontext_fest`, zum Beispiel `{"qwen3.8:27b": 32768}`. Diese Modelle bekommen in jedem Aufruf genau diesen Kontext. So kann nopaper das Chatmodell mitbenutzen, ohne dass Ollama es bei jedem Beleg neu lädt. Der Wert darf nicht kleiner als `modelle.kontext` sein.
+- Die Startmeldung im Protokoll nennt die festen Kontexte.
+
 ## 1.10.0
 
 - **Zahlungsberichte** (E82): Berichte von Zahlungsdienstleistern und Kartenterminals sind eine eigene Belegart `zahlungsbericht`. nopaper schreibt die verarbeiteten Zahlungen in `Erkannt: Betrag brutto`, die Gebühren in das neue Feld `felder.gebuehren` und den ausgezahlten Betrag in `Erkannt: Zahlbetrag`, dazu Absender, Datum und den Titel `Datum Absender Zahlungsbericht Betrag`. Jeder Betrag nur, wenn er wörtlich im Text steht.
