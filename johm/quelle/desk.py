@@ -613,11 +613,22 @@ def calendar_overview(query,user):
     dav=appointments.client()
     rows=dav.agenda(instant(first,dav.zone),instant(last+dt.timedelta(days=1),dav.zone))
     kind=query.get("art","").strip().rstrip(":").casefold()
+    # J104: the tool names the practice's appointment types with their rules; the model chooses. "art" takes a raster
+    # or the label of a type (then all its rasters).
+    types=appointments.kinds(cfg)
+    raster_of=lambda v:sorted({str(x).strip().rstrip(":") for x in v.get("free_titles",[]) if str(x).strip()})
+    allowed={kind,"s"+kind}
+    for v in types.values():
+        if kind and str(v.get("label","")).strip().casefold()==kind:allowed={x.casefold() for x in raster_of(v)}
+    kinds_out=[{"bezeichnung":str(v.get("label") or key),"raster":raster_of(v),"akut":v.get("urgent") is True,
+                "regel":("frühestens SSW "+str(cfg.get("pregnancy_from","6+1"))+", spätestens SSW "+str(cfg.get("pregnancy_to","8+0"))
+                         +", gerechnet ab dem ersten Tag der letzten Periode") if v.get("pregnancy") is True else ""}
+               for key,v in types.items()]
     days=("Mo","Di","Mi","Do","Fr","Sa","So")
     lines=[];out=[]
     for r in rows:
         if query.get("frei")=="1" and not r["free"]:continue
-        if kind and r["title"].split(":")[0].strip().casefold() not in (kind,"s"+kind):continue
+        if kind and r["title"].split(":")[0].strip().casefold() not in allowed:continue
         a=dt.datetime.fromtimestamp(r["start"],dav.zone);b=dt.datetime.fromtimestamp(r["end"],dav.zone)
         raster=r["title"].split(":")[0].strip()+":" if ":" in r["title"] else ""
         doctor=appointments.doctor_of(cfg,raster.casefold(),r["calendar"]) or r["calendar"]
@@ -629,7 +640,7 @@ def calendar_overview(query,user):
                     "link":dav.web_link(r.get("href"),r["start"],r.get("rid")),"day_link":dav.day_link(r["start"])})
     today=dt.datetime.now(dav.zone).date()
     return {"count":len(lines),"truncated":len(lines)>400,"entries":lines[:400],"rows":out[:600],"doctors":chosen or names,
-            "today":f"{days[today.weekday()]} {today:%d.%m.%Y}"}
+            "today":f"{days[today.weekday()]} {today:%d.%m.%Y}","arten":kinds_out}
 
 def calendar_enter(p,user):
     """Staff in the local chat enter an appointment into a free raster slot. Two steps: check, then enter the slot
