@@ -4,6 +4,7 @@ Neueste Fassung zuerst. Die Nummern P1 ff. verweisen auf die Entscheidungen in `
 
 ## Entschieden, nicht gebaut
 
+- **Abgleich mit dem Patientenstamm im AIS** (P13, 2026-12-03): auch verworfene Lesungen dienen als Suchbegriff; genau ein passender Patient ergibt die Stufe „Stamm bestätigt“ mit den Werten aus dem Stamm, Ähnliches nur als Vorschlag. Zugang zum AIS noch offen (4.10).
 - **Sichere Identifikation = Name, Vorname, Geburtsdatum** (P6, 2026-12-03); alles andere ist Zusatz.
 - **Rahmen der Testseite** (P4, 2026-12-03): neben `/johm`, Schemata „Ablage“ und „Aufnahmebogen“ umschaltbar, NuExtract und Qwen nebeneinander, Testordner wird nach 72 Stunden geleert.
 - **Testseite `johp`** (P3, 2026-12-03): Dokumente hochladen, in einem Testordner lesen, Sidecar mit den gelesenen Daten schreiben, Werte zur Kontrolle anzeigen. Entwurf in Abschnitt 3.9; drei Fragen vor dem Bau offen.
