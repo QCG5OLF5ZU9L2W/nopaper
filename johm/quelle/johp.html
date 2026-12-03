@@ -1,14 +1,16 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Johp · Testseite</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="johp.css"><script src="johp.js?v=1" defer></script></head>
-<body><header><strong>John</strong><span>Johp · Testseite Papier</span><a href="/johm/">Postfächer</a><a href="/">Zum Chat</a></header>
-<p id="status" role="status" aria-live="polite">Wird geladen …</p>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Johp · Testseite</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="johp.css?v=3"><script src="johp.js?v=3" defer></script></head>
+<body class="johp-seite"><header><strong>John</strong><span>Johp · Testseite Papier</span><a href="/johm/">Postfächer</a></header>
+<div class="johp-leiste">
+<input type="file" id="dateien" accept="application/pdf,.pdf" multiple hidden>
+<button id="hoch" type="button">PDFs hochladen …</button>
+<label>Schema <select id="schema"></select></label>
+<span id="status" role="status" aria-live="polite">Wird geladen …</span>
+<span class="hint">Testordner <code id="ordner">…</code>, Löschung nach <span id="frist">72</span> h · Tasten ↑/↓ oder J/K: Dokument, ←/→: Seite</span>
+</div>
 <main class="johp">
-<section class="box" id="laden"><h2>Dokumente hochladen</h2>
-<p class="hint">PDF-Dateien, eine oder mehrere. Sie liegen im Testordner <code id="ordner">…</code> und werden nach <span id="frist">72</span> Stunden gelöscht. PDFs, die direkt in diesen Ordner gelegt werden, erscheinen ebenfalls (Schema Ablage).</p>
-<div class="row"><input type="file" id="dateien" accept="application/pdf,.pdf" multiple><label>Schema <select id="schema"></select></label><button id="hoch" type="button">Hochladen und lesen</button></div>
-</section>
-<section class="box"><div class="bar"><h2>Dokumentenliste</h2><button id="leeren" type="button" class="quiet">Liste leeren</button></div>
-<table class="grid" id="liste"><thead><tr><th>Datei</th><th>Hochgeladen</th><th>Schema</th><th>Status</th><th>Hinweise</th></tr></thead><tbody></tbody></table>
-</section>
-<section class="box" id="detail" hidden></section>
+<section class="spalte liste"><div class="kopf"><h2>Dokumente</h2><button id="leeren" type="button" class="quiet">Liste leeren</button></div>
+<div id="summe" class="summe"></div><ol id="liste"></ol></section>
+<section class="spalte bild" id="bild"><p class="leer">Dokument links wählen.</p></section>
+<section class="spalte felder" id="felder"></section>
 </main></body></html>
