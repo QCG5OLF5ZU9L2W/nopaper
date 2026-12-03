@@ -151,6 +151,14 @@ class Suche(unittest.TestCase):
         self.wuensche = [dict(self.wunsch(), kind="akut")]
         self.assertFalse(A.search(ctx, 90, None, {"0": True})["wishes"][0]["double"])
 
+    def test_aerztin_des_frueheren_eingriffs_zuerst(self):
+        # J108: kein Filter, aber ihre Plätze zuerst; die übrigen bleiben sichtbar.
+        self.plaetze = [platz("termin:", 2026, 12, 1, 8, 0), platz("termin:", 2026, 12, 1, 8, 15), platz("stermin:", 2026, 12, 2, 10, 0, kalender="B")]
+        self.wuensche = [self.wunsch()]
+        self.assertEqual([o["doctor"] for o in self.suche()["wishes"][0]["options"]], ["Dr. Beispiel", "Dr. Beispiel", "Dr. Muster"])
+        self.wuensche = [self.wunsch(prefer="Dr. Muster")]
+        self.assertEqual([o["doctor"] for o in self.suche()["wishes"][0]["options"]], ["Dr. Muster", "Dr. Beispiel", "Dr. Beispiel"])
+
     def test_wunschfenster_zuerst_dann_ausweichtermine(self):
         self.wuensche = [self.wunsch(weekdays=[1], **{"from": "08:30", "to": "10:00"})]
         self.plaetze = [platz("termin:", 2026, 11, 30, 9, 0), platz("termin:", 2026, 11, 30, 11, 0), platz("termin:", 2026, 12, 1, 9, 0)]
@@ -1304,6 +1312,61 @@ class Wochen(unittest.TestCase):
             A.HTTP = alt
         self.assertEqual(w["extras"], [{"what": "Ultraschall", "quote": "gern mit Ultraschall"}])
         self.assertIn("zusatz", A.WISH_SCHEMA["properties"]["termine"]["items"]["required"])
+
+    def lesen(self, text, **zeile):
+        alt = A.HTTP
+        zeile = dict({"person": "Absenderin", "art": "vorsorge", "aktion": "neu", "jahr": 0, "schwanger": "nein", "arzt": [], "wochentage": [],
+                      "wochentage_fest": False, "tag": 0, "monat": 0, "datum_von": "", "datum_bis": "", "von": "", "bis": "", "zeit_sonstig": False,
+                      "alt_datum": "", "alt_uhrzeit": "", "anlass_beleg": "", "arzt_bezug": ""}, **zeile)
+        antwort = json.dumps({"done": True, "message": {"content": json.dumps({"termine": [zeile], "weitere_anliegen": False, "nachruecken": ""})}}).encode()
+        A.HTTP = types.SimpleNamespace(open=lambda *a, **k: contextlib.closing(io.BytesIO(antwort)))
+        try:
+            return A.read_wishes(text, self.MONTAG, CFG, True)[0]
+        finally:
+            A.HTTP = alt
+
+    def test_tageszeit_ab_und_abends_ohne_ende(self):
+        # J108: „ab mittags oder abends“ hat kein Ende; das Modell hatte 12:00–18:00 geliefert.
+        w = self.lesen("Bitte einen Termin, es passt mir eher ab mittags oder abends.", von="12:00", bis="18:00")
+        self.assertEqual((w["from"], w["to"]), ("12:00", ""))
+        self.assertIn("12:00–…", w["hint"])
+        ende = lambda text, von, bis: A.open_end(text, von, bis)
+        self.assertEqual(ende("gern ab 14 Uhr", "14:00", "18:00"), "")
+        self.assertEqual(ende("am liebsten abends", "17:00", "18:00"), "")
+        self.assertEqual(ende("ab 14 Uhr bis 16 Uhr", "14:00", "16:00"), "16:00")       # Ende selbst genannt
+        self.assertEqual(ende("zwischen 14–16 Uhr", "14:00", "16:00"), "16:00")
+        self.assertEqual(ende("vormittags, abends geht nicht", "08:00", "12:00"), "12:00")
+        self.assertEqual(ende("nachmittags, aber nicht abends", "12:00", "18:00"), "18:00")
+        self.assertEqual(ende("nachmittags bitte", "12:00", "18:00"), "18:00")            # kein „ab“, kein „abends“
+        self.assertEqual(ende("ab dem 15.01. nachmittags", "12:00", "18:00"), "18:00")    # „ab“ vor einem Datum zählt nicht
+        self.assertEqual(ende("abends bis 19 Uhr", "17:00", "19:00"), "19:00")
+
+    def test_anlass_ohne_passende_terminart_und_aerztin_des_eingriffs(self):
+        text = ("Am 13.11. hat Dr. Muster eine Kolposkopie gemacht. Ich soll in den nächsten 3 Monaten einen Termin "
+                "für einen erneuten Abstrich vereinbaren.")
+        w = self.lesen(text, art="manuell", anlass_beleg="einen erneuten Abstrich", arzt_bezug="Dr. Muster")
+        self.assertEqual(w["kind"], "manuell")
+        self.assertIn("Anlass „einen erneuten Abstrich“ passt zu keiner Terminart", w["hint"])
+        self.assertEqual(w["prefer"], "Dr. Muster")
+        self.assertIn("Plätze von Dr. Muster zuerst (früherer Termin)", w["hint"])
+        erfunden = self.lesen(text, art="manuell", anlass_beleg="Dysplasiesprechstunde", arzt_bezug="Dr. Beispiel")
+        self.assertNotIn("passt zu keiner Terminart", erfunden["hint"])                  # nicht wörtlich in der Mail
+        self.assertEqual(erfunden["prefer"], "")                                          # Name steht nicht in der Mail
+        gewuenscht = self.lesen(text, arzt=["Dr. Muster"], arzt_bezug="Dr. Muster")
+        self.assertEqual((gewuenscht["doctors"], gewuenscht["prefer"]), (["Dr. Muster"], ""))   # ausdrücklich gewünscht: Filter wie bisher
+        self.assertIn("anlass_beleg", A.WISH_SCHEMA["properties"]["termine"]["items"]["required"])
+
+    def test_beschreibung_der_terminart_geht_an_das_modell(self):
+        cfg = dict(CFG, appointment_types=dict(CFG["appointment_types"], vorsorge=dict(CFG["appointment_types"]["vorsorge"],
+                   description="jährliche Krebsfrüherkennung; nicht: Kontrolle nach auffälligem Befund")))
+        self.assertEqual(A.kind_texts(cfg)["vorsorge"], "Vorsorge – jährliche Krebsfrüherkennung; nicht: Kontrolle nach auffälligem Befund")
+        self.assertEqual(A.kind_texts(CFG)["vorsorge"], "Vorsorge")
+        import admin
+        self.assertTrue(admin.validate(cfg))
+        for falsch in ("x" * 201, "zwei\nZeilen", 5):
+            kaputt = dict(cfg, appointment_types=dict(cfg["appointment_types"], vorsorge=dict(cfg["appointment_types"]["vorsorge"], description=falsch)))
+            with self.assertRaises(ValueError):
+                admin.validate(kaputt)
 
     def test_lesen_ersetzt_die_falsch_gezaehlte_woche(self):
         alt = A.HTTP

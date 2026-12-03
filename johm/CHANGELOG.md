@@ -1,11 +1,21 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J107 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J109 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Kontrolle mit Frist nach einem Eingriff** (J109, 2026-12-03): Eingriff + Frist = letzter Tag, Fenster höchstens 4 Wochen davor (Einstellung in `/admin`), gerechnet im Code; Werkzeug in Open WebUI rechnet Monate und mehrere Abstände.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.74 (2026-12-03)
+
+Befund an einer Anfrage zum Kontrollabstrich nach Kolposkopie („das geht besser“), Freigabe „halte das fest und bau neu“. Nur offline geprüft.
+
+- **„ab …“ und „abends“ ohne Ende** (J108): „ab mittags oder abends“ wurde zu 12:00–18:00, Plätze nach 18:00 fehlten. Die Anweisung an das Modell erklärt jetzt „ab …“ und „abends“; der Code streicht zusätzlich ein Ende bis 18:00, das die Person nicht selbst genannt hat.
+- **Beschreibung je Terminart** (J108): Feld „Wofür (für John)“ in `/admin`, höchstens 200 Zeichen; es geht mit der Bezeichnung an das Modell. Passt keine Art, sieht die MFA „Anlass „…“ passt zu keiner Terminart“ (nur wörtlich aus der Mail).
+- **Ärztin eines früheren Eingriffs zuerst** (J108): Nennt die Mail eine Ärztin nur als Behandelnde eines früheren Termins, kommen ihre Plätze zuerst, ohne Filter; die Wunschzeile sagt es.
+- Nach der Installation in `/admin` je Terminart „Wofür (für John)“ ausfüllen, z. B. bei der Vorsorge „jährliche Krebsfrüherkennung; nicht: Kontrolle nach auffälligem Befund oder Kolposkopie“.
 
 ## 0.10.73 (2026-12-03)
 

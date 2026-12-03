@@ -138,6 +138,10 @@ function renderKinds() {
       el("label", {}, [el("input", {type: "radio", name: "pregnancy", checked: k.pregnancy === true, on: {change: () => { Object.values(s.appointment_types).forEach(x => delete x.pregnancy); k.pregnancy = true; delete k.urgent; render(); changed(); }}}), " Schwangerschaft"]),
       el("label", {}, ["eigene Frist (Stunden) ", el("input", {type: "number", min: 1, max: s.hold_hours || 120, value: k.hold_hours ?? "", on: {input: e => { if (e.target.value) k.hold_hours = Number(e.target.value); else delete k.hold_hours; changed(); }}})]),
       el("button", {type: "button", class: "quiet", text: "entfernen", on: {click: () => { if (confirm("Terminart „" + (k.label || key) + "“ entfernen?")) { delete s.appointment_types[key]; render(); changed(); } }}})]),
+    // J108: what the type is for, read by John when he assigns a request to a type; patients never see it.
+    el("div", {class: "row"}, [el("label", {class: "wide"}, ["Wofür (für John) ", el("input", {type: "text", value: k.description || "", maxlength: 200, size: 80,
+      placeholder: "z. B. jährliche Krebsfrüherkennung; nicht: Kontrolle nach auffälligem Befund",
+      on: {input: e => { const v = e.target.value.replace(/\s+/g, " "); if (v.trim()) k.description = v; else delete k.description; changed(); }}})])]),
     chips(free, k.free_titles || [], (t, on) => { k.free_titles = (k.free_titles || []).filter(x => fold(x) !== fold(t)); if (on) k.free_titles.push(t); }, "Raster der Terminart")]));
   return section("Terminarten", "Was John in Mails erkennt und anbietet. Jede Terminart besteht aus einem oder mehreren freien Rastern. Ohne genannten Anlass sucht John in allen freien Rastern.", [
     ...rows,
