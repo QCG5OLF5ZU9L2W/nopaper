@@ -7,7 +7,7 @@ Neueste Fassung zuerst. Die Nummern J1–J104 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
-## 0.10.64 (2026-12-03)
+## 0.10.66 (2026-12-03)
 
 Auftrag „ich will alle fragen beantwortet haben“, Bau freigegeben („festhalten und bauen“). Nur offline geprüft.
 
@@ -15,6 +15,15 @@ Auftrag „ich will alle fragen beantwortet haben“, Bau freigegeben („festha
 - **Das Modell entscheidet, das Werkzeug rechnet** (J104): Jede Antwort des Werkzeugs nennt die Terminarten der Praxis mit Rastern und Regeln aus `/admin` (z. B. Schwangerschaft: frühestens SSW 6+1, spätestens 8+0). `art` nimmt auch die Bezeichnung einer Terminart. `von` und `bis` nehmen Abstände wie „30.10.2026 + 6W1T“; die Kopfzeile zeigt die ausgerechneten Tage.
 - **Jede Frage wird beantwortet, auch fachlich** (J104): Das Werkzeug verbietet dem Modell keine Ergänzungen mehr. Empfohlene Systemanweisung für das Chatmodell steht in J104.
 - johm neu installieren (geänderte Antwort von `/intern/kalender`), dann das Werkzeug in Open WebUI austauschen und einen neuen Chat öffnen.
+
+## 0.10.65 (2026-12-03)
+
+- **Johp: Alle neu lesen**: Knopf über der Dokumentenliste; alle Dokumente im Testordner werden mit der aktuellen Fassung neu gelesen, jedes mit seinem Schema. Bisher ging das nur einzeln oder über Leeren und neu Hochladen.
+
+## 0.10.64 (2026-12-03)
+
+- **Johp: Barcode zuerst** (johp P11): Formulare der Blankoformularbedruckung (etwa Muster 06, 39) tragen einen PDF417-Code mit Name, Vorname und Geburtsdatum. Johp liest ihn mit zxing-cpp; die Person aus dem Barcode ist die oberste Stufe „Barcode“, die Modelle werden dagegen abgeglichen. Neue Pakete auf `llm`: `python3-zxing-cpp`, `python3-pil`; fehlen sie, meldet der Installer es und Johp liest ohne Barcode.
+- **Johp: Personalienfeld als Ausschnitt** (johp P12): NuExtract und Qwen bekommen immer zusätzlich den vergrößerten Ausschnitt oben links von Seite 1 (400 dpi). Anlass: blasser Nadeldruck auf Durchschlägen; in der Probe las Qwen das Feld im Ausschnitt richtig, auf der ganzen Seite nicht.
 
 ## 0.10.63 (2026-12-03)
 

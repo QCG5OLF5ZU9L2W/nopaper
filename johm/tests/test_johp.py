@@ -262,6 +262,16 @@ class Ordner(unittest.TestCase):
         with self.assertRaises(ValueError):
             johp.pfad("../../etc/passwd", ".pdf")
 
+    def test_alle_neu_lesen(self):
+        a = johp.ablegen("a.pdf", pdf_mit_text(["Erstes Dokument"]), "ablage")
+        b = johp.ablegen("b.pdf", pdf_mit_text(["Zweites Dokument"]), "aufnahme")
+        for doc in (a, b):
+            johp.atomar(johp.pfad(doc, ".johp.json"), b"{}")
+        self.assertEqual(johp.alle_neu_lesen(), 2)
+        self.assertFalse(johp.pfad(a, ".johp.json").exists())
+        self.assertEqual(johp.json_lesen(johp.pfad(b, ".meta.json"))["schema"], "aufnahme")  # Schema bleibt
+        self.assertEqual({r["status"] for r in johp.liste()["dokumente"]}, {"wartet"})
+
     def test_72_stunden(self):
         alt = johp.ablegen("alt.pdf", b"%PDF-1.4 a", "ablage", jetzt=time.time() - 73 * 3600)
         neu = johp.ablegen("neu.pdf", b"%PDF-1.4 b", "ablage")
@@ -353,6 +363,77 @@ class Ordner(unittest.TestCase):
         car = johp.dokument(doc)["sidecar"]
         self.assertEqual(car["leser"]["qwen"]["fehler"], "MODELL_NICHT_ERREICHBAR")
         self.assertIn("KEIN_PATIENT", car["leser"]["nuextract"]["codes"])
+
+
+class Barcode(unittest.TestCase):
+    """P11 Barcode der Blankoformularbedruckung, P12 Ausschnitt des Personalienfelds. Erfundene Daten."""
+    INHALT = "\t".join(["06", "a", "05", "Musterfrau", "Erika", "19800412", "", "101575519", "A123456780",
+                         "1", "00", "00", "123456789", "987654321", "20261201", "Zusatz"])
+
+    def setUp(self):
+        leeren()
+
+    def test_zerlegen(self):
+        b = johp.barcode_zerlegen(self.INHALT, HEUTE)
+        self.assertEqual((b["muster"], b["nachname"], b["vorname"], b["geburtsdatum"]), ("06a", "Musterfrau", "Erika", "1980-04-12"))
+        self.assertTrue(b["vnr_gueltig"])
+        self.assertEqual(b["ausstellungsdatum"], "2026-12-01")
+        teil = self.INHALT.replace("19800412", "19800000")
+        self.assertIsNone(johp.barcode_zerlegen(teil, HEUTE)["geburtsdatum"])  # Teilangabe: keine sichere Person
+        self.assertIsNone(johp.barcode_zerlegen("06\ta\t05\t101575519\tA123456780", HEUTE))  # gekürzt, ohne Namen
+        self.assertIsNone(johp.barcode_zerlegen("irgendein Text", HEUTE))
+
+    def test_stufe_barcode_geht_vor(self):
+        p = {"werte": {"patient": {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
+        q = {"werte": {"patient": {"nachname": "Mustermann", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
+        car = {"barcode": johp.barcode_zerlegen(self.INHALT, HEUTE), "leser": {"nuextract": p, "qwen": q}}
+        self.assertEqual(johp.einigkeit(car), "barcode")
+        self.assertEqual(johp.barcode_abgleich(car), {"nuextract": True, "qwen": False})
+        self.assertIn("barcode", johp.statistik())
+
+    @unittest.skipUnless(shutil.which("pdftotext") and shutil.which("pdftoppm") and shutil.which("pdfinfo"), "poppler fehlt")
+    def test_ablauf_mit_barcode_und_ausschnitt(self):
+        inhalt = self.INHALT.encode("iso8859_15")
+
+        class Treffer:
+            bytes = inhalt
+            text = ""
+
+        zx = types.SimpleNamespace(BarcodeFormat=types.SimpleNamespace(PDF417="PDF417"),
+                                   read_barcodes=lambda bild, formats=None: [Treffer()])
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow fehlt")
+        alt = johp.barcode_modul
+        johp.barcode_modul = lambda: (zx, Image)
+        johp.mail.SITE["johp_qwen_bild"] = "qwen-test"
+        try:
+            ANTWORTEN["nuextract-test"] = {"patienten": []}
+            ANTWORTEN["qwen-test"] = {"patienten": []}
+            doc = johp.ablegen("muster6.pdf", pdf_mit_text(TEXT.splitlines()), "ablage")
+            johp.schritt()
+            d = johp.dokument(doc)
+            self.assertEqual(d["person"], "barcode")
+            self.assertEqual(d["sidecar"]["barcode"]["seite"], 1)
+            self.assertTrue(d["sidecar"]["ausschnitt"])
+            qw = [x for x in ANTWORTEN["payloads"] if x["model"] == "qwen-test"][0]
+            self.assertEqual(len(qw["messages"][-1]["images"]), 2)  # Seite 1 und Ausschnitt
+            self.assertIn("Personalienfeld", qw["messages"][-1]["content"])
+            nu = [x for x in ANTWORTEN["payloads"] if x["model"] == "nuextract-test"][0]
+            self.assertEqual(len(nu["messages"][-1]["images"]), 2)
+            self.assertIn("Personalienfeld", nu["messages"][1]["content"])
+        finally:
+            johp.barcode_modul = alt
+            del johp.mail.SITE["johp_qwen_bild"]
+
+    def test_ohne_zxing(self):
+        alt = johp.barcode_modul
+        johp.barcode_modul = lambda: None
+        try:
+            self.assertEqual(johp.barcode_lesen(Path("x.pdf"), TMP, 1), (None, "BARCODE_NICHT_PRUEFBAR"))
+        finally:
+            johp.barcode_modul = alt
 
 
 class Einbindung(unittest.TestCase):

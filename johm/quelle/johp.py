@@ -28,6 +28,9 @@ MAX_SEITEN_BILD = 3          # wie nopaper E30: erste Seiten als Bild
 TEXT_BUDGET = 12000
 ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
 SIDECAR = "johp-sidecar/1"
+AUSSCHNITT = (0.55, 0.35)    # P12: Personalienfeld oben links auf Seite 1, Anteil an Breite und Höhe
+AUSSCHNITT_DPI = 400
+BARCODE_DPI = 300            # P11: PDF417 auf den ersten zwei Seiten
 
 # --------------------------------------------------------------------------- Schemata
 # Art eines Feldes: wort (genau wie gedruckt, im Text verankert), datum, vnr (Versichertennummer),
@@ -345,7 +348,11 @@ def frage(payload, timeout=900):
     return result
 
 
-def lies_nuextract(name, text, bilder):
+AUSSCHNITT_HINWEIS = ("Das letzte Bild ist ein vergrößerter Ausschnitt oben links von Seite 1; bei Formularen "
+                      "ist das das Personalienfeld (Krankenkasse, Name, Vorname, geb. am, Versicherten-Nr.).")
+
+
+def lies_nuextract(name, text, bilder, ausschnitt=False):
     model = einstellung("johp_nuextract", "numind/nuextract3")
     bild = einstellung("johp_nuextract_eingabe", "bild") == "bild" and bilder
     user = {"role": "user", "content": "" if bild else text[:TEXT_BUDGET]}
@@ -354,19 +361,20 @@ def lies_nuextract(name, text, bilder):
     payload = {"model": model, "stream": False, "think": False,
                "options": {"temperature": 0, "num_ctx": 32768},
                "messages": [{"role": "template", "content": json.dumps(nuextract_template(name), ensure_ascii=False, indent=2)},
-                            {"role": "instructions", "content": SCHEMATA[name]["anweisung"]}, user]}
+                            {"role": "instructions", "content": SCHEMATA[name]["anweisung"] +
+                             ("\n" + AUSSCHNITT_HINWEIS if bild and ausschnitt else "")}, user]}
     return model, "bild" if bild else "text", frage(payload)
 
 
-def lies_qwen(name, text, bilder):
+def lies_qwen(name, text, bilder, ausschnitt=False):
     bildmodell = einstellung("johp_qwen_bild", "")
     model = bildmodell if bildmodell and bilder else einstellung("johp_qwen", getattr(mail, "MODEL", "qwen"))
     user = {"role": "user", "content": "Dokument:\n" + text[:TEXT_BUDGET]}
     if bildmodell and bilder:
         # P9: Seitenbilder und Text der Texterkennung zusammen; Handschrift steht meist nur im Bild.
         user = {"role": "user", "images": bilder, "content": "Lies die Angaben aus den Seitenbildern. Handschriftliche "
-                "Einträge stehen oft nur im Bild. Zur Hilfe der Text der Texterkennung (kann Fehler enthalten):\n"
-                + text[:TEXT_BUDGET]}
+                "Einträge stehen oft nur im Bild. " + (AUSSCHNITT_HINWEIS + " " if ausschnitt else "") +
+                "Zur Hilfe der Text der Texterkennung (kann Fehler enthalten):\n" + text[:TEXT_BUDGET]}
     payload = {"model": model, "stream": False, "think": False, "format": qwen_schema(name),
                "options": {"temperature": 0, "num_ctx": 32768},
                "messages": [{"role": "system", "content": SCHEMATA[name]["anweisung"] +
@@ -435,6 +443,114 @@ def seitenbild(doc_id, seite):
         subprocess.run(["pdftoppm", "-png", "-r", "110", "-f", str(seite), "-l", str(seite), "-singlefile", str(pdf), str(ziel)],
                        capture_output=True, timeout=120, check=True)
         return (Path(tmp) / "s.png").read_bytes()
+
+
+def ausschnitt_lesen(pdf, arbeit):
+    """P12: Personalienfeld als vergrößerter Ausschnitt oben links auf Seite 1 (400 dpi), ohne Aufbereitung.
+    Probe vom 2026-12-03: Qwen las ein Nadeldruck-Formular im Ausschnitt richtig, auf der ganzen Seite
+    nicht; eine harte Schwarzweiß-Schwelle verlor dagegen den blassen Druck ganz. Wird immer mitgegeben."""
+    if not (programm("pdftoppm") and programm("pdfinfo")):
+        return None
+    out = subprocess.run(["pdfinfo", "-f", "1", "-l", "1", str(pdf)], capture_output=True, text=True, timeout=60).stdout
+    m = re.search(r"^Page\s+(?:1\s+)?size:\s+([\d.]+) x ([\d.]+)", out, re.M)
+    if not m:
+        return None
+    breite, hoehe = (float(x) / 72 * AUSSCHNITT_DPI for x in m.groups())
+    ziel = arbeit / "ausschnitt"
+    subprocess.run(["pdftoppm", "-png", "-r", str(AUSSCHNITT_DPI), "-f", "1", "-l", "1", "-x", "0", "-y", "0",
+                    "-W", str(int(breite * AUSSCHNITT[0])), "-H", str(int(hoehe * AUSSCHNITT[1])), "-singlefile",
+                    str(pdf), str(ziel)], capture_output=True, timeout=120, check=True)
+    return base64.b64encode((arbeit / "ausschnitt.png").read_bytes()).decode()
+
+
+# P11: Standardbarcode der Blankoformularbedruckung (KBV, Technisches Handbuch BFB, Satztabelle Typ 1;
+# Typ 3 hat dieselben ersten Felder). Felder durch TAB getrennt, Datum JJJJMMTT, Zeichensatz ISO 8859-15.
+BARCODE_FELDER = ("formularcode", "ergaenzung", "version", "nachname", "vorname", "geburtsdatum", "schutz_ende",
+                  "kostentraegerkennung", "versichertennummer", "versichertenart", "personengruppe", "dmp",
+                  "bsnr", "lanr", "ausstellungsdatum")
+
+
+def barcode_datum(s):
+    if not re.fullmatch(r"\d{8}", s or ""):
+        return None
+    try:
+        return dt.date(int(s[:4]), int(s[4:6]), int(s[6:8]))
+    except ValueError:
+        return None  # auch Teilangaben JJJJMM00, JJJJ0000, 00000000
+
+
+def barcode_zerlegen(inhalt, heute=None):
+    """Inhalt eines PDF417 → Angaben der Person, oder None, wenn es kein Standardbarcode Typ 1/3 ist
+    (etwa der gekürzte Typ 2 ohne Namen)."""
+    t = [x.strip() for x in str(inhalt).split("\t")]
+    if len(t) < len(BARCODE_FELDER) or not re.fullmatch(r"\d{2}", t[0]) or not re.fullmatch(r"\d{8}", t[5]) \
+            or not re.search(r"[^\W\d_]", t[3]) or not re.search(r"[^\W\d_]", t[4]):
+        return None
+    f = dict(zip(BARCODE_FELDER, t))
+    heute = heute or dt.date.today()
+    geb = barcode_datum(f["geburtsdatum"])
+    if geb and not dt.date(1900, 1, 1) <= geb <= heute:
+        geb = None
+    aus = barcode_datum(f["ausstellungsdatum"])
+    vnr = f["versichertennummer"].upper() or None
+    return {"muster": f["formularcode"] + f["ergaenzung"], "version": f["version"],
+            "nachname": f["nachname"], "vorname": f["vorname"], "geburtsdatum": geb.isoformat() if geb else None,
+            "versichertennummer": vnr, "vnr_gueltig": bool(vnr and vnr_gueltig(vnr)),
+            "kostentraegerkennung": f["kostentraegerkennung"] or None,
+            "ausstellungsdatum": aus.isoformat() if aus else None}
+
+
+def barcode_modul():
+    """zxing-cpp (Paket python3-zxing-cpp) und Pillow; fehlt eines, liest Johp ohne Barcode."""
+    try:
+        import zxingcpp
+        from PIL import Image
+    except ImportError:
+        return None
+    return zxingcpp, Image
+
+
+def barcode_lesen(pdf, arbeit, seiten, heute=None):
+    """P11: sucht PDF417 auf den ersten zwei Seiten. (Angaben oder None, Hinweis oder None)."""
+    modul = barcode_modul()
+    if not modul or not programm("pdftoppm"):
+        return None, "BARCODE_NICHT_PRUEFBAR"
+    zx, image = modul
+    hinweis = None
+    for n in range(1, min(seiten, 2) + 1):
+        ziel = arbeit / f"barcode{n}"
+        subprocess.run(["pdftoppm", "-gray", "-r", str(BARCODE_DPI), "-f", str(n), "-l", str(n), "-singlefile",
+                        str(pdf), str(ziel)], capture_output=True, timeout=120, check=True)
+        with image.open(arbeit / f"barcode{n}.pgm") as bild:
+            treffer = zx.read_barcodes(bild, formats=zx.BarcodeFormat.PDF417)
+        for b in treffer:
+            roh = getattr(b, "bytes", None)
+            inhalt = bytes(roh).decode("iso8859_15") if roh else str(b.text)
+            angaben = barcode_zerlegen(inhalt, heute)
+            if angaben:
+                angaben["seite"] = n
+                return angaben, None
+            hinweis = "BARCODE_OHNE_PERSON"
+    return None, hinweis
+
+
+def barcode_person(car):
+    b = (car or {}).get("barcode")
+    if not b or not (b.get("nachname") and b.get("vorname") and b.get("geburtsdatum")):
+        return None
+    return (woerter(b["nachname"]).strip(), woerter(b["vorname"]).strip(), b["geburtsdatum"])
+
+
+def barcode_abgleich(car):
+    """Je Leser: liest er dieselbe Person wie der Barcode (True), eine andere (False) oder keine (None)."""
+    bp = barcode_person(car)
+    if not bp:
+        return {}
+    out = {}
+    for k, e in (car or {}).get("leser", {}).items():
+        p = person_von(e.get("werte"))
+        out[k] = None if not p else p == bp
+    return out
 
 
 # --------------------------------------------------------------------------- Testordner
@@ -569,7 +685,10 @@ def aus_bild(werte):
 
 def einigkeit(car):
     """P7: sicher (beide Leser übernehmen dieselbe Person), ein_modell, widerspruch, keine;
-    P9: bild, wenn beide dieselbe Person haben, aber mindestens ein Teil nur aus zwei Bildlesungen stammt."""
+    P9: bild, wenn beide dieselbe Person haben, aber mindestens ein Teil nur aus zwei Bildlesungen stammt;
+    P11: barcode, wenn der Barcode der Blankoformularbedruckung Name, Vorname und Geburtsdatum liefert."""
+    if barcode_person(car):
+        return "barcode"
     leser = list((car or {}).get("leser", {}).values())
     personen = [person_von(e.get("werte")) for e in leser]
     gefunden = [p for p in personen if p]
@@ -583,7 +702,7 @@ def einigkeit(car):
 
 
 # --------------------------------------------------------------------------- Bewertung und Statistik (P10)
-BEWERTBAR = ("sicher", "bild", "ein_modell")
+BEWERTBAR = ("barcode", "sicher", "bild", "ein_modell")
 
 
 def bewertungen_pfad():
@@ -697,7 +816,8 @@ def dokument(doc_id):
     if meta is None or not pfad(doc_id, ".pdf").exists():
         raise ValueError("Dokument nicht gefunden.")
     car = json_lesen(pfad(doc_id, ".johp.json"))
-    return {"id": doc_id, "meta": meta, "sidecar": car, "abweichungen": abweichungen(car), "person": einigkeit(car) if car else None}
+    return {"id": doc_id, "meta": meta, "sidecar": car, "abweichungen": abweichungen(car), "person": einigkeit(car) if car else None,
+            "barcode_abgleich": barcode_abgleich(car)}
 
 
 def neu_lesen(doc_id, schema):
@@ -713,6 +833,19 @@ def neu_lesen(doc_id, schema):
     car = pfad(doc_id, ".johp.json")
     if car.exists():
         car.unlink()
+
+
+def alle_neu_lesen():
+    """Alle Dokumente im Testordner noch einmal lesen, jedes mit seinem Schema (etwa nach einer neuen Fassung).
+    Die Sidecars werden verworfen; Urteile in der Statistik bleiben, bis ein neues kommt (wie neu_lesen)."""
+    n = 0
+    for meta_path in ordner().glob("*.meta.json"):
+        doc_id = meta_path.name[:-len(".meta.json")]
+        if ID.fullmatch(doc_id) and pfad(doc_id, ".pdf").exists():
+            meta = json_lesen(meta_path) or {}
+            neu_lesen(doc_id, meta.get("schema") if meta.get("schema") in SCHEMATA else "ablage")
+            n += 1
+    return n
 
 
 def naechstes():
@@ -738,13 +871,23 @@ def verarbeiten(doc_id, heute=None):
             bilder = bilder_lesen(pdf, arbeit, seiten)
         except (OSError, subprocess.SubprocessError):
             bilder = []
+        try:
+            ausschnitt = ausschnitt_lesen(pdf, arbeit)
+        except (OSError, subprocess.SubprocessError):
+            ausschnitt = None
+        if ausschnitt:
+            bilder = bilder + [ausschnitt]
+        try:
+            barcode, barcode_hinweis = barcode_lesen(pdf, arbeit, seiten, heute)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            barcode, barcode_hinweis = None, "BARCODE_FEHLER"
         leser = {}
         for key, lies in LESER.items():
             t0 = time.monotonic()
             eintrag = {"modell": None, "lesart": None, "fehler": None, "gelesen": None, "werte": None,
                        "felder": [], "codes": []}
             try:
-                model, lesart, roh = lies(schema, text, bilder)
+                model, lesart, roh = lies(schema, text, bilder, bool(ausschnitt))
                 felder, werte, codes = auswerten(schema, roh, text, heute)
                 eintrag.update(modell=model, lesart=lesart, gelesen=roh, werte=werte, felder=felder, codes=codes)
             except OSError:
@@ -755,8 +898,10 @@ def verarbeiten(doc_id, heute=None):
             leser[key] = eintrag
         zwei_bildlesungen(schema, leser, text, heute)
     hinweise = [] if quelle in ("pdf-text", "texterkennung") else ["KEIN_TEXT_ZUR_PRUEFUNG"]
+    if barcode_hinweis:
+        hinweise.append(barcode_hinweis)
     car = {"kennung": SIDECAR, "datei": meta.get("name", ""), "sha256": hashlib.sha256(data).hexdigest(),
-           "seiten": seiten, "zeit": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+           "seiten": seiten, "barcode": barcode, "ausschnitt": bool(ausschnitt), "zeit": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
            "schema": schema, "textquelle": quelle, "hinweise": hinweise, "leser": leser,
            "dauer_s": round(time.monotonic() - start, 1)}
     atomar(pfad(doc_id, ".johp.json"), json.dumps(car, ensure_ascii=False, indent=2).encode())

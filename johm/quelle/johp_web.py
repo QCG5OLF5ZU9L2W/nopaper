@@ -110,6 +110,10 @@ async def api(req):
         if action == "loeschen":
             await asyncio.to_thread(johp.entfernen, doc_id)
             return web.json_response({"ok": True})
+        if action == "alle_neu":
+            n = await asyncio.to_thread(johp.alle_neu_lesen)
+            wecken()
+            return web.json_response({"neu": n})
         if action == "leeren":
             return web.json_response({"geloescht": await asyncio.to_thread(johp.leeren)})
     raise web.HTTPNotFound()
