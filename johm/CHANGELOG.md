@@ -1,11 +1,16 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J100 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J103 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.60 (2026-12-03)
+
+- **Bestätigungsfrist je Platz** (J102): Bei einer Suche über alle Raster bekam jeder Platz die kürzeste Frist aller Terminarten, im Anlassfall drei Stunden für einen Termin sieben Wochen später. Jetzt gilt die Frist der Terminart des Platzes; das Angebot nimmt die früheste Frist der gewählten Plätze, der Satz im Entwurf folgt der Auswahl.
+- **Zusage nach Fristablauf** (J103): Ist der Platz noch frei, reserviert John ihn neu und bucht wie gewohnt, mit Bestätigung und Ablage. Ist er vergeben oder fehlt der Code, bekommt die MFA einen Hinweis und eine Statuszeile; bisher blieb so eine Antwort ohne jede Meldung liegen.
 
 ## 0.10.59 (2026-12-03)
 

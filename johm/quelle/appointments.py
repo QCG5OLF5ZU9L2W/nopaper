@@ -70,6 +70,8 @@ def journal():
     db.execute("CREATE TABLE IF NOT EXISTS john_mail(mid TEXT PRIMARY KEY, kind TEXT, code TEXT, at INTEGER)")
     # J62: offers taken up once more because the patient confirmed by link while they stood on "manual".
     db.execute("CREATE TABLE IF NOT EXISTS reopened(code TEXT PRIMARY KEY, at INTEGER)")
+    # J103: offers released at their deadline whose late confirmation John has dealt with (rebooked, taken, staff).
+    db.execute("CREATE TABLE IF NOT EXISTS late_seen(code TEXT PRIMARY KEY, at INTEGER, outcome TEXT)")
     # J92: offers that went to staff because an answer was unclear; a later answer is read again.
     db.execute("CREATE TABLE IF NOT EXISTS unclear_offer(code TEXT PRIMARY KEY, at INTEGER)")
     # J92: staff confirmed this reservation for the patient's mail (Message-ID) in johm; the background books it.
@@ -171,6 +173,25 @@ def lead_hours(cfg,kind):
     A search of staff over every raster (J46) takes the shortest time any type allows, so short-notice slots show."""
     if kind==ALL:return min([cfg["hold_hours"]]+[v["hold_hours"] for v in kinds(cfg).values() if type(v.get("hold_hours")) is int])
     return kinds(cfg).get(kind,{}).get("hold_hours",cfg["hold_hours"])
+
+def slot_hold(cfg,kind,raster):
+    """J102: hours to confirm a slot. A search for one type keeps that type's time. A search over every raster (J46) takes
+    the time of the type whose raster the slot has (several types: the shortest of them); only a raster of no type gets the
+    shortest time any type allows. Until 0.10.60 every slot of such a search got the shortest time (three hours for a
+    slot seven weeks ahead, seen 2026-12-01)."""
+    if kind!=ALL:return lead_hours(cfg,kind)
+    norm=lambda t:" ".join(str(t).casefold().split())
+    own=[v.get("hold_hours",cfg["hold_hours"]) for v in kinds(cfg).values() if raster and norm(raster) in {norm(t) for t in v.get("free_titles",[])}]
+    own=[h for h in own if type(h) is int]
+    return min(own) if own else lead_hours(cfg,ALL)
+
+def slot_deadline(cfg,kind,raster,start,now):
+    """J102: the confirmation deadline of one slot. A slot that starts before its own time is up keeps the shortest time
+    before it starts, as the search for it allowed (J46), but at least the shortest time from now."""
+    short=lead_hours(cfg,ALL)*3600
+    until=now+slot_hold(cfg,kind,raster)*3600
+    if until>start-short:until=max(now+short,start-short)
+    return min(until,start)//60*60
 
 # J46: staff ask for free slots regardless of type ("ohne Rücksicht auf Art", "egal welche Terminart", "alle Raster").
 ALL_KINDS=re.compile(r"(?i)ohne\s+r(?:ü|ue)cksicht\s+auf[^.?!\n]{0,40}\b(?:art|terminart|anlass|raster)|egal\s+(?:welche[rs]?\s+)?(?:art|terminart|anlass|raster)|(?:jede|alle)\s+(?:art|arten|terminart(?:en)?|raster)\b|unabhängig\s+von[^.?!\n]{0,40}\b(?:art|terminart|anlass)")
@@ -1616,14 +1637,20 @@ def _search_timed(ctx,days,override,double,dav,watch):
             line="confirm_line" if w.get("confirms") else "lookup_line"
             w["lookup"]["drafts"]={o["id"]:hello+"\n\n"+dict(wording.DE,**words)[line].format(when=when_text(o["start"],dav.zone,words)+(" ("+o["who"]+")" if o.get("who") else ""))+"\n\n"+words["bye"]
                                    for o in w["lookup"]["options"]}
-    # The shortest confirmation time among the offered types applies to the whole offer.
+    # J102: every slot has its own deadline (the time of its type); the offer takes the earliest of the chosen slots.
     watch.lap("Auswertung")
-    deadline=(int(time.time())+min([lead_hours(dav.cfg,w["kind"]) for w in wants if w["options"]] or [dav.cfg["hold_hours"]])*3600)//60*60
+    moment=int(time.time())
+    for w in wants:
+        for o in w["options"]:o["deadline"]=slot_deadline(dav.cfg,w["kind"],o.get("raster",""),o["start"],moment)
+    deadline=min([o["deadline"] for w in wants for o in w["options"]] or [(moment+dav.cfg["hold_hours"]*3600)//60*60])
     phrases=dict(wording.draft_phrases(info["lang"])) if any(w["options"] for w in wants) else {}
     if phrases:
         phrases["salutation"]=wording.salutation(info["lang"],ctx.get("to",""))
         phrases["intro"]=wording.addressed(phrases["intro"],info["lang"],ctx.get("to",""))
-        phrases["deadline"]=phrases["deadline"].format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
+        template=phrases["deadline"]
+        phrases["deadline"]=template.format(deadline=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
+        for w in wants:
+            for o in w["options"]:o["deadlineText"]=template.format(deadline=dt.datetime.fromtimestamp(o["deadline"],dav.zone).strftime("%d.%m.%Y %H:%M %Z"))
         # J66, J71: no question for a phone number the practice has or the mail gives.
         if phone_known(ctx):phrases["contact"]=""
         # J69: a medical question is never answered; the draft gets the sentence of the practice.
@@ -2214,7 +2241,8 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
     now=int(time.time())
     deadlines=[p.get("deadline") for p in picks]
     deadline=deadlines[0]
-    if type(deadline) is not int or any(v!=deadline for v in deadlines) or not now<deadline<=now+cfg["hold_hours"]*3600:
+    longest=max([cfg["hold_hours"]]+[v["hold_hours"] for v in kinds(cfg).values() if type(v.get("hold_hours")) is int])
+    if type(deadline) is not int or any(v!=deadline for v in deadlines) or not now<deadline<=now+longest*3600:
         raise ValueError("Bestätigungsfrist abgelaufen oder geändert. Bitte Termine neu suchen.")
     when=dt.datetime.fromtimestamp(deadline,dav.zone).strftime("%d.%m. %H:%M")
     # Recompute from the source mail at send time. Never accept calendar URLs, codes or titles from the browser.
@@ -2239,7 +2267,10 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
         if type(i)!=int or not 0<=i<len(fresh["wishes"]):raise ValueError("Terminauswahl bitte aktualisieren.")
         w=fresh["wishes"][i]
         if (p.get("person"),p.get("kind"),p.get("year"))!=(w["person"],w["kind"],w["year"]):raise ValueError("Terminwunsch wurde anders zugeordnet. Bitte erneut auswählen.")
-        if not any(s["id"]==p["id"] for s in w["options"]):raise ValueError("Termin inzwischen belegt oder Suche geändert.")
+        option=next((s for s in w["options"] if s["id"]==p["id"]),None)
+        if not option:raise ValueError("Termin inzwischen belegt oder Suche geändert.")
+        # J102: the offer's deadline is at most the deadline of each chosen slot (the search now is never earlier).
+        if deadline>option.get("deadline",deadline)+60:raise ValueError("Bestätigungsfrist abgelaufen oder geändert. Bitte Termine neu suchen.")
         # J79: a slot counts once, also as half of a double appointment ("<id1>+<id2>"); before anything is held.
         for part in str(p["id"]).split("+"):
             if part in used:
@@ -3866,6 +3897,107 @@ def reopen_link_confirmations(db,mailbox,now):
                 db.execute("DELETE FROM reply_log WHERE mid=?",(str(msg.get("Message-ID","")).strip(),))
             print("Zusage nachholen: aufgenommen",flush=True)
 
+def late_confirmations(db,mailbox,now):
+    """J103: a confirmation that comes after the deadline is booked if the slot is still free; the deadline only keeps a
+    slot from being blocked too long. Only a clear confirmation (code in the subject, from the address the offer went to,
+    no automatic answer), only offers John released at their deadline (not after a decline or another booking), only
+    while John still knows the offer (seven days, J22), never when the same address has a newer offer or booking. The slot
+    is held again as at sending (read fresh, If-Match, both halves of a double appointment) and the offer goes back to
+    "sent", so the usual reading books it, confirms it and files the mail (J12, J39). Slot taken meanwhile, or an answer
+    without a code: a notice and a status line for staff; John writes nothing to the patient."""
+    rows=[r for r in db.execute("SELECT * FROM offer WHERE state='released' AND created>? AND code NOT IN (SELECT code FROM late_seen)",(now-7*86400,))
+          if json.loads(r["slot"])["start"]>now
+          and db.execute("SELECT 1 FROM history WHERE code=? AND was='sent' AND \"now\"='released' AND at>=?",(r["code"],r["deadline"]-60)).fetchone()]
+    if not rows:return
+    groups={}
+    for r in rows:groups.setdefault(r["mid"],[]).append(r)
+    dav=client()
+    zone=dav.zone
+    stamp=lambda t:dt.datetime.fromtimestamp(t,zone).strftime("%d.%m.%Y %H:%M")
+    def seen(code,outcome):
+        with db:db.execute("INSERT OR IGNORE INTO late_seen VALUES(?,?,?)",(code,now,outcome))
+    def tell(msg,key,line):
+        with db:
+            db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))
+            db.execute("INSERT OR REPLACE INTO reply_log VALUES(?,?,?)",(str(msg.get("Message-ID","")).strip(),now,line))
+            db.execute("INSERT INTO notice VALUES(?,?)",(now,line))
+    with mailbox() as (c,cfg,_):
+        c.normalise_times=False
+        for mid,group in groups.items():
+            r0=group[0]
+            found=[]
+            for folder in dav.cfg["reply_folders"]:
+                if not c.folder_exists(folder):continue
+                c.select_folder(folder,readonly=True)
+                hits=set(c.search(["HEADER","In-Reply-To",mid]))|set(c.search(["HEADER","References",mid]))
+                for r in group:hits|=set(c.search(["SUBJECT",r["code"]]))
+                for uid in sorted(hits):
+                    meta=c.fetch([uid],["INTERNALDATE","RFC822.SIZE"]).get(uid)
+                    if not meta or meta[b"RFC822.SIZE"]>12*1024*1024 or meta[b"INTERNALDATE"].timestamp()<=r0["deadline"]:continue
+                    msg=BytesParser(policy=policy.default).parsebytes(c.fetch([uid],["BODY.PEEK[]"])[uid][b"BODY[]"])
+                    key=hashlib.sha256((mid+"\0"+str(msg.get("Message-ID") or folder+":"+str(uid))).encode()).hexdigest()
+                    if db.execute("SELECT 1 FROM reply_done WHERE key=?",(key,)).fetchone():continue
+                    senders=msg.get_all("From",[])
+                    if (len(senders)!=1 or senders[0].defects or len(senders[0].addresses)!=1
+                            or senders[0].addresses[0].addr_spec.casefold()!=r0["recipient"].casefold()
+                            or str(msg.get("Auto-Submitted","no")).casefold()!="no"):continue
+                    found.append((msg,key))
+            for msg,key in found:
+                direct=subject_commands(str(msg.get("Subject","")))
+                yes=[r for r in group if direct.get(r["code"])=="OK" and r["code"] not in {x[0] for x in db.execute("SELECT code FROM late_seen")}]
+                head="Zusage nach Fristablauf (Frist "+stamp(r0["deadline"])+")"
+                if not yes:
+                    if any(direct.get(r["code"]) for r in group):
+                        with db:db.execute("INSERT OR IGNORE INTO reply_done VALUES(?,?)",(key,now))   # a late "no" changes nothing
+                        continue
+                    tell(msg,key,"Antwort nach Fristablauf (Frist "+stamp(r0["deadline"])+"): Reservierung war schon freigegeben – bitte lesen und antworten")
+                    continue
+                wishes_hit={}
+                for r in yes:wishes_hit.setdefault(json.loads(r["slot"]).get("wish_index",r["code"]),[]).append(r)
+                if any(len(v)>1 for v in wishes_hit.values()):
+                    tell(msg,key,head+": zwei Termine für denselben Wunsch bestätigt – bitte prüfen und von Hand buchen")
+                    for r in yes:seen(r["code"],"staff")
+                    continue
+                taken=[]; back=[]
+                for r in yes:
+                    s=json.loads(r["slot"])
+                    when=stamp(s["start"])
+                    newer=db.execute("SELECT 1 FROM offer WHERE recipient=? COLLATE NOCASE AND created>? AND state IN ('preparing','ready','submitting','sent','manual','booked')",(r["recipient"],r["created"])).fetchone()
+                    if newer:
+                        taken.append(when+": inzwischen neueres Angebot oder anderer Termin für diese Adresse");seen(r["code"],"staff");continue
+                    try:
+                        dav.fresh=True
+                        if s.get("kind")==ALL:widen(dav,s["start"],s["start"]+86400)
+                        ids=[s["id"]]+([s["pair"]["id"]] if s.get("pair") else [])
+                        around={x["id"]:x for x in dav.scan(s["start"],s["start"]+(len(ids)+1)*dav.cfg["slot_minutes"]*60)}
+                        if not all(i in around for i in ids):
+                            taken.append(when+": Platz inzwischen vergeben – bitte neu anbieten");seen(r["code"],"taken");continue
+                        keep=("etag","href","cal","uid","rid","start","end","title")
+                        fresh=dict(s,**{k:v for k,v in around[ids[0]].items() if k in keep})
+                        until=now+900
+                        shown=(r["name"] or r["recipient"])+" · "+(s.get("purpose") or "Termin")
+                        text=dt.datetime.fromtimestamp(until,zone).strftime("%d.%m. %H:%M")
+                        digest=dav.change(fresh,r["code"],"hold",name=shown,until=text,until_ts=until,email=r["recipient"],note=s.get("note",""))
+                        if s.get("pair"):
+                            half=dict(s["pair"],**{k:v for k,v in around[ids[1]].items() if k in keep})
+                            try:fresh["pair"]=dict(half,fingerprint=dav.change(half,r["code"],"hold",name=shown,until=text,until_ts=until,email=r["recipient"],note="Doppeltermin 2/2"))
+                            except Exception:
+                                try:dav.change(fresh,r["code"],"release",expected=digest)
+                                except Exception:pass
+                                raise
+                    except (OSError,ValueError,KeyError,TypeError) as error:
+                        print("Zusage nach Fristablauf:",type(error).__name__,flush=True)
+                        taken.append(when+": Platz nicht mehr frei zu reservieren – bitte im Kalender prüfen");seen(r["code"],"taken");continue
+                    finally:dav.fresh=False
+                    with db:
+                        db.execute("UPDATE offer SET slot=?,fingerprint=?,deadline=?,state='sent' WHERE code=?",(json.dumps(fresh),digest,until,r["code"]))
+                        db.execute("INSERT OR IGNORE INTO reopened VALUES(?,?)",(r["code"],now))
+                    seen(r["code"],"rebooked");back.append(r["code"])
+                    print("Zusage nach Fristablauf: wieder reserviert",flush=True)
+                if taken and not back:tell(msg,key,head+": "+" · ".join(taken))
+                elif taken:
+                    with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,head+": "+" · ".join(taken)))
+
 def reopen_after_unclear(db,mailbox,now):
     """J92: an offer went to staff because the patient's answer was unclear ("Um wie viel Uhr wäre der Termin?"). When she
     writes again, from the address the offer went to, before the reservation ends, the offer is taken up again, so the
@@ -4085,6 +4217,8 @@ def maintain(mailbox):
             except Exception as error:print("Zusage nachholen:",type(error).__name__,flush=True)
             try:reopen_after_unclear(db,mailbox,now)
             except Exception as error:print("Antwort nach Rückfrage:",type(error).__name__,flush=True)
+            try:late_confirmations(db,mailbox,now)
+            except Exception as error:print("Zusage nach Fristablauf:",type(error).__name__,flush=True)
             try:fill_missing_phone(db,mailbox,now)
             except Exception as error:print("Telefon nachtragen:",type(error).__name__,flush=True)
             rows=db.execute("SELECT * FROM offer WHERE state='sent' ORDER BY created").fetchall()
@@ -4325,6 +4459,9 @@ def maintain(mailbox):
                             if counted["released"]:parts.append(f"{counted['released']} Reservierung{'en' if counted['released']>1 else ''} aufgehoben")
                             if counted["manual"]:parts.append(f"{counted['manual']} nicht gebucht ("+"; ".join(dict.fromkeys(reasons))+") – bitte prüfen" if reasons else f"{counted['manual']} unklar – bitte prüfen")
                             head="Angebot abgelehnt" if counted["released"] and not counted["booked"] and not counted["manual"] else "Antwort auf Angebot"
+                            # J103: a confirmation after the deadline, the slot was still free.
+                            if counted["booked"] and db.execute("SELECT 1 FROM late_seen WHERE outcome='rebooked' AND code IN ("+",".join("?"*len(group))+")",[g["code"] for g in group]).fetchone():
+                                head="Zusage nach Fristablauf – Platz war noch frei"
                             if parts:
                                 more=" · neuer Wunsch oder weitere Angaben in der Mail – bitte lesen" if not nothing_more(text,json.loads(r0["slot"]).get("fields"),[*patient_names,senders[0].addresses[0].display_name]) else ""
                                 line=head+": "+" · ".join(parts)+more

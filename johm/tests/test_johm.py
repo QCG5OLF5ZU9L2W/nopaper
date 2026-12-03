@@ -425,6 +425,20 @@ class Suche(unittest.TestCase):
         self.assertEqual([(o["day"], o["time"]) for o in wunsch["options"]], [("Fr 27.11.", "13:00"), ("Mo 30.11.", "13:00")])
         self.assertEqual(ergebnis["deadline"], stempel(2026, 11, 27, 12, 0))
 
+    def test_frist_je_platz_bei_suche_ueber_alle_raster(self):
+        # J102: bei einer Suche über alle Raster gilt die Frist der Terminart des Platzes, nicht die kürzeste.
+        jetzt = stempel(2026, 12, 1, 10, 0)
+        alle = A.ALL
+        self.assertEqual(A.slot_hold(CFG, alle, "Termin:"), 24)
+        self.assertEqual(A.slot_hold(CFG, alle, "Akut:"), 3)
+        self.assertEqual(A.slot_hold(CFG, alle, "Sonder:"), 3)                       # Raster ohne Terminart: kürzeste Frist
+        self.assertEqual(A.slot_hold(CFG, "akut", "Termin:"), 3)                     # Suche nach einer Terminart: deren Frist
+        self.assertEqual(A.slot_deadline(CFG, alle, "Termin:", stempel(2027, 1, 19, 10, 15), jetzt), stempel(2026, 12, 2, 10, 0))
+        self.assertEqual(A.slot_deadline(CFG, alle, "Akut:", stempel(2027, 1, 19, 10, 15), jetzt), stempel(2026, 12, 1, 13, 0))
+        # Ein Platz, der vor Ablauf seiner eigenen Frist beginnt, behält die kürzeste Frist vor Beginn.
+        self.assertEqual(A.slot_deadline(CFG, alle, "Termin:", stempel(2026, 12, 2, 8, 0), jetzt), stempel(2026, 12, 2, 5, 0))
+        self.assertEqual(A.slot_deadline(CFG, alle, "Termin:", stempel(2026, 12, 1, 14, 0), jetzt), stempel(2026, 12, 1, 13, 0))
+
     def test_farbe_aus_dem_kalender_und_akutfarbe(self):
         self.merkmale = [{"id": "urgent", "state": "reported", "label": "Dringend", "evidence": "starke Schmerzen"}]
         self.plaetze = [dict(platz("akut:", 2026, 11, 30, 13, 0), color="#cc0000"), dict(platz("termin:", 2026, 11, 30, 9, 0), color="green")]
@@ -1641,7 +1655,7 @@ class Antworten(unittest.TestCase):
         self.kalender, self.bestaetigungen, self.post = [], [], {}
         self.markiert, self.abgelegt, self.verweise, self.vermerke = [], [], [], []
         self.uids, self.gehalten, self.altfrei, self.kontakt = {}, True, True, "ok"
-        self.freigebbar = True
+        self.freigebbar, self.platz_frei = True, True
         self.unveraendert, self.reserviert = True, "Erika Beispiel"
         self.kontakte = []
         A._phones.clear()
@@ -1650,10 +1664,15 @@ class Antworten(unittest.TestCase):
 
         class Dav:
             zone = ZONE
-            cfg = {"reply_folders": ["INBOX"]}
+            cfg = {"reply_folders": ["INBOX"], "slot_minutes": 15}
 
             def held_available(self, slot, code, fingerprint):
                 return test.unveraendert
+
+            def scan(self, a, b, held=None):
+                # J103: der Platz des Angebots, wenn er noch frei ist.
+                return [{"id": "PLATZ", "etag": '"neu"', "href": "/a.ics", "cal": "termine_a", "uid": "u", "rid": a, "start": a, "end": a + 900,
+                         "title": "termin:"}] if test.platz_frei else []
 
             def held_person(self, slot, code):
                 return test.reserviert
@@ -1745,7 +1764,7 @@ class Antworten(unittest.TestCase):
         ausgang.move_original = lambda c, valid, uid, ziel: c.move([uid], ziel)
         ausgang.done_folder = lambda c, entwuerfe: "Erledigt"
         with contextlib.closing(A.journal()) as db, db:
-            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark", "phone_fixed", "cancel_confirm", "unclear_offer", "staff_ok"):
+            for tabelle in ("offer", "reply_done", "notice", "moved", "receipt", "waiter", "nr_offer", "linked", "cancel_ack", "asked", "reply_log", "john_mail", "reopened", "late_mark", "late_seen", "phone_fixed", "cancel_confirm", "unclear_offer", "staff_ok"):
                 db.execute("DELETE FROM " + tabelle)
 
     def tearDown(self):
@@ -1996,6 +2015,51 @@ class Antworten(unittest.TestCase):
             db.execute("UPDATE offer SET state='manual', deadline=?", (int(time.time()) - 60,))
         A.maintain(self.postfach)
         self.assertEqual((self.stand(), self.kalender), ({self.M: "manual"}, []))
+
+    def abgelaufen(self, abgelehnt=False):
+        # J103: das Angebot lief ab und wurde zur Frist freigegeben (oder vorher abgelehnt).
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+            db.execute("UPDATE offer SET slot=?, deadline=?", (json.dumps(dict(slot, id="PLATZ")), int(time.time()) + (3600 if abgelehnt else -60)))
+            db.execute("UPDATE offer SET state='released'")
+
+    def test_zusage_nach_fristablauf_wird_gebucht_wenn_frei(self):
+        self.abgelaufen()
+        self.antwort("Ich bestätige den Termin am Montag, 11.01.2027, 09:00 Uhr.\n\nVor- und Nachname: Erika Beispiel", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.stand(), {self.M: "booked"})
+        self.assertEqual([k[1] for k in self.kalender], ["hold", "book"])
+        self.assertEqual(len(self.bestaetigungen), 1)
+        self.assertTrue(A.mail_status("", "<antwort@example.org>", f"Terminbestätigung [OK {self.M}]").startswith("John: Zusage nach Fristablauf – Platz war noch frei: 1 Termin gebucht"))
+        A.maintain(self.postfach)                                          # nur einmal
+        self.assertEqual(len(self.bestaetigungen), 1)
+
+    def test_zusage_nach_fristablauf_platz_vergeben(self):
+        self.platz_frei = False
+        self.abgelaufen()
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.kalender, self.bestaetigungen), ({self.M: "released"}, [], []))
+        self.assertIn("Platz inzwischen vergeben", self.hinweise()[0])
+        self.assertIn("Zusage nach Fristablauf", A.mail_status("", "<antwort@example.org>", f"Terminbestätigung [OK {self.M}]"))
+        A.maintain(self.postfach)
+        self.assertEqual(len(self.hinweise()), 1)
+
+    def test_zusage_nach_fristablauf_nicht_bei_neuerem_angebot_oder_ablehnung(self):
+        self.abgelaufen()
+        with contextlib.closing(A.journal()) as db, db:
+            db.execute("INSERT INTO offer VALUES(?,?,?,?,?,?,?,?,?,?,?)", ("CCCCCCCCCC", "2-1", json.dumps({"start": stempel(2027, 1, 20, 9, 0)}), "x", "",
+                                                                         "patientin@example.org", "<neu@example.org>", int(time.time()), int(time.time()) + 3600, "booked", "fp"))
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand()[self.M], self.kalender), ("released", []))
+        self.assertIn("neueres Angebot", self.hinweise()[0])
+        self.tearDown(); self.setUp()
+        self.abgelaufen(abgelehnt=True)                                    # vor der Frist abgelehnt: nichts
+        self.antwort("Ich bestätige den Termin.", betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual((self.stand(), self.kalender, self.hinweise()), ({self.M: "released"}, [], []))
 
     def test_mail_link_keiner_passt_gibt_alles_frei(self):
         self.angebot((self.M, 0), (self.T, 1))
