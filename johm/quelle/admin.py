@@ -97,6 +97,9 @@ def validate(cfg):
         rasters = kind.get("free_titles")
         if not isinstance(rasters, list) or not rasters or not all(isinstance(r, str) and r.strip().casefold() in folded for r in rasters):
             fail(f"Terminart {kind['label']}: nur Raster wählen, die als frei markiert sind.")
+        # J108: what the type is for, as John reads it; never shown to patients.
+        if "description" in kind and not (isinstance(kind["description"], str) and len(kind["description"]) <= 200 and "\n" not in kind["description"]):
+            fail(f"Terminart {kind['label']}: „Wofür (für John)“ höchstens 200 Zeichen, eine Zeile.")
         if "urgent" in kind and type(kind["urgent"]) is not bool:
             fail("Ungültige Angabe bei Akut.")
         urgent += kind.get("urgent") is True

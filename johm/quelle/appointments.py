@@ -99,6 +99,26 @@ def kinds(cfg):
     types.setdefault("allgemein",{"label":cfg.get("general_label","Termin"),"free_titles":cfg["free_titles"]})
     return types
 
+def kind_texts(cfg):
+    """J108: what the model sees of each type: the label, and the practice's description if there is one."""
+    return {key:value["label"]+(" – "+str(value["description"]).strip() if str(value.get("description") or "").strip() else "")
+            for key,value in kinds(cfg).items()}
+
+# J108: "ab mittags", "ab 14 Uhr" and "abends" have no end. Negated evening ("nicht abends", "abends geht nicht") does not count.
+EVENING=re.compile(r"(?<!nicht )(?<!kein )\b(?:abends|am abend|nach feierabend)\b(?!\s+(?:geht|kann ich|passt|klappt)\s+(?:es\s+)?(?:leider\s+)?(?:nicht|nie|schlecht))",re.I)
+OPEN_FROM=re.compile(r"\bab\s+(?:mittags?|nachmittags?|abends?|\d{1,2}(?::\d{2})?\s*(?:uhr|h)\b|\d{1,2}:\d{2}\b)",re.I)
+END_GIVEN=re.compile(r"\bbis\s+(?:\d{1,2}(?::\d{2})?\s*(?:uhr|h)\b|\d{1,2}:\d{2}\b|mittags?\b|nachmittags?\b|abends?\b)"
+                     r"|\b\d{1,2}(?::\d{2})?\s*(?:uhr\s*)?[-–]\s*\d{1,2}(?::\d{2})?\s*(?:uhr|h)\b",re.I)
+
+def open_end(text,start,end):
+    """J108: drop an end up to 18:00 the model added to "abends" or "ab …" unless the writer named an end herself.
+    With "abends" only an end from 17:00 is dropped (a morning window stays)."""
+    own=own_text(text)
+    if not end or end>"18:00" or END_GIVEN.search(own):return end
+    if EVENING.search(own) and end>="17:00":return ""
+    if OPEN_FROM.search(own) and start and end>start:return ""
+    return end
+
 def urgent_kind(cfg):
     """The appointment type for urgent cases, if the practice has set one up."""
     return next((key for key,value in kinds(cfg).items() if value.get("urgent") is True),"")
@@ -282,8 +302,8 @@ def first_wished(w,today):
     return today
 WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken","name","letzte_periode","periode_beleg","feststellung_beleg","rueckruf_beleg","medizin_beleg"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"name":{"type":"string"},
     "letzte_periode":{"type":"string"},"periode_beleg":{"type":"string"},"feststellung_beleg":{"type":"string"},"rueckruf_beleg":{"type":"string"},"medizin_beleg":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
-    "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit"],
-    "properties":{"person":{"type":"string"},"art":{"type":"string"},
+    "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit","anlass_beleg","arzt_bezug"],
+    "properties":{"person":{"type":"string"},"art":{"type":"string"},"anlass_beleg":{"type":"string"},"arzt_bezug":{"type":"string"},
         "aktion":{"type":"string","enum":["neu","verschieben","absagen","verspaetet","auskunft","zusage"]},"jahr":{"type":"integer"},
         "schwanger":{"type":"string","enum":["ja","nein","unklar"]},"arzt":{"type":"array","items":{"type":"string"}},
         "wochentage":{"type":"array","items":{"type":"integer"}},"wochentage_fest":{"type":"boolean"},
@@ -367,13 +387,15 @@ Ein bestehender Termin, der nur erwähnt wird, ist kein Eintrag.
 Lehnt die Person angebotene Termine ab, ohne den Terminwunsch aufzugeben (Beispiel: „Beide Termine passen leider nicht“),
 ist das ein Eintrag mit aktion neu. Die Art ergibt sich dann aus dem zitierten Angebot. Die abgelehnten oder nur im
 zitierten Verlauf genannten Zeiten sind kein Zeitwunsch.
-Anerkannte Arten mit Bezeichnung: {json.dumps({key:value["label"] for key,value in kinds(cfg).items()},ensure_ascii=False)}.
+Anerkannte Arten mit Bezeichnung{" und Beschreibung" if any(v.get("description") for v in kinds(cfg).values()) else ""}: {json.dumps(kind_texts(cfg),ensure_ascii=False)}.
+Eine Art passt nur, wenn ihre Beschreibung den genannten Anlass nicht ausschließt.
 Die Art darf aus Betreff und zitiertem Verlauf abgeleitet werden. Ist kein Anlass genannt oder sicher bestimmbar: allgemein.
-Nur ein ausdrücklich genannter anderer Anlass, der zu keiner anerkannten Art passt: manuell.
+Nur ein ausdrücklich genannter anderer Anlass, der zu keiner anerkannten Art passt: manuell, und anlass_beleg ist die Stelle der Mail, die den Anlass nennt, wörtlich; sonst ist anlass_beleg leer.
 Schwangerschaft positiv oder unklar für die jeweilige Person: manuell. Keine Dringlichkeit ableiten.
 „Zeitnah“, „bald“ oder „demnächst“ ohne konkretes Datum bedeuten frühestmöglicher Platz im Suchfenster und sind kein Zeitwunsch. Ein undatierter Reisehinweis ist keine feste Termingrenze.
 Der Zeitwunsch beschreibt den gewünschten neuen Termin und stammt nur aus der aktuellen Nachricht:
 arzt: Namen genau aus dieser Liste, wenn die Person eine Ärztin oder einen Arzt für den Termin nennt, sonst leer: {json.dumps(names,ensure_ascii=False)}.
+arzt_bezug: ein Name aus derselben Liste, wenn die Mail eine Ärztin oder einen Arzt nur als Behandelnde eines früheren Termins oder Eingriffs nennt, ohne sie für den neuen Termin zu wünschen; sonst leer.
 wochentage als Zahlen 1=Montag bis 7=Sonntag (ohne Wunsch leer). wochentage_fest ist false, wenn der Wochentag nur eine
 Vorliebe ist („am liebsten“, „wäre schön“), und true, wenn nur diese Tage möglich sind.
 tag und monat als Zahlen für genau ein genanntes Kalenderdatum (sonst 0).
@@ -381,6 +403,7 @@ datum_von und datum_bis als JJJJ-MM-TT für einen gewünschten Zeitraum, sonst l
 der folgenden Kalenderwoche, „diese Woche“ heute bis Sonntag. „Oder danach“, „oder später“ oder „ab …“: datum_bis leer. Anfang eines Monats ist der 1. bis 10.,
 Mitte der 11. bis 20., Ende der 21. bis Monatsletzte. „Ende Dezember oder Anfang Januar“ ist der 21.12. bis 10.01.
 von und bis als HH:MM für ein Uhrzeitfenster (sonst leer). „Vormittags“ ist 08:00 bis 12:00, „nachmittags“ 12:00 bis 18:00.
+„Ab …“ (ab mittags, ab 14 Uhr) setzt nur von, bis bleibt leer. „Abends“ ist von 17:00 ohne bis; „ab mittags oder abends“ ist von 12:00 ohne bis.
 Passt beides oder ist die Person flexibel, bleiben von und bis leer.
 fenster: Nennt die Person für verschiedene Wochentage verschiedene Uhrzeiten (Beispiel: „Mo 8.45–18 h, Di 13.30–18 h“), je Angabe ein
 Eintrag mit wochentage, von und bis; dann bleiben von und bis oben leer, wochentage oben leer, und datum_von/datum_bis gelten für alle Fenster.
@@ -484,6 +507,14 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
                 # The windows say what the free text could not; staff still see the original (hint).
                 other=False
         if other:kind="manuell"
+        # J108: an end the writer did not give is not a limit ("ab mittags oder abends").
+        if not windows and not other:end=open_end(text,start,end)
+        # J108: the occasion that fits no type, as staff see it; only what the mail itself says.
+        reason=clean(row.get("anlass_beleg"),120) if isinstance(row.get("anlass_beleg"),str) else ""
+        if not (kind=="manuell" and asked_kind=="manuell" and reason and reason.casefold() in own_text(text).casefold()):reason=""
+        # J108: a doctor named only for an earlier appointment comes first, without being a filter (J6).
+        prefer=row.get("arzt_bezug") if isinstance(row.get("arzt_bezug"),str) and row.get("arzt_bezug") in names else ""
+        if prefer and (calendars or not re.search(r"(?<![^\W\d_])"+re.escape(prefer.split()[-1].casefold())+r"(?![^\W\d_])",own_text(text).casefold())):prefer=""
         extras=extras_of(row.get("zusatz"),text)
         if days and day and month:
             # The weekday is what the patient wrote. Drop a calculated date that contradicts it.
@@ -514,9 +545,11 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
         for date,limit in sorted(exceptions.items()):
             parts.append(("nicht am " if limit is None else "")+short(date)+("" if limit is None else (" ab "+limit[0] if limit[0] else "")+(" bis "+limit[1] if limit[1] else "")))
         if other:parts.append("Zeitangabe im Original prüfen")
+        if prefer:parts.append(f"Plätze von {prefer} zuerst (früherer Termin)")
+        if reason:parts.append(f"Anlass „{reason}“ passt zu keiner Terminart")
         result.append({"person":person,"kind":kind,"year":y,"action":action,"weekdays":days,"weekdays_soft":soft,"day":day,"month":month,
                        "from":start,"to":end,"date_from":first,"date_to":last,"doctors":sorted(set(calendars)),
-                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,"extras":extras,
+                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,"extras":extras,"prefer":prefer,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""},
                        **({"confirms":True,"asked_kind":asked_kind} if confirms else {})})
@@ -1211,7 +1244,7 @@ art: Schlüssel aus dieser Liste, wenn die MFA eine Terminart nennt, auch sinnge
 arzt: Namen genau aus dieser Liste, wenn eine Ärztin oder ein Arzt genannt ist, sonst leer: {json.dumps([d["name"] for d in doctors(cfg)],ensure_ascii=False)}.
 wochentage: Zahlen 1=Montag bis 7=Sonntag, sonst leer. datum_von und datum_bis als JJJJ-MM-TT für genannte Tage, Wochen
 („nächste Woche“ ist Montag bis Sonntag der folgenden Kalenderwoche) oder Zeiträume, sonst leer.
-von und bis als HH:MM für eine genannte Uhrzeitspanne („vormittags“ ist 08:00 bis 12:00, „nachmittags“ 12:00 bis 18:00), sonst leer.
+von und bis als HH:MM für eine genannte Uhrzeitspanne („vormittags“ ist 08:00 bis 12:00, „nachmittags“ 12:00 bis 18:00, „ab …“ nur von, „abends“ von 17:00 ohne bis), sonst leer.
 zweck: auskunft, wenn die MFA einen bestehenden, schon vergebenen Termin der Person finden will (wann ihr Termin ist, den vorhandenen
 Termin finden, keinen Termin vorschlagen); suche, wenn sie freie Plätze für einen Termin sucht."""
     # J98: the MFA's search request is read with thinking (setting chat_thinking).
@@ -1579,7 +1612,8 @@ def _search_timed(ctx,days,override,double,dav,watch):
             if number==len(wished):
                 if w["options"] or not timed:break
                 w["fallback"]=True
-            for s in slots:
+            # J108: the doctor of an earlier appointment first in every round; the others follow, nothing is filtered.
+            for s in (sorted(slots,key=lambda x:x["doctor"]!=w["prefer"]) if w.get("prefer") else slots):
                 start=dt.datetime.fromtimestamp(s["start"],dav.zone)
                 if s["id"] in taken:continue
                 if w["year"] and start.year!=w["year"]:continue
