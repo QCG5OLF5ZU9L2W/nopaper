@@ -385,6 +385,13 @@ class Barcode(unittest.TestCase):
         self.assertIsNone(johp.barcode_zerlegen(teil, HEUTE)["geburtsdatum"])  # Teilangabe: keine sichere Person
         self.assertIsNone(johp.barcode_zerlegen("06\ta\t05\t101575519\tA123456780", HEUTE))  # gekürzt, ohne Namen
         self.assertIsNone(johp.barcode_zerlegen("irgendein Text", HEUTE))
+        # Muster 6: Anforderungs-Ident vor dem Namen, Kostenträgername und WOP nach der Kennung (Handbuch BFB 3.4.1).
+        m6 = "\t".join(["06", "", "05", "", "Musterfrau", "Erika", "19800412", "", "101575519", "Beispielkasse", "38",
+                        "A123456780", "1", "00", "00", "123456789", "987654321", "20261201", "W"] + [""] * 22)
+        b = johp.barcode_zerlegen(m6, HEUTE)
+        self.assertEqual((b["muster"], b["nachname"], b["vorname"], b["geburtsdatum"]), ("06", "Musterfrau", "Erika", "1980-04-12"))
+        self.assertEqual((b["versichertennummer"], b["kostentraegerkennung"], b["ausstellungsdatum"]), ("A123456780", "101575519", "2026-12-01"))
+        self.assertTrue(b["vnr_gueltig"])
 
     def test_stufe_barcode_geht_vor(self):
         p = {"werte": {"patient": {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
