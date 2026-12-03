@@ -4,6 +4,7 @@ Neueste Fassung zuerst. Die Nummern P1 ff. verweisen auf die Entscheidungen in `
 
 ## Entschieden, nicht gebaut
 
+- **Bestätigung über zwei Seiten** (P15, 2026-12-03): ein Wert, der auf zwei verschiedenen Seiten gleich gelesen wird, zählt wie im Text belegt; zuerst über seitenweise Texterkennung. Trennen zusammengehöriger Dokumente offen (4.11).
 - **Name ohne Geburtsdatum** (P14, 2026-12-03): steht kein Geburtsdatum auf dem Dokument, sucht Johp im AIS nach Nachname und Vorname; genau ein Treffer führt zur automatischen Ablage, mehrere oder keiner zur manuellen. Bis dahin eigene Stufe „Name ohne Geburtsdatum“.
 - **Abgleich mit dem Patientenstamm im AIS** (P13, 2026-12-03): auch verworfene Lesungen dienen als Suchbegriff; genau ein passender Patient ergibt die Stufe „Stamm bestätigt“ mit den Werten aus dem Stamm, Ähnliches nur als Vorschlag. Zugang zum AIS noch offen (4.10).
 - **Sichere Identifikation = Name, Vorname, Geburtsdatum** (P6, 2026-12-03); alles andere ist Zusatz.
