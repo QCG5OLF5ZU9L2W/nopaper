@@ -209,3 +209,41 @@ Qwen nebeneinander; Löschung nach 72 Stunden. Für das Schema „Aufnahmebogen�
 7. **Rechnungen mit Patientenbezug** (z. B. Laborrechnungen je Patientin): Läuft Johp auch auf Dokumenten, die nopaper als Rechnung verarbeitet? Vorschlag: zuerst nicht.
 8. **Namen der Tags und Felder** in paperless.
 9. **Später:** Fax- und PDF-Anhänge aus johm (johm Abschnitt 7, Punkt 7) über denselben Leser.
+
+## 5. Stand des Baus
+
+**Testseite gebaut mit johm 0.10.39** (Freigabe vom 2026-12-03: „dann bau mal was“), nach P3 und P4.
+Nur offline geprüft (`python3 johm/tests/test_johp.py`, 17 Tests); die Seite lief noch nicht im
+echten Mailarbeitsplatz.
+
+- **Dateien:** `johm/quelle/johp.py` (Lesen, Prüfen, Sidecar, Testordner), `johp_web.py` (Seite und
+  Schnittstelle), `johp.html`, `johp.js`, `johp.css`; eingebunden in `desk.py` mit drei Zeilen,
+  ausgeliefert mit dem Installer von johm.
+- **Aufruf:** `https://<Host des Mailarbeitsplatzes>/johp/`. Zugang wie `/johm/admin` (J35).
+- **Testordner:** `johp/` im Zustandsordner des Mailarbeitsplatzes (Rechte 0700). Je Dokument
+  `<id>.pdf`, `<id>.meta.json` (Dateiname, Zeit, Schema, Größe, SHA-256), `<id>.johp.json`
+  (Sidecar). PDFs, die root direkt in den Ordner legt, werden übernommen (Schema Ablage). Nach
+  72 Stunden gelöscht; „Liste leeren“ löscht sofort.
+- **Lesen:** Text der PDF mit `pdftotext`; bei Scans Texterkennung mit `pdftoppm` und `tesseract -l deu`,
+  falls vorhanden, sonst Hinweis `KEIN_TEXT_ZUR_PRUEFUNG`. Seitenbilder (170 dpi, erste Seiten plus
+  letzte, höchstens drei) für NuExtract. Qwen liest den Text mit dem Schema in `format`, Felder
+  dürfen `null` sein. Ein Dokument nach dem anderen.
+- **Modelle** (optional in `kalender.json`, sonst Vorgabe): `johp_nuextract` (Vorgabe
+  `numind/nuextract3`), `johp_nuextract_eingabe` (`bild` oder `text`, Vorgabe `bild`), `johp_qwen`
+  (Vorgabe: das Modell des Mailarbeitsplatzes), `johp_qwen_bild` (leer; gesetzt liest Qwen die
+  Seitenbilder mit diesem Modell). Beide gehen an `model_api` des Mailarbeitsplatzes.
+- **Prüfung** nach 3.4: Namen und Wörter wörtlich (ganze Wörter, Umlaut-Schreibweisen gleich, nicht
+  unscharf), Daten in üblicher Schreibweise im Text, Geburtsdatum plausibel und nicht nur als Datum
+  des Schreibens bezeichnet, Versichertennummer mit Prüfziffer, Telefon/PLZ als Ziffernfolge,
+  E-Mail wörtlich. Auswahlfelder und Allergien/Medikamente sind „nur Modell, nicht geprüft“.
+  Ablage: genau eine Person mit Name, Vorname und Geburtsdatum, sonst `KEIN_PATIENT` bzw.
+  `MEHRERE_PATIENTEN`. Aufnahmebogen: `PFLICHTANGABE_FEHLT_…`.
+- **Sidecar `johp-sidecar/1`:** Datei, SHA-256, Seiten, Zeit, Schema, Textquelle, Hinweise, je Leser
+  Modell, Lesart, Dauer, Fehler, Rohantwort, übernommene Werte, Felder mit Status und Code.
+- **Protokoll:** nur Kennung, Codes und Dauer.
+
+**Vor dem ersten Lauf zu prüfen:** ob NuExtract unter dem eingestellten Namen im Ollama von `llm`
+geladen ist und ob das Gateway an `model_api` die Rollen `template` und `instructions` durchreicht;
+ob `pdftotext`, `pdftoppm`, `pdfinfo` und `tesseract` auf `llm` vorhanden sind (der Installer meldet
+fehlende); ob der Reverse-Proxy `/johp/` an den Mailarbeitsplatz weitergibt wie `/johm/`.
+**Prüfziffer der Versichertennummer** nur an erfundenen Beispielen geprüft.

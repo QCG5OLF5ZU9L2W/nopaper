@@ -8,6 +8,12 @@ Neueste Fassung zuerst. Die Nummern J1–J87 verweisen auf die Entscheidungen in
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 - **Startreihenfolge und ein Abruf je geändertem Eintrag** (J86, 2026-12-02): beim Start zuerst die Suchkopien, dann die für die Nummernsuche; im Abgleich ein `GET` statt zwei je geändertem Eintrag.
 
+## 0.10.39 (2026-12-03)
+
+Auf Freigabe des Verantwortlichen („dann bau mal was“). Entscheidungen in `johp/AGENTS.md` (P3, P4). Nur offline geprüft; die Seite selbst lief nicht gegen den echten Mailarbeitsplatz.
+
+- **Johp-Testseite `/johp`:** PDFs hochladen (eine oder mehrere) oder direkt in den Testordner legen; John liest jedes Dokument mit NuExtract und Qwen, prüft jeden Wert gegen den Text und schreibt einen Sidecar `<id>.johp.json`. Die Seite zeigt Seitenbild und beide Lesungen nebeneinander; Schema „Ablage“ oder „Aufnahmebogen“ umschaltbar, „Neu lesen“, „Sidecar herunterladen“, „Liste leeren“. Testordner im Zustandsordner (`johp/`), Löschung nach 72 Stunden. Anmeldung wie `/johm/admin`. Der Installer meldet fehlende Programme (pdftotext, pdftoppm, pdfinfo, tesseract), installiert aber nichts nach.
+
 ## 0.10.38 (2026-12-02)
 
 Auf Frage und Freigabe des Verantwortlichen („bau j87“). Nur offline geprüft; das Vorablesen im Dienst selbst ist ungetestet.
