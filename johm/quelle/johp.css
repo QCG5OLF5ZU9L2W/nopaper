@@ -29,3 +29,6 @@ main.johp{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(0,1.15fr
 .johp .marke.gross{font-size:14px;padding:2px 8px}.johp .personen{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
 .johp li .marke{margin:2px 0}
 .johp .sidecar{margin-top:1.2em}.johp .sidecar h3{font-size:15px;margin:.4em 0}.johp .sidecar code{font-size:13px}
+.johp .bildlesung{background:#e6e0fa;color:#3b2a7a}.johp .p-bild{background:#fff0cc;color:#523000;font-weight:600}
+.johp .statistik{margin-top:6px;border-top:1px solid #e1e9e6;padding-top:4px}.johp .statistik table{width:100%;border-collapse:collapse}
+.johp .urteil button{padding:3px 10px}.johp .urteil button.gewaehlt{background:#1b6156;color:#fff}.johp .urteil button.gewaehlt.falsch{background:#9b1c1c}
