@@ -7,6 +7,13 @@ Neueste Fassung zuerst. Die Nummern J1–J100 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.58 (2026-12-03)
+
+Auf Freigabe des Verantwortlichen („dann bau mal was“). Entscheidungen in `johp/AGENTS.md` (P3, P4). Nur offline geprüft; die Seite selbst lief nicht gegen den echten Mailarbeitsplatz.
+
+- **Johp-Testseite `/johp`:** PDFs hochladen (eine oder mehrere) oder direkt in den Testordner legen; John liest jedes Dokument mit NuExtract und Qwen, prüft jeden Wert gegen den Text und schreibt einen Sidecar `<id>.johp.json`. Die Seite zeigt Seitenbild und beide Lesungen nebeneinander; Schema „Ablage“ oder „Aufnahmebogen“ umschaltbar, „Neu lesen“, „Sidecar herunterladen“, „Liste leeren“. Testordner im Zustandsordner (`johp/`), Löschung nach 72 Stunden. Anmeldung wie `/johm/admin`. Der Installer meldet fehlende Programme (pdftotext, pdftoppm, pdfinfo, tesseract), installiert aber nichts nach.
+- **`johp_api`** in `kalender.json`: Adresse von Ollama für Johp (z. B. `http://127.0.0.1:11434`), weil der Modellzugang des Mailarbeitsplatzes nur das Mailmodell durchlässt. Ohne Eintrag gilt `model_api`.
+
 ## 0.10.57 (2026-12-03)
 
 - **Keine Links mehr in der Tabelle von Open WebUI** (J100, Kalender-Werkzeug 3.8): Ein Link aus der Tabelle öffnete Nextcloud in einem abgeschotteten Fenster ohne Sitzung; die Anmeldeseite blieb leer und Firefox hing. Die Links auf die Tagesansicht in Nextcloud stehen jetzt im Chattext unter der Tabelle („Nextcloud öffnen: …“). Links auf einzelne Einträge entfallen.
