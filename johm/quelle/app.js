@@ -21,8 +21,35 @@ function heldView(held,source){
   });
   return box;
 }
+// J106: mail history with the sender's address; searched only when unfolded.
+let trailFor=null;
+function clearTrail(){trailFor=null;el("trailbox").open=false;el("trail").replaceChildren();el("trailstatus").textContent="";}
+async function loadTrail(){
+  if(!item)return;
+  const mine=item;trailFor=mine.id;
+  el("trail").replaceChildren();el("trailstatus").textContent="Verlauf wird gesucht …";
+  let rows;
+  try{rows=await api("history",{id:mine.id,revision:mine.revision});}
+  catch(e){if(item===mine){el("trailstatus").textContent="Verlauf nicht lesbar: "+e.message;trailFor=null;}return;}
+  if(item!==mine)return;
+  el("trailstatus").textContent=rows.length?rows.length+(rows.length===1?" Mail":" Mails")+" der letzten sechs Monate, neueste zuerst":"Keine weiteren Mails mit dieser Adresse in den letzten sechs Monaten.";
+  el("trail").replaceChildren(...rows.map(r=>{
+    const b=document.createElement("button");b.type="button";b.className="trailrow"+(r.current?" current":"");
+    b.append(document.createTextNode([r.when,r.way==="von"?"von":"an",r.subject||"(ohne Betreff)",r.folder].filter(Boolean).join(" · ")+(r.current?" · diese Mail":"")));
+    if(r.john){const s=document.createElement("small");s.textContent=r.john;b.append(s);}
+    b.onclick=async()=>{
+      const next=b.nextElementSibling;
+      if(next&&next.classList.contains("trailtext")){next.remove();return;}
+      const pre=document.createElement("pre");pre.className="trailtext";pre.textContent="Wird gelesen …";b.after(pre);
+      try{const m=await api("history-mail",{id:mine.id,revision:mine.revision,ref:r.ref});pre.textContent=m.text+((m.pdfs||[]).length?"\n\nPDF-Anhänge: "+m.pdfs.join(", "):"");}
+      catch(e){pre.textContent="Nicht lesbar: "+e.message;}
+    };
+    return b;
+  }));
+}
 function reset(){
   clearCalendar();
+  clearTrail();
   for(const id of ["pregflag","translation"])el(id).hidden=true;
   el("pregflag").textContent="";el("translated").textContent="";
   el("faxpanel").hidden=true;el("faxtext").textContent="";el("pdflinks").replaceChildren();el("send").hidden=false;
@@ -659,3 +686,4 @@ window.addEventListener("pageshow",e=>{if(e.persisted)task(loadList);});
 for(const button of el("list").querySelectorAll("button[data-id]"))bindRow(button,button.dataset);
 el("boot-note").hidden=true;
 refreshAlerts();
+el("trailbox").addEventListener("toggle",()=>{if(el("trailbox").open&&item&&trailFor!==item.id)loadTrail();});

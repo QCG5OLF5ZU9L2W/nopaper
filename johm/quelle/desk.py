@@ -246,6 +246,102 @@ def read_item(item):
             print("Status der Mail:",type(error).__name__,flush=True);ctx["johnStatus"]=""
         return ctx
 
+# J106: mail history with the sender's address, read only, when staff unfold it.
+TRAIL={}
+TRAIL_SKIP={b"\\noselect",b"\\trash",b"\\junk",b"\\drafts",b"\\all",b"\\flagged"}
+TRAIL_NAMES={"spam","junk","papierkorb","trash","entwürfe","drafts","deleted items","gelöschte elemente"}
+
+def trail_folders(c,drafts):
+    """Every folder that holds real mail: no spam, trash, drafts (also John's draft folder, wherever it is), no virtual folders."""
+    own=re.split(r"[./]",drafts)[-1].casefold()
+    out=[]
+    for flags,delim,name in c.list_folders():
+        sep=delim.decode() if isinstance(delim,bytes) else delim
+        base=(name.split(sep)[-1] if sep else name).casefold()
+        if {f.lower() for f in flags}&TRAIL_SKIP or base in TRAIL_NAMES or base==own:continue
+        out.append(name)
+    return out
+
+def trail_address(c,cfg,folder,item,revision):
+    ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+    if ctx["revision"]!=revision:raise Conflict("Mail inzwischen geändert. Bitte neu öffnen.")
+    from email.utils import parseaddr
+    addr=parseaddr(ctx["sender"])[1].casefold()
+    if not re.fullmatch(r"[^@\s\"()<>,;:\\]{1,64}@[a-z0-9.-]{1,190}",addr):raise ValueError("Keine lesbare Absenderadresse.")
+    return addr,ctx
+
+def mail_trail(item,revision):
+    """J106: all mails from and to the sender's address in every folder, last six months, at most 50, newest first."""
+    import datetime as dt
+    from email.utils import getaddresses
+    began=time.monotonic()
+    with mailbox() as (c,cfg,folder):
+        key=(cfg["username"],item,revision)
+        hit=TRAIL.get(key)
+        if hit and time.monotonic()-hit[0]<120:return hit[1]
+        addr,ctx=trail_address(c,cfg,folder,item,revision)
+        since=(dt.date.today()-dt.timedelta(days=183))
+        rows={}
+        for name in trail_folders(c,folder):
+            try:valid=c.select_folder(name,readonly=True)[b"UIDVALIDITY"]
+            except Exception:continue
+            uids=c.search(["UNDELETED","SINCE",since,"OR","OR","FROM",addr,"TO",addr,"CC",addr])
+            uids=sorted(uids,reverse=True)[:60]
+            if not uids:continue
+            field=b"HEADER.FIELDS (FROM TO CC SUBJECT MESSAGE-ID)"
+            for uid,data in c.fetch(uids,[b"BODY.PEEK["+field+b"]","INTERNALDATE"]).items():
+                raw=next((v for k,v in data.items() if k.startswith(b"BODY[HEADER.FIELDS")),None)
+                if not raw:continue
+                m=BytesParser(policy=policy.default).parsebytes(raw)
+                senders=[a.casefold() for _,a in getaddresses([str(m.get("From",""))])]
+                people={a.casefold() for _,a in getaddresses([str(m.get("To","")),str(m.get("Cc","")),str(m.get("From",""))])}
+                if addr not in people:continue          # IMAP matched a part of the address only
+                mid=str(m.get("Message-ID","")).strip()
+                when=data[b"INTERNALDATE"]
+                stamp=when.timestamp() if hasattr(when,"timestamp") else 0
+                entry=dict(ref=f"{name}\0{valid}\0{uid}",at=stamp,when=received_at(when),way="von" if addr in senders else "an",
+                           subject=str(m.get("Subject",""))[:300],folder="Posteingang"+name[5:] if name.upper().startswith("INBOX") else name,
+                           current=bool(mid) and mid==ctx.get("mid"))
+                if appointments.enabled():
+                    try:entry["john"]=appointments.mail_status("",mid,entry["subject"])
+                    except Exception:entry["john"]=""
+                old=rows.get(mid or entry["ref"])
+                if not old or entry["at"]>old["at"]:rows[mid or entry["ref"]]=entry
+        result=sorted(rows.values(),key=lambda r:-r["at"])[:50]
+        for r in result:r.pop("at")
+        TRAIL[key]=(time.monotonic(),result)
+        for k in [k for k,v in TRAIL.items() if time.monotonic()-v[0]>600]:TRAIL.pop(k,None)
+    # Time and count only, no address, subject or folder.
+    print(f"Verlauf: {len(result)} Mails · {int((time.monotonic()-began)*1000)} ms",flush=True)
+    return result
+
+def received_at(when):
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    try:zone=ZoneInfo(appointments.settings().get("timezone") or "Europe/Berlin")
+    except Exception:zone=ZoneInfo("Europe/Berlin")
+    if not isinstance(when,dt.datetime):return ""
+    if when.tzinfo is None:when=when.replace(tzinfo=zone)
+    when=when.astimezone(zone)
+    return ("Mo","Di","Mi","Do","Fr","Sa","So")[when.weekday()]+when.strftime(" %d.%m.%Y %H:%M")
+
+def trail_mail(item,revision,ref):
+    """J106: the text of one mail from the history, only if it is from or to the sender's address."""
+    from email.utils import getaddresses
+    if not isinstance(ref,str) or ref.count("\0")!=2 or len(ref)>600:raise ValueError("Ungültige Auswahl.")
+    name,valid,uid=ref.split("\0")
+    if not (valid.isdigit() and uid.isdigit()):raise ValueError("Ungültige Auswahl.")
+    with mailbox() as (c,cfg,folder):
+        addr,_=trail_address(c,cfg,folder,item,revision)
+        if name not in trail_folders(c,folder):raise ValueError("Ungültige Auswahl.")
+        if c.select_folder(name,readonly=True)[b"UIDVALIDITY"]!=int(valid):raise Conflict("Ordner wurde neu aufgebaut. Bitte den Verlauf neu öffnen.")
+        msg,_=fetch_message(c,int(uid))
+    people={a.casefold() for _,a in getaddresses([str(msg.get(h,"")) for h in ("From","To","Cc")])}
+    if addr not in people:raise ValueError("Ungültige Auswahl.")
+    try:text=mailbody(msg)
+    except (LookupError,ValueError,TypeError):text=""
+    return {"text":(text[:24000] or "[Kein auslesbarer Mailtext.]"),"pdfs":anhaenge.names(msg)}
+
 def finish_item(item, revision):
     with mailbox() as (c,cfg,folder), (review.state()/"worker.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -495,7 +591,7 @@ async def _route(req,action):
                             "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(list_mail)
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
-    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book") and req.method=="POST":
+    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book","history","history-mail") and req.method=="POST":
         p=await req.json()
         item=p["id"]
         if action=="open":
@@ -557,6 +653,8 @@ async def _route(req,action):
                 value=await asyncio.to_thread(booked)
             wake_background()
         elif action=="chat":value=await asyncio.to_thread(discuss,item,p)
+        elif action=="history":value=await asyncio.to_thread(mail_trail,item,p.get("revision"))
+        elif action=="history-mail":value=await asyncio.to_thread(trail_mail,item,p.get("revision"),p.get("ref"))
         elif action=="forward":
             note=p.get("note","")
             if not isinstance(note,str) or len(note)>4000:raise ValueError("Notiz zu lang.")

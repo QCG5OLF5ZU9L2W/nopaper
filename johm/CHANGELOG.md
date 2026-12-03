@@ -4,9 +4,12 @@ Neueste Fassung zuerst. Die Nummern J1–J106 verweisen auf die Entscheidungen i
 
 ## Entschieden, nicht gebaut
 
-- **Mailverlauf zur geöffneten Mail** (J106, 2026-12-03): zugeklappt unter der Originalmail, alle Mails von und an die Adresse aus allen Ordnern der letzten sechs Monate, nur lesen.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.67 (2026-12-03)
+
+- **Mailverlauf zur geöffneten Mail** (J106): Unter der Originalmail steht zugeklappt „Verlauf mit dieser Adresse“ mit einem zarten Dreieck. Aufgeklappt zeigt johm alle Mails von und an die Absenderadresse aus allen Ordnern (auch Gesendet, „Erledigt“ und „Posteingang/erledigt“, Unterordner), ohne Spam, Papierkorb und Entwürfe, aus den letzten sechs Monaten, höchstens 50, die neueste zuerst, je mit Johns Statuszeile. Ein Klick klappt den Text einer Mail auf; nur lesen. Gesucht wird erst beim Aufklappen.
 
 ## 0.10.66 (2026-12-03)
 
