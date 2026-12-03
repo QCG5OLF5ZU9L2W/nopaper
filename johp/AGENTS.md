@@ -27,6 +27,7 @@ ein Dokument bei der falschen Person.** Ein leeres Feld ist immer besser als ein
 |---|---|
 | P1 | **Johp ist das dritte Vorhaben der John-Familie** (entschieden 2026-12-02): John am Papier, neben John am Mail (`johm`) und am Telefon (`johv`). Eigenes Verzeichnis `johp/`, eigene Entscheidungen (P1 ff.), eigene Tests. |
 | P2 | **Erste Aufgabe: Patientendaten mit NuExtract aus dem Dokument lesen** (entschieden 2026-12-02: „via nuextract die Patientendaten auf dem Dokumenten [auslesen], damit diese dann zur Ablage in einem Archiv verwendet werden können“). Gelesen wird mit `numind/nuextract3` über das lokale Ollama, wie im Rechnungsweg von nopaper (E28). Die Ablage selbst ist ein späterer Schritt (3.7). |
+| P3 | **Erste Ausbaustufe: Testseite `johp`** (entschieden 2026-12-03: „wir bauen eine unterseite johp – in der seite lesen wir die Dokumente ein und bauen eine Sidecar der die Daten enthält. es gibt temp eine Dokumenten liste mit einen lokalen Ordner in dem ich testen kann. Ich kann dann ein oder mehr dokumente hochladen und ich bekomme die exfiltration angezeigt, sodass ich das kontrollieren kann“). (1) Eine eigene Unterseite `johp` im Browser. (2) Ein oder mehrere Dokumente hochladen; sie liegen vorübergehend in einem lokalen Testordner und erscheinen in einer Dokumentenliste. (3) Johp liest jedes Dokument und schreibt einen **Sidecar mit den gelesenen Daten** daneben. (4) Die Seite zeigt die gelesenen Daten je Dokument an, damit der Verantwortliche sie gegen das Papier kontrollieren kann. Die Testseite ist ein Werkzeug zum Prüfen und Messen (3.8); sie schreibt nichts nach paperless und legt nichts ab. Einzelheiten und offene Fragen: 3.9. **Nicht gebaut.** |
 
 ## 3. Entwurf (noch nicht entschieden)
 
@@ -154,6 +155,43 @@ Zur Abgrenzung skizziert, damit die erste Stufe dafür taugt:
 Testsatz aus 30–50 **erfundenen** Schreiben der wichtigsten Dokumentarten, mit Soll-Werten. Gemessen
 wird je Feld: richtig, leer, falsch. **Ziel für „falsch“ beim Kern ist null**; die Quote „leer“
 sagt, wie viel Handarbeit bleibt. Werkzeug nach dem Vorbild von `nopaper test`.
+
+### 3.9 Testseite `johp` (P3, Entwurf)
+
+**Ablauf.** Hochladen (ein oder mehrere PDF) → Datei kommt in den Testordner → Johp liest sie
+(Texterkennung, Modellaufruf, Prüfung nach 3.4) → Sidecar neben der Datei → die Liste zeigt je
+Dokument Status und gelesene Werte. Ein Dokument nach dem anderen, wie bei nopaper; die Seite zeigt,
+was noch wartet.
+
+**Anzeige je Dokument (Vorschlag):** links das Seitenbild, rechts jedes Feld mit Wert und Ergebnis
+der Prüfung (im Text belegt / nicht belegt / verworfen mit Code). Dazu Modell, Lesart (Text oder
+Bild) und Dauer. Leere Felder werden als leer gezeigt, nicht ausgeblendet, damit sichtbar ist, was
+fehlt.
+
+**Sidecar (Vorschlag):** JSON-Datei `<name>.johp.json` neben dem Dokument im Testordner, Kennung
+`johp-sidecar/1`: `datei`, `sha256`, `seiten`, `zeit`, `modell`, `extraktor` (`nuextract3` oder
+`qwen`), `lesart` (`text`|`bild`), `werte` (wie gelesen, nach der Prüfung), `pruefung` (je Feld
+Ergebnis und Code), `hinweise`. Kein CII; der Sidecar von nopaper ist eine Buchungshilfe, dieser
+hier nicht.
+
+**Testordner.** Nur für die Testseite, mit Rechten nur für den Dienst. Liegen dort echte Schreiben,
+gelten sie als Gesundheitsdaten: Vorschlag ist ein Knopf „Liste leeren“ und automatisches Löschen
+von Dokument und Sidecar nach einer festen Frist (z. B. 24 Stunden). Protokolle wie in 3.6, nur
+Dateiname, Codes und Dauer.
+
+**Vergleich der Modelle (Vorschlag).** Weil der Verantwortliche NuExtract und Qwen gegenüberstellen
+will (Frage vom 2026-12-03), kann die Seite dasselbe Dokument wahlweise mit beiden lesen und die
+Werte nebeneinander zeigen. Für Qwen geht das Schema über `format` an Ollama; Pflichtfelder dürfen
+dort leer sein (`null`), sonst erfindet das Modell Werte.
+
+**Offen vor dem Bau:**
+1. **Wo die Seite läuft:** als Unterseite des Mailarbeitsplatzes neben `/johm` (Anmeldung über
+   Open WebUI wie `/johm/admin`, J35; Rechner `llm` mit Grafikkarte) oder als eigener kleiner
+   Dienst. Der Mailarbeitsplatz selbst liegt nicht im Repository (johm Abschnitt 7, Punkt 1).
+2. **Welche Felder:** nur der Kern nach 3.2 oder das erweiterte Schema vom 2026-12-03 (Anschrift,
+   Kontakt, Krankenkasse, Schwangerschaft, Allergien, Medikamente, Notfallkontakt). Das erweiterte
+   Schema passt zu einem Aufnahmebogen, nicht zur Ablage, und enthält Angaben, die 3.2 ausschließt.
+3. **Testordner:** Pfad, Löschfrist, ob echte Schreiben hinein dürfen.
 
 ## 4. Offene Punkte
 
