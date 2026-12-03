@@ -530,6 +530,26 @@ def abweichungen(car):
     return sorted(p for p in set(werte[0]) & set(werte[1]) if vergleichswert(werte[0][p]) != vergleichswert(werte[1][p]))
 
 
+def person_von(werte):
+    """Name, Vorname, Geburtsdatum der übernommenen Person (P6), sonst None."""
+    w = werte or {}
+    p = w.get("patient") if "patient" in w else w
+    if not p or not (p.get("nachname") and p.get("vorname") and p.get("geburtsdatum")):
+        return None
+    return (woerter(p["nachname"]).strip(), woerter(p["vorname"]).strip(), p["geburtsdatum"])
+
+
+def einigkeit(car):
+    """P7: sicher (beide Leser übernehmen dieselbe Person), ein_modell, widerspruch, keine."""
+    personen = [person_von(e.get("werte")) for e in (car or {}).get("leser", {}).values()]
+    gefunden = [p for p in personen if p]
+    if not gefunden:
+        return "keine"
+    if len(set(gefunden)) > 1:
+        return "widerspruch"
+    return "sicher" if len(gefunden) == len(personen) and len(personen) >= 2 else "ein_modell"
+
+
 def zaehlung(car):
     """Je Leser: wie viele Felder belegt, leer, verworfen (nicht belegt oder ungültig), nur Modell (P5)."""
     out = {}
@@ -563,7 +583,8 @@ def liste():
         rows.append({"id": doc_id, "name": meta.get("name", ""), "schema": meta.get("schema", "ablage"),
                      "hochgeladen": meta.get("hochgeladen"), "loeschen_ab": (meta.get("hochgeladen") or 0) + FRIST_S,
                      "status": status, "codes": sorted(set(codes)),
-                     "zaehlung": zaehlung(car) if fertig else {}, "abweichungen": len(abweichungen(car)) if fertig else 0})
+                     "zaehlung": zaehlung(car) if fertig else {}, "abweichungen": len(abweichungen(car)) if fertig else 0,
+                     "person": einigkeit(car) if fertig else None})
     rows.sort(key=lambda r: r["hochgeladen"] or 0, reverse=True)
     return {"dokumente": rows, "ordner": str(ordner()), "frist_stunden": FRIST_S // 3600,
             "schemata": {k: v["titel"] for k, v in SCHEMATA.items()}}
@@ -574,7 +595,7 @@ def dokument(doc_id):
     if meta is None or not pfad(doc_id, ".pdf").exists():
         raise ValueError("Dokument nicht gefunden.")
     car = json_lesen(pfad(doc_id, ".johp.json"))
-    return {"id": doc_id, "meta": meta, "sidecar": car, "abweichungen": abweichungen(car)}
+    return {"id": doc_id, "meta": meta, "sidecar": car, "abweichungen": abweichungen(car), "person": einigkeit(car) if car else None}
 
 
 def neu_lesen(doc_id, schema):

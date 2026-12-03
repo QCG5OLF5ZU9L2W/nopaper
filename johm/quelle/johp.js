@@ -27,14 +27,16 @@ const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "sh
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
 const MARKE = {belegt: "im Text belegt", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
+const PERSON = {sicher: "Person: beide sicher", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
 
 // ---------------------------------------------------------------- Liste und Zählung
 function summe(docs) {
-  const z = {};
+  const z = {}, pers = {sicher: 0, ein_modell: 0, widerspruch: 0, keine: 0};
   let abw = 0, fertig = 0;
   for (const d of docs) {
     if (d.status !== "fertig") continue;
     fertig++; abw += d.abweichungen || 0;
+    if (d.person in pers) pers[d.person]++;
     for (const [k, w] of Object.entries(d.zaehlung || {})) {
       z[k] = z[k] || {belegt: 0, leer: 0, verworfen: 0, modellangabe: 0, fehler: 0};
       for (const [s, n] of Object.entries(w)) z[k][s] = (z[k][s] || 0) + n;
@@ -48,6 +50,7 @@ function summe(docs) {
   const zeilen = Object.entries(z).map(([k, w]) => el("tr", {}, [el("td", {text: LESER[k] || k}),
     ...spalten.map(([s]) => el("td", {text: String(w[s] || 0)}))]));
   box.replaceChildren(el("div", {text: `${fertig} gelesen · ${abw} Feld(er) mit abweichender Lesung`}),
+    el("div", {class: "personen"}, Object.entries(pers).map(([k, n]) => el("span", {class: "marke p-" + k, text: `${PERSON[k].replace("Person: ", "")} ${n}`}))),
     el("table", {}, [el("thead", {}, kopf), el("tbody", {}, zeilen)]));
 }
 
@@ -60,6 +63,7 @@ async function laden() {
   const docs = S.liste.dokumente;
   $("liste").replaceChildren(...docs.map(d => el("li", {"aria-current": String(d.id === S.offen), "data-id": d.id, on: {click: () => oeffnen(d.id)}}, [
     el("span", {class: "name", text: d.name}),
+    d.person ? el("span", {class: "marke p-" + d.person, text: PERSON[d.person]}) : null,
     el("span", {class: "info", text: [zeit(d.hochgeladen), S.liste.schemata[d.schema] || d.schema, STATUS[d.status] || d.status,
       d.abweichungen ? d.abweichungen + " abweichend" : null, d.codes.length ? d.codes.join(", ") : null].filter(Boolean).join(" · ")})])));
   if (!docs.length) $("liste").append(el("li", {class: "leer", text: "Noch keine Dokumente."}));
@@ -200,6 +204,8 @@ async function oeffnen(id, still) {
   else inhalt = el("div", {}, [
     el("p", {class: "codes", text: `Schema ${S.liste.schemata[car.schema] || car.schema} · Text: ${car.textquelle} · ${car.seiten} Seite(n) · ${car.dauer_s} s` +
       (car.hinweise && car.hinweise.length ? " · " + car.hinweise.join(", ") : "")}),
+    d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
+      ({sicher: " – beide Modelle übernehmen dieselbe Person", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
     vergleich(car, d.abweichungen || [])]);
   $("felder").replaceChildren(aktionen, inhalt);

@@ -178,6 +178,20 @@ class Vergleich(unittest.TestCase):
         self.assertEqual(z["qwen"]["verworfen"], 1)
         self.assertEqual(johp.abweichungen({"leser": {"qwen": car["leser"]["qwen"]}}), [])
 
+    def test_einigkeit(self):
+        p = lambda n, v, g: {"werte": {"patient": {"nachname": n, "vorname": v, "geburtsdatum": g}}}
+        leer = {"werte": {"patient": None}}
+        a, b = p("Müller", "Erika", "1980-04-12"), p("MUELLER", "erika", "1980-04-12")
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": a, "qwen": b}}), "sicher")
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": a, "qwen": leer}}), "ein_modell")
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": a, "qwen": p("Müller", "Erika", "1980-04-13")}}), "widerspruch")
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": leer, "qwen": leer}}), "keine")
+        # Aufnahmebogen: Werte direkt, nicht unter "patient"
+        auf = {"werte": {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": auf, "qwen": auf}}), "sicher")
+        # Ein Leser mit Fehler (keine Werte) macht aus „beide“ höchstens „ein Modell“
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": a, "qwen": {"werte": None, "fehler": "X"}}}), "ein_modell")
+
 
 class Ordner(unittest.TestCase):
     def setUp(self):

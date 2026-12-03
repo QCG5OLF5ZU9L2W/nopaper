@@ -24,3 +24,7 @@ main.johp{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(0,1.15fr
 .johp .verworfen{text-decoration:line-through;color:#7f1d1d}.johp .codes{color:#415c55;font-size:13px}
 .johp .fehler{color:#7f1d1d;font-weight:600}.johp code{overflow-wrap:anywhere}.johp .marke.abw{background:#ffe2a8;color:#523000}
 @media(max-width:1100px){body.johp-seite{height:auto;overflow:auto}main.johp{grid-template-columns:1fr}.johp .spalte{border-right:0;border-bottom:1px solid #d6e2de;max-height:none}}
+.johp .p-sicher{background:#cfeedd;color:#0f4a2a;font-weight:600}.johp .p-ein_modell{background:#fff0cc;color:#523000}
+.johp .p-widerspruch{background:#fde2e1;color:#7f1d1d;font-weight:600}.johp .p-keine{background:#eef1f0;color:#5b726c}
+.johp .marke.gross{font-size:14px;padding:2px 8px}.johp .personen{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.johp li .marke{margin:2px 0}
