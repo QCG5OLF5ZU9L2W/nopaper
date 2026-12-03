@@ -172,7 +172,7 @@ async function oeffnen(id, still) {
   try { d = await api("dokument/" + id); } catch (e) { note(e.message, "error"); return; }
   if (S.offen !== id) return; // inzwischen anderes Dokument gewählt
   const car = d.sidecar;
-  S.fertig = !!(car && car.schema === d.meta.schema);
+  S.fertig = !!(car && car.schema === d.meta.schema && !d.meta.neu);
   const seiten = (car && car.seiten) || 1;
   if (wechsel) S.seite = 1;
   S.seiten = seiten;
@@ -200,11 +200,13 @@ async function oeffnen(id, still) {
       if (S.offen) oeffnen(S.offen);
     }}})]);
   let inhalt;
-  if (!S.fertig) inhalt = el("p", {text: "Noch nicht gelesen. Die Anzeige erscheint, sobald John fertig ist."});
+  const alt = !S.fertig && car && car.leser && Object.keys(car.leser).length;
+  if (!S.fertig && !alt) inhalt = el("p", {text: "Noch nicht gelesen. Die Anzeige erscheint, sobald John fertig ist."});
   else inhalt = el("div", {}, [
+    alt ? el("p", {class: "neu-hinweis", text: `Wird neu gelesen als ${S.liste.schemata[d.meta.schema] || d.meta.schema}. Angezeigt ist die letzte Lesung (${S.liste.schemata[car.schema] || car.schema}); sie wird ersetzt, sobald John fertig ist.`}) : null,
     el("p", {class: "codes", text: `Schema ${S.liste.schemata[car.schema] || car.schema} · Text: ${car.textquelle} · ${car.seiten} Seite(n) · ${car.dauer_s} s` +
       (car.hinweise && car.hinweise.length ? " · " + car.hinweise.join(", ") : "")}),
-    d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
+    d.person && !alt ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
       ({sicher: " – beide Modelle übernehmen dieselbe Person", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
     vergleich(car, d.abweichungen || [])]);

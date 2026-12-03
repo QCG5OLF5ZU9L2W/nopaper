@@ -569,7 +569,7 @@ def liste():
             continue
         meta = json_lesen(meta_path) or {}
         car = json_lesen(pfad(doc_id, ".johp.json"))
-        if car and car.get("schema") == meta.get("schema"):
+        if car and car.get("schema") == meta.get("schema") and not meta.get("neu"):
             status = "fertig"
         elif AKTUELL["id"] == doc_id:
             status = "liest"
@@ -606,10 +606,16 @@ def neu_lesen(doc_id, schema):
     if meta is None:
         raise ValueError("Dokument nicht gefunden.")
     meta["schema"] = schema
+    meta["neu"] = True  # P8: der alte Sidecar bleibt sichtbar, bis die neue Lesung fertig ist
     atomar(meta_path, json.dumps(meta, ensure_ascii=False).encode())
-    car = pfad(doc_id, ".johp.json")
-    if car.exists():
-        car.unlink()
+
+
+def lesung_fertig(doc_id):
+    """Nimmt die Markierung „wird neu gelesen“ zurück, nachdem der neue Sidecar geschrieben ist."""
+    meta_path = pfad(doc_id, ".meta.json")
+    meta = json_lesen(meta_path)
+    if meta and meta.pop("neu", None):
+        atomar(meta_path, json.dumps(meta, ensure_ascii=False).encode())
 
 
 def naechstes():
@@ -656,6 +662,7 @@ def verarbeiten(doc_id, heute=None):
            "schema": schema, "textquelle": quelle, "hinweise": hinweise, "leser": leser,
            "dauer_s": round(time.monotonic() - start, 1)}
     atomar(pfad(doc_id, ".johp.json"), json.dumps(car, ensure_ascii=False, indent=2).encode())
+    lesung_fertig(doc_id)
     codes = sorted({c for e in leser.values() for c in e["codes"] + ([e["fehler"]] if e["fehler"] else [])} | set(hinweise))
     print(f"johp: {doc_id} gelesen in {car['dauer_s']} s, Codes: {','.join(codes) or '-'}", flush=True)
     return car
@@ -677,6 +684,7 @@ def schritt():
         if pfad(doc_id, ".pdf").exists():
             atomar(pfad(doc_id, ".johp.json"), json.dumps({"kennung": SIDECAR, "schema": meta.get("schema"),
                    "leser": {}, "hinweise": ["LESEN_FEHLGESCHLAGEN"]}).encode())
+            lesung_fertig(doc_id)
     finally:
         AKTUELL["id"] = None
     return doc_id

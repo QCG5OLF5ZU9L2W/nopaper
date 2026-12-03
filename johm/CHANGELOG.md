@@ -11,6 +11,7 @@ Neueste Fassung zuerst. Die Nummern J1–J100 verweisen auf die Entscheidungen i
 
 - **Johp-Testseite in drei Spalten** (johp P5, Befund „die navigation ist unerträglich“): links Dokumentenliste mit Zählung über alle gelesenen Dokumente, Mitte Seitenbild, rechts Feldvergleich; jede Spalte scrollt für sich. Tasten ↑/↓ oder J/K für das Dokument, ←/→ für die Seite; abweichende Lesungen der beiden Modelle sind markiert; Upload beginnt direkt nach der Dateiauswahl. Im Browser gegen eine nachgestellte Schnittstelle geprüft.
 - **Johp: Anzeige „beide sicher“** (johp P7): je Dokument, ob beide Modelle dieselbe Person (Name, Vorname, Geburtsdatum) übernehmen, nur eines, verschiedene oder keine.
+- **Johp: Werte bleiben beim Neu-Lesen stehen** (johp P8): „Neu lesen“ zeigt die letzte Lesung mit Hinweis weiter an, bis die neue fertig ist.
 
 ## 0.10.58 (2026-12-03)
 

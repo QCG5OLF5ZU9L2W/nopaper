@@ -255,6 +255,13 @@ class Ordner(unittest.TestCase):
         # Neu lesen als Aufnahmebogen: Sidecar verworfen, Dokument wartet wieder.
         johp.neu_lesen(doc, "aufnahme")
         self.assertEqual(johp.liste()["dokumente"][0]["status"], "wartet")
+        # P8: die letzte Lesung bleibt sichtbar, bis die neue fertig ist
+        self.assertEqual(johp.dokument(doc)["sidecar"]["schema"], "ablage")
+        self.assertTrue(johp.dokument(doc)["meta"]["neu"])
+        johp.schritt()
+        self.assertEqual(johp.dokument(doc)["sidecar"]["schema"], "aufnahme")
+        self.assertNotIn("neu", johp.dokument(doc)["meta"])
+        self.assertEqual(johp.liste()["dokumente"][0]["status"], "fertig")
 
     @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext fehlt")
     def test_modell_fehlt(self):

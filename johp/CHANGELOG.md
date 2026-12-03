@@ -20,3 +20,4 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 
 - **Navigation in drei Spalten** (P5): Liste mit Zählung, Seitenbild, Feldvergleich; Tasten ↑/↓, J/K, ←/→; abweichende Lesungen markiert; Upload direkt nach der Dateiauswahl.
 - **Anzeige „beide sicher“** (P7): Stufe je Dokument (beide sicher, nur ein Modell, Widerspruch, keine Person) in Liste, Detail und Zählung.
+- **Werte bleiben beim Neu-Lesen stehen** (P8): die letzte Lesung bleibt mit Hinweis sichtbar, bis die neue fertig ist.

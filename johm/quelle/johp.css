@@ -28,3 +28,5 @@ main.johp{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(0,1.15fr
 .johp .p-widerspruch{background:#fde2e1;color:#7f1d1d;font-weight:600}.johp .p-keine{background:#eef1f0;color:#5b726c}
 .johp .marke.gross{font-size:14px;padding:2px 8px}.johp .personen{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
 .johp li .marke{margin:2px 0}
+.johp .neu-hinweis{background:#e8f0fb;color:#1d3f6e;border-left:4px solid #4a78b5;padding:6px 10px;border-radius:4px}
+.johp .veraltet .grid{opacity:.75}
