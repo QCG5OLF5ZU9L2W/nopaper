@@ -25,9 +25,9 @@ async function api(path, body) {
 }
 const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short"}) : "";
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
-const MARKE = {belegt: "im Text belegt", bildlesung: "zwei Bildlesungen (Handschrift?)", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
+const MARKE = {belegt: "im Text belegt", bildlesung: "am Bild gelesen, beide gleich", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
-const PERSON = {barcode: "Person: Barcode", sicher: "Person: beide sicher", bild: "Person: zwei Bildlesungen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
+const PERSON = {barcode: "Person: Barcode", sicher: "Person: beide sicher", bild: "Person: am Bild gelesen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
 
 // ---------------------------------------------------------------- Liste und Zählung
 function summe(docs) {
@@ -278,7 +278,7 @@ async function oeffnen(id, still) {
       el("button", {type: "button", class: d.meta.urteil === "falsch" ? "gewaehlt falsch" : "quiet", text: "✗ falsch", on: {click: () => bewerten(d.id, d.meta.urteil === "falsch" ? null : "falsch")}}),
       el("span", {class: "codes", text: d.meta.urteil ? "(nochmal klicken nimmt das Urteil zurück)" : "Taste S = stimmt, F = falsch"})]) : null,
     d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
-      ({barcode: " – aus dem Barcode des Formulars (Muster " + ((car.barcode || {}).muster || "?") + ")", sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – Teile nur am Bild gelesen (Handschrift?), bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
+      ({barcode: " – aus dem Barcode des Formulars (Muster " + ((car.barcode || {}).muster || "?") + ")", sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – nicht im Text, beide Modelle lesen gleich, bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
     barcodeBlock(car, d.barcode_abgleich || {}),
     vergleich(car, d.abweichungen || []),

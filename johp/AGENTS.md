@@ -281,3 +281,11 @@ Kostenträgerkennung (IK); Test mit den KBV-Beispielmustern (`Muster.zip`); weic
 Verantwortlichen: „kann man nicht einfach neu lesen? wegwerfen und neu laden klingt ziemlich
 aufwändig“). Verwirft alle Sidecars im Testordner; jedes Dokument wird mit seinem Schema neu
 gelesen. Die 72-Stunden-Frist zählt weiter ab dem Hochladen; Urteile in der Statistik bleiben.
+
+**Nachtrag 2026-12-03 (johm 0.10.68):** Auswertung der neu gelesenen Dokumente durch den
+Verantwortlichen (34 mit Qwen am Bild): 18 beide sicher, 8 zwei Bildlesungen, 3 ohne Person,
+5 verworfen. Vier davon zu Recht (die Modelle lesen Name oder Datum verschieden), eines zu Unrecht:
+Die Regel „Datum des Schreibens“ (3.4, `GEBURTSDATUM_IST_DOKUMENTDATUM`) prüfte die Wörter vor dem
+Datum ohne Wortgrenze, ein Name auf „-den“ galt als „den“. Jetzt nur ganze Wörter. Die Stufe
+„zwei Bildlesungen“ heißt in der Anzeige „am Bild gelesen“ (Befund: meist Druck, den die
+Texterkennung nicht schafft, nicht Handschrift); Codes und Sidecar bleiben gleich.

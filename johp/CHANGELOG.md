@@ -38,3 +38,8 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 ## 0.5.1 – mit johm 0.10.65 (2026-12-03)
 
 - **Alle neu lesen**: ein Knopf liest alle Dokumente im Testordner mit der aktuellen Fassung neu, ohne sie neu hochzuladen.
+
+## 0.5.2 – mit johm 0.10.68 (2026-12-03)
+
+- **Geburtsdatum nicht mehr fälschlich als Datum des Schreibens verworfen**: die Regel prüft nur noch ganze Wörter („den“, „vom“, „Datum“ …); ein Name auf „-den“ vor dem Geburtsdatum löste sie aus.
+- **Anzeige „am Bild gelesen“** statt „zwei Bildlesungen (Handschrift?)“.
