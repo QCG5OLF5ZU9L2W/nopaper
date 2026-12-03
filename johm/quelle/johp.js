@@ -147,6 +147,28 @@ function vergleich(car, abweichend) {
   return el("table", {class: "grid"}, [el("thead", {}, kopf), el("tbody", {}, [person, ...zeilen, codes])]);
 }
 
+// P8: die Werte, wie sie im Sidecar stehen (je Leser `werte`), zusätzlich zum Feldvergleich.
+function sidecarWerte(car) {
+  const leser = Object.keys(car.leser || {});
+  const flach = w => {
+    const out = {};
+    for (const [k, v] of Object.entries(w || {})) {
+      if (v && typeof v === "object") for (const [k2, v2] of Object.entries(v)) out[`${k}.${k2}`] = v2;
+      else out[k] = v;
+    }
+    return out;
+  };
+  const werte = Object.fromEntries(leser.map(k => [k, flach(car.leser[k].werte)]));
+  const schluessel = [];
+  for (const k of leser) for (const s of Object.keys(werte[k])) if (!schluessel.includes(s)) schluessel.push(s);
+  const zelle = v => el("td", {class: v == null ? "codes" : null}, el("code", {text: v == null ? "null" : String(v)}));
+  return el("div", {class: "sidecar"}, [
+    el("h3", {text: "Werte im Sidecar"}),
+    el("table", {class: "grid"}, [
+      el("thead", {}, el("tr", {}, [el("th", {text: "Schlüssel"}), ...leser.map(k => el("th", {text: LESER[k] || k}))])),
+      el("tbody", {}, schluessel.map(s => el("tr", {}, [el("td", {}, el("code", {text: s})), ...leser.map(k => zelle(werte[k][s]))])))])]);
+}
+
 function seiteZeigen(id) {
   const img = $("seitenbild");
   if (!img) return;
@@ -207,7 +229,8 @@ async function oeffnen(id, still) {
     d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
       ({sicher: " – beide Modelle übernehmen dieselbe Person", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
-    vergleich(car, d.abweichungen || [])]);
+    vergleich(car, d.abweichungen || []),
+    sidecarWerte(car)]);
   $("felder").replaceChildren(aktionen, inhalt);
   if (wechsel) $("felder").scrollTop = 0;
 }

@@ -20,3 +20,7 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 
 - **Navigation in drei Spalten** (P5): Liste mit Zählung, Seitenbild, Feldvergleich; Tasten ↑/↓, J/K, ←/→; abweichende Lesungen markiert; Upload direkt nach der Dateiauswahl.
 - **Anzeige „beide sicher“** (P7): Stufe je Dokument (beide sicher, nur ein Modell, Widerspruch, keine Person) in Liste, Detail und Zählung.
+
+## 0.3.0 – mit johm 0.10.60 (2026-12-03)
+
+- **Werte im Sidecar zusätzlich** (P8): Block unter dem Feldvergleich mit den übernommenen Werten je Modell, wie im Sidecar gespeichert.
