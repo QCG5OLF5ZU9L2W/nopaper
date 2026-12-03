@@ -7,6 +7,10 @@ Neueste Fassung zuerst. Die Nummern J1–J100 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.59 (2026-12-03)
+
+- **Johp-Testseite in drei Spalten** (johp P5, Befund „die navigation ist unerträglich“): links Dokumentenliste mit Zählung über alle gelesenen Dokumente, Mitte Seitenbild, rechts Feldvergleich; jede Spalte scrollt für sich. Tasten ↑/↓ oder J/K für das Dokument, ←/→ für die Seite; abweichende Lesungen der beiden Modelle sind markiert; Upload beginnt direkt nach der Dateiauswahl. Im Browser gegen eine nachgestellte Schnittstelle geprüft.
+
 ## 0.10.58 (2026-12-03)
 
 Auf Freigabe des Verantwortlichen („dann bau mal was“). Entscheidungen in `johp/AGENTS.md` (P3, P4). Nur offline geprüft; die Seite selbst lief nicht gegen den echten Mailarbeitsplatz.

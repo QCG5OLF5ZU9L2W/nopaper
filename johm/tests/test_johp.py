@@ -164,6 +164,21 @@ class Pruefung(unittest.TestCase):
         self.assertEqual(s["properties"]["patienten"]["items"]["required"][0], "nachname")
 
 
+class Vergleich(unittest.TestCase):
+    def test_abweichungen_und_zaehlung(self):
+        f = lambda p, g, st: {"pfad": p, "label": p, "gelesen": g, "uebernommen": g, "status": st, "code": ""}
+        car = {"leser": {"nuextract": {"felder": [f("absender", "Labor A", "belegt"), f("dokumentdatum", "2026-12-01", "belegt"),
+                                                  f("patient1.nachname", "Müller", "belegt"), f("x", None, "leer")]},
+                         "qwen": {"felder": [f("absender", "Labor B", "nicht_belegt"), f("dokumentdatum", "01.12.2026", "belegt"),
+                                             f("patient1.nachname", "MUELLER", "belegt"), f("x", "y", "modellangabe")]}}}
+        # gleiches Datum in anderer Schreibweise und Umlaut-Schreibweise zählen nicht als Abweichung
+        self.assertEqual(johp.abweichungen(car), ["absender"])
+        z = johp.zaehlung(car)
+        self.assertEqual(z["nuextract"], {"belegt": 3, "leer": 1, "verworfen": 0, "modellangabe": 0, "fehler": 0})
+        self.assertEqual(z["qwen"]["verworfen"], 1)
+        self.assertEqual(johp.abweichungen({"leser": {"qwen": car["leser"]["qwen"]}}), [])
+
+
 class Ordner(unittest.TestCase):
     def setUp(self):
         leeren()
@@ -215,7 +230,10 @@ class Ordner(unittest.TestCase):
         self.assertEqual(car["leser"]["nuextract"]["werte"]["patient"]["nachname"], "Musterfrau")
         self.assertIsNone(car["leser"]["qwen"]["werte"]["patient"])  # erfundener Nachname fällt durch
         self.assertIn("KEIN_PATIENT", car["leser"]["qwen"]["codes"])
-        self.assertEqual(johp.liste()["dokumente"][0]["status"], "fertig")
+        zeile = johp.liste()["dokumente"][0]
+        self.assertEqual(zeile["status"], "fertig")
+        self.assertEqual(set(zeile["zaehlung"]), {"nuextract", "qwen"})
+        self.assertIn("patient1.nachname", johp.dokument(doc)["abweichungen"])
         nu = [p for p in ANTWORTEN["payloads"] if p["model"] == "nuextract-test"][0]
         self.assertEqual([m["role"] for m in nu["messages"]], ["template", "instructions", "user"])
         qw = [p for p in ANTWORTEN["payloads"] if p["model"] == "qwen-test"][0]

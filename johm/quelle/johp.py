@@ -516,6 +516,31 @@ def leeren():
 AKTUELL = {"id": None}
 
 
+def vergleichswert(wert):
+    d = datum(wert)
+    return d.isoformat() if d else woerter(wert).strip()
+
+
+def abweichungen(car):
+    """Felder, in denen beide Leser einen Wert gelesen haben und die Werte verschieden sind (P5)."""
+    leser = [e for e in (car or {}).get("leser", {}).values() if e.get("felder")]
+    if len(leser) < 2:
+        return []
+    werte = [{f["pfad"]: f["gelesen"] for f in e["felder"] if f.get("gelesen")} for e in leser]
+    return sorted(p for p in set(werte[0]) & set(werte[1]) if vergleichswert(werte[0][p]) != vergleichswert(werte[1][p]))
+
+
+def zaehlung(car):
+    """Je Leser: wie viele Felder belegt, leer, verworfen (nicht belegt oder ungültig), nur Modell (P5)."""
+    out = {}
+    for key, e in (car or {}).get("leser", {}).items():
+        z = {"belegt": 0, "leer": 0, "verworfen": 0, "modellangabe": 0, "fehler": 1 if e.get("fehler") else 0}
+        for f in e.get("felder", []):
+            z["verworfen" if f["status"] in ("nicht_belegt", "ungueltig") else f["status"]] += 1
+        out[key] = z
+    return out
+
+
 def liste():
     rows = []
     for meta_path in ordner().glob("*.meta.json"):
@@ -534,9 +559,11 @@ def liste():
         if car:
             for leser in car.get("leser", {}).values():
                 codes += leser.get("codes", []) + ([leser["fehler"]] if leser.get("fehler") else [])
+        fertig = status == "fertig"
         rows.append({"id": doc_id, "name": meta.get("name", ""), "schema": meta.get("schema", "ablage"),
                      "hochgeladen": meta.get("hochgeladen"), "loeschen_ab": (meta.get("hochgeladen") or 0) + FRIST_S,
-                     "status": status, "codes": sorted(set(codes))})
+                     "status": status, "codes": sorted(set(codes)),
+                     "zaehlung": zaehlung(car) if fertig else {}, "abweichungen": len(abweichungen(car)) if fertig else 0})
     rows.sort(key=lambda r: r["hochgeladen"] or 0, reverse=True)
     return {"dokumente": rows, "ordner": str(ordner()), "frist_stunden": FRIST_S // 3600,
             "schemata": {k: v["titel"] for k, v in SCHEMATA.items()}}
@@ -546,7 +573,8 @@ def dokument(doc_id):
     meta = json_lesen(pfad(doc_id, ".meta.json"))
     if meta is None or not pfad(doc_id, ".pdf").exists():
         raise ValueError("Dokument nicht gefunden.")
-    return {"id": doc_id, "meta": meta, "sidecar": json_lesen(pfad(doc_id, ".johp.json"))}
+    car = json_lesen(pfad(doc_id, ".johp.json"))
+    return {"id": doc_id, "meta": meta, "sidecar": car, "abweichungen": abweichungen(car)}
 
 
 def neu_lesen(doc_id, schema):
