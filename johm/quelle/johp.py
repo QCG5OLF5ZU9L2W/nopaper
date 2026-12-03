@@ -480,24 +480,38 @@ def barcode_datum(s):
 
 
 def barcode_zerlegen(inhalt, heute=None):
-    """Inhalt eines PDF417 → Angaben der Person, oder None, wenn es kein Standardbarcode Typ 1/3 ist
-    (etwa der gekürzte Typ 2 ohne Namen)."""
+    """Inhalt eines PDF417 → Angaben der Person, oder None, wenn kein Name darin steht (etwa der gekürzte
+    Typ 2). Standardaufbau: Nachname an Feld 04. Muster 6 und 10 haben davor die Anforderungs-Ident
+    (Nachname an Feld 05) und nach der Kostenträgerkennung Kostenträgername und WOP (Handbuch BFB 3.4.1,
+    3.8.1; Befund 2026-12-03: zwei Muster 06 ohne Person). Deshalb wird der Name dort gesucht, wo zwei
+    Buchstabenfelder direkt vor einem achtstelligen Datum stehen, nur an Feld 04, 05 oder 06."""
     t = [x.strip() for x in str(inhalt).split("\t")]
-    if len(t) < len(BARCODE_FELDER) or not re.fullmatch(r"\d{2}", t[0]) or not re.fullmatch(r"\d{8}", t[5]) \
-            or not re.search(r"[^\W\d_]", t[3]) or not re.search(r"[^\W\d_]", t[4]):
+    if len(t) < 6 or not re.fullmatch(r"\d{2}", t[0]):
         return None
-    f = dict(zip(BARCODE_FELDER, t))
+    buchstaben = lambda x: bool(re.search(r"[^\W\d_]", x)) and not re.search(r"\d", x)
+    start = next((i for i in (3, 4, 5) if i + 2 < len(t) and buchstaben(t[i]) and buchstaben(t[i + 1])
+                  and re.fullmatch(r"\d{8}", t[i + 2])), None)
+    if start is None:
+        return None
     heute = heute or dt.date.today()
-    geb = barcode_datum(f["geburtsdatum"])
+    geb = barcode_datum(t[start + 2])
     if geb and not dt.date(1900, 1, 1) <= geb <= heute:
         geb = None
-    aus = barcode_datum(f["ausstellungsdatum"])
-    vnr = f["versichertennummer"].upper() or None
-    return {"muster": f["formularcode"] + f["ergaenzung"], "version": f["version"],
-            "nachname": f["nachname"], "vorname": f["vorname"], "geburtsdatum": geb.isoformat() if geb else None,
+    folge = t[start + 3:start + 10]
+    ik = next((x for x in folge[:3] if re.fullmatch(r"\d{9}", x)), None)
+    vnr = next((x.upper() for x in folge if re.fullmatch(r"[A-Za-z]\d{9}", x)), None)
+    if vnr is None and start == 3 and len(t) > 8:
+        vnr = t[8].upper() or None  # Standardaufbau: Feld 09, auch wenn es keine eGK-Nummer ist
+    aus = None
+    if start == 3 and len(t) > 14:
+        aus = barcode_datum(t[14])
+    elif start == 4 and t[0] == "06" and len(t) > 17:
+        aus = barcode_datum(t[17])
+    return {"muster": t[0] + (t[1] if len(t) > 1 else ""), "version": t[2] if len(t) > 2 else "",
+            "nachname": t[start], "vorname": t[start + 1], "geburtsdatum": geb.isoformat() if geb else None,
             "versichertennummer": vnr, "vnr_gueltig": bool(vnr and vnr_gueltig(vnr)),
-            "kostentraegerkennung": f["kostentraegerkennung"] or None,
-            "ausstellungsdatum": aus.isoformat() if aus else None}
+            "kostentraegerkennung": ik, "ausstellungsdatum": aus.isoformat() if aus else None,
+            "aufbau": "standard" if start == 3 else f"name_ab_feld_{start + 1:02d}"}
 
 
 def barcode_modul():

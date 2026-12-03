@@ -7,6 +7,10 @@ Neueste Fassung zuerst. Die Nummern J1–J106 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.69 (2026-12-03)
+
+- **Johp: Barcode von Muster 6 und 10** (Korrektur zu johp P11): Bei diesen Mustern steht vor dem Namen die Anforderungs-Ident, nach der Kostenträgerkennung Kostenträgername und WOP. Johp nahm den Standardaufbau an und verwarf solche Barcodes als „ohne Person“ (`BARCODE_OHNE_PERSON`). Jetzt wird der Name vor dem Geburtsdatum gesucht, Kennung und Versicherten-ID an ihrer Form erkannt.
+
 ## 0.10.68 (2026-12-03)
 
 - **Johp: Geburtsdatum nicht mehr fälschlich verworfen**: Die Regel „Datum des Schreibens“ sah das Wort vor dem Datum ohne Wortgrenze an; endete der Name davor auf „-den“, galt das Geburtsdatum als Datum des Schreibens (`GEBURTSDATUM_IST_DOKUMENTDATUM`), obwohl beide Modelle es gleich lasen. Jetzt zählen nur ganze Wörter.

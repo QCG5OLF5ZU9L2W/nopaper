@@ -289,3 +289,12 @@ Die Regel „Datum des Schreibens“ (3.4, `GEBURTSDATUM_IST_DOKUMENTDATUM`) pr�
 Datum ohne Wortgrenze, ein Name auf „-den“ galt als „den“. Jetzt nur ganze Wörter. Die Stufe
 „zwei Bildlesungen“ heißt in der Anzeige „am Bild gelesen“ (Befund: meist Druck, den die
 Texterkennung nicht schafft, nicht Handschrift); Codes und Sidecar bleiben gleich.
+
+**Nachtrag 2026-12-03 (johm 0.10.69, Korrektur zu P11):** Die Annahme in P11, Typ 3 habe immer
+dieselben ersten Felder wie Typ 1, stimmt nicht für jedes Muster. Muster 6 (und ähnlich 10) hat an
+Feld 04 die Anforderungs-Ident, der Nachname steht an Feld 05; nach der Kostenträgerkennung folgen
+Kostenträgername und WOP, die Versicherten-ID steht an Feld 12 (Handbuch BFB 3.4.1, 3.8.1).
+Befund des Verantwortlichen: zwei Muster 06 mit Barcode, beide `BARCODE_OHNE_PERSON`. Johp sucht den
+Namen jetzt dort, wo zwei Buchstabenfelder direkt vor einem achtstelligen Datum stehen (nur ab Feld
+04, 05 oder 06); Kostenträgerkennung und Versicherten-ID werden in den folgenden Feldern an ihrer
+Form erkannt. Im Sidecar zeigt `aufbau`, welcher Aufbau gefunden wurde.

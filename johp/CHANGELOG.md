@@ -43,3 +43,7 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 
 - **Geburtsdatum nicht mehr fälschlich als Datum des Schreibens verworfen**: die Regel prüft nur noch ganze Wörter („den“, „vom“, „Datum“ …); ein Name auf „-den“ vor dem Geburtsdatum löste sie aus.
 - **Anzeige „am Bild gelesen“** statt „zwei Bildlesungen (Handschrift?)“.
+
+## 0.5.3 – mit johm 0.10.69 (2026-12-03)
+
+- **Barcode von Muster 6 und 10 gelesen**: dort steht vor dem Namen die Anforderungs-Ident; bisher wurde der Barcode deshalb als „ohne Person“ verworfen.
