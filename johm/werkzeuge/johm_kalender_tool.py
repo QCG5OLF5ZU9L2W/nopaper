@@ -1,7 +1,7 @@
 """
 title: Praxiskalender (Johm)
 author: Praxis
-version: 3.7
+version: 3.8
 description: Liest den Nextcloud-Praxiskalender über Johm, trägt nach Bestätigung im Dialog Patientinnen und Patienten in freie Plätze ein und gibt Termine wieder frei.
 """
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -146,17 +146,28 @@ def day_link_of(items):
     return next((r.get("day_link") for r in items if r.get("day_link")), "")
 
 
+def day_links(groups):
+    """J100: one link per day to the day view in Nextcloud, for the chat text. Links from inside the table open in
+    a window that inherits Open WebUI's sandbox; Nextcloud then gets no session and Firefox hangs on its login page."""
+    seen = {}
+    for (day, _doctor, _kind), items in groups.items():
+        url = safe_url(day_link_of(items))
+        if url and day not in seen:
+            seen[day] = url
+    return "Nextcloud öffnen: " + " · ".join(f"[{day}]({url})" for day, url in seen.items()) if seen else ""
+
+
 def linked_lines(groups, free_only):
     if free_only:
-        return [f"{linked(day, day_link_of(items))} · {doctor} · {raster} " + ", ".join(linked(r["time"], r.get("link")) for r in items)
+        return [f"{linked(day, day_link_of(items))} · {doctor} · {raster} " + ", ".join(r["time"] for r in items)
                 for (day, doctor, raster), items in groups.items()]
-    return [f"{linked(day, r.get('day_link'))} {linked(r['time'], r.get('link'))} ({r['minutes']} Min) · {doctor} · {r['title'] or '(ohne Titel)'} · "
+    return [f"{linked(day, r.get('day_link'))} {r['time']} ({r['minutes']} Min) · {doctor} · {r['title'] or '(ohne Titel)'} · "
             + ("frei" if r["free"] else "belegt") for (day, doctor, _), items in groups.items() for r in items]
 
 
 def table_page(head, groups, free_only):
-    """J95: an HTML table for Open WebUI's Rich UI: every time opens its entry in Nextcloud in a new tab. None without
-    FastAPI (outside Open WebUI).
+    """J95: an HTML table for Open WebUI's Rich UI. None without FastAPI (outside Open WebUI). J100: no links in it;
+    the links to Nextcloud go into the chat text (day_links).
     J96: every row with free slots has a small form (time, name, phone). "Eintragen" sends a request to the chat
     (postMessage input:prompt:submit); the model calls termin_eintragen, which books only after the confirmation dialog."""
     try:
@@ -166,8 +177,8 @@ def table_page(head, groups, free_only):
     e = html.escape
 
     def a(text, url):
-        url = safe_url(url)
-        return f'<a href="{e(url)}" target="_blank" rel="noopener noreferrer">{e(text)}</a>' if url else e(text)
+        # J100: no links inside the sandboxed table (see day_links).
+        return e(text)
 
     def form(day, doctor, raster, times):
         if not times:
@@ -216,7 +227,7 @@ def table_page(head, groups, free_only):
             "div.f{margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}div.f input,div.f select,div.f button{font:inherit;padding:2px 6px}"
             "div.f input.n{min-width:12em}div.f input.p{width:9em}div.f input.e{width:13em}.m{color:#555}"
             "@media (prefers-color-scheme:dark){body{color:#ddd}td,th{border-color:#444}a{color:#7ab7ff}p,.m{color:#aaa}}"
-            f"</style></head><body><p>{e(head)} Klick auf eine Uhrzeit öffnet den Eintrag in Nextcloud. "
+            f"</style></head><body><p>{e(head)} Links zu Nextcloud stehen unter der Tabelle im Chat. "
             "Eintragen: Uhrzeit wählen, Name angeben, Telefon, SMS-Erinnerung und E-Mail nach Möglichkeit, „Eintragen“; John bucht nach der Bestätigung im Chat.</p><table>"
             + ("<tr><th>Tag</th><th>Behandler</th><th>Raster</th><th>Uhrzeiten</th></tr>" if free_only else
                "<tr><th>Tag</th><th>Behandler</th><th>Eintrag</th><th>Uhrzeit</th></tr>")
@@ -314,15 +325,18 @@ class Tools:
         if self.valves.tabelle:
             page = table_page(f"{head}, {result['count']} Einträge.{note}", groups, nur_frei)
             if page is not None:
-                # J95: the table with a link per slot is shown by Open WebUI itself; the model gets the plain list to answer from.
+                # J95: Open WebUI shows the table itself; the model gets the plain list to answer from.
+                # J100: the links to Nextcloud go into the chat text, outside the sandboxed table.
+                links = day_links(groups)
                 return page, (f"{head}, {result['count']} Einträge.{note}\n" + "\n".join(plain_lines(groups, nur_frei))
-                              + "\nDiese Einträge stehen dem Nutzer schon als Tabelle mit einem Link je Uhrzeit im Chat. Die Plätze nicht noch einmal"
+                              + "\nDiese Einträge stehen dem Nutzer schon als Tabelle im Chat. Die Plätze nicht noch einmal"
                                 " auflisten und keine eigene Tabelle bauen; nur kurz bestätigen oder Rückfragen beantworten. Nichts ergänzen."
-                                " Eintragen geht über den Link in Nextcloud; reservieren und Angebote per Mail nur im Mailarbeitsplatz.")
+                                " Eintragen geht über das Formular in der Tabelle; reservieren und Angebote per Mail nur im Mailarbeitsplatz."
+                              + (f"\nBeginne die Antwort mit genau dieser Zeile, unverändert mit allen Links:\n{links}" if links else ""))
         return (f"{head}, {result['count']} Einträge.{note}\n" + "\n".join(linked_lines(groups, nur_frei))
-                + "\nNur diese Einträge wiedergeben, nichts ergänzen. Jede Uhrzeit ist ein Link auf den Eintrag in Nextcloud, jedes Datum auf den Tag:"
+                + "\nNur diese Einträge wiedergeben, nichts ergänzen. Jedes Datum ist ein Link auf den Tag in Nextcloud:"
                   " die Zeilen mit allen Links unverändert übernehmen, keine Zeiten zu Spannen zusammenfassen."
-                  " Reservieren und buchen geht nur im Mailarbeitsplatz; eintragen geht auch direkt über den Link in Nextcloud.")
+                  " Reservieren und buchen geht nur im Mailarbeitsplatz; eintragen geht auch direkt in Nextcloud.")
 
     async def termin_eintragen(
         self,
