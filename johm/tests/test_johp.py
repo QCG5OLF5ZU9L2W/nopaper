@@ -101,6 +101,9 @@ class Pruefung(unittest.TestCase):
         # Das Datum des Schreibens ist kein Geburtsdatum (3.4).
         self.assertEqual(johp.pruefe_feld("geburtsdatum", "2026-12-01", TEXT, HEUTE)[2], "GEBURTSDATUM_IST_DOKUMENTDATUM")
         self.assertEqual(johp.pruefe_feld("geburtsdatum", "12.04.80", "geb. 12.04.80", HEUTE)[1], "belegt")
+        # Nur ganze Wörter: ein Name auf „-den“ vor dem Geburtsdatum ist kein „den“ (Befund bf712d, 2026-12-03).
+        self.assertEqual(johp.pruefe_feld("geburtsdatum", "12.04.1980", "Musterfrau Linden 12.04.1980", HEUTE)[1], "belegt")
+        self.assertEqual(johp.pruefe_feld("geburtsdatum", "12.04.1980", "Beispielstadt, den 12.04.1980", HEUTE)[2], "GEBURTSDATUM_IST_DOKUMENTDATUM")
         self.assertEqual(johp.pruefe_feld("termin", "2027-08-09", "ET: 09.08.2027", HEUTE)[1], "belegt")
 
     def test_auswahl_und_frei_sind_nur_modellangabe(self):

@@ -7,6 +7,11 @@ Neueste Fassung zuerst. Die Nummern J1–J106 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.68 (2026-12-03)
+
+- **Johp: Geburtsdatum nicht mehr fälschlich verworfen**: Die Regel „Datum des Schreibens“ sah das Wort vor dem Datum ohne Wortgrenze an; endete der Name davor auf „-den“, galt das Geburtsdatum als Datum des Schreibens (`GEBURTSDATUM_IST_DOKUMENTDATUM`), obwohl beide Modelle es gleich lasen. Jetzt zählen nur ganze Wörter.
+- **Johp: Anzeige „am Bild gelesen“** statt „zwei Bildlesungen (Handschrift?)“: meist ist es Druck, den nur die Texterkennung nicht schafft.
+
 ## 0.10.67 (2026-12-03)
 
 - **Mailverlauf zur geöffneten Mail** (J106): Unter der Originalmail steht zugeklappt „Verlauf mit dieser Adresse“ mit einem zarten Dreieck. Aufgeklappt zeigt johm alle Mails von und an die Absenderadresse aus allen Ordnern (auch Gesendet, „Erledigt“ und „Posteingang/erledigt“, Unterordner), ohne Spam, Papierkorb und Entwürfe, aus den letzten sechs Monaten, höchstens 50, die neueste zuerst, je mit Johns Statuszeile. Ein Klick klappt den Text einer Mail auf; nur lesen. Gesucht wird erst beim Aufklappen.

@@ -178,7 +178,7 @@ def datum(value):
 
 DATUM_IM_TEXT = re.compile(r"(?<!\d)(\d{1,2})\s?\.\s?(\d{1,2})\s?\.\s?(\d{4}|\d{2})(?!\d)")
 GEB = re.compile(r"(geb\.?|geboren|geburtsdatum|geb\.-?dat|geb\.\s*am|\*)\s*:?\s*$", re.I)
-SCHREIBEN = re.compile(r"(datum|den|vom|eingang|eingegangen|ausgestellt|untersuchung)\s*:?\s*$", re.I)
+SCHREIBEN = re.compile(r"\b(datum|den|vom|eingang|eingegangen|ausgestellt|untersuchung)\s*:?\s*$", re.I)
 
 
 def daten_im_text(text):
