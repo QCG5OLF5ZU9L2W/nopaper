@@ -276,3 +276,8 @@ Versichertennummer mit `vnr_gueltig`, Kostenträgerkennung, Ausstellungsdatum) u
 Auf `llm` vorher: `apt install python3-zxing-cpp python3-pil`. Noch offen: Prüfziffer der
 Kostenträgerkennung (IK); Test mit den KBV-Beispielmustern (`Muster.zip`); weiche Aufbereitung
 (Rotkanal in Graustufen) nur, wenn ein Lauf über viele Dokumente einen Gewinn zeigt.
+
+**Nachtrag 2026-12-03 (johm 0.10.65):** Knopf „Alle neu lesen“ über der Liste (Wunsch des
+Verantwortlichen: „kann man nicht einfach neu lesen? wegwerfen und neu laden klingt ziemlich
+aufwändig“). Verwirft alle Sidecars im Testordner; jedes Dokument wird mit seinem Schema neu
+gelesen. Die 72-Stunden-Frist zählt weiter ab dem Hochladen; Urteile in der Statistik bleiben.

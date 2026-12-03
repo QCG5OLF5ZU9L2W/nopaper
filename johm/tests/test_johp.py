@@ -262,6 +262,16 @@ class Ordner(unittest.TestCase):
         with self.assertRaises(ValueError):
             johp.pfad("../../etc/passwd", ".pdf")
 
+    def test_alle_neu_lesen(self):
+        a = johp.ablegen("a.pdf", pdf_mit_text(["Erstes Dokument"]), "ablage")
+        b = johp.ablegen("b.pdf", pdf_mit_text(["Zweites Dokument"]), "aufnahme")
+        for doc in (a, b):
+            johp.atomar(johp.pfad(doc, ".johp.json"), b"{}")
+        self.assertEqual(johp.alle_neu_lesen(), 2)
+        self.assertFalse(johp.pfad(a, ".johp.json").exists())
+        self.assertEqual(johp.json_lesen(johp.pfad(b, ".meta.json"))["schema"], "aufnahme")  # Schema bleibt
+        self.assertEqual({r["status"] for r in johp.liste()["dokumente"]}, {"wartet"})
+
     def test_72_stunden(self):
         alt = johp.ablegen("alt.pdf", b"%PDF-1.4 a", "ablage", jetzt=time.time() - 73 * 3600)
         neu = johp.ablegen("neu.pdf", b"%PDF-1.4 b", "ablage")
