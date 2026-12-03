@@ -199,7 +199,8 @@ el("send").onclick=()=>task(async()=>{
   if([...picks.values()].some(row=>row.preview)){notice("Vorschau: Der markierte Platz kann erst im Livebetrieb reserviert und versendet werden.");return;}
   if(!item || !text.trim()){notice("Bitte zuerst einen Antworttext eingeben.");return;}
   if(!confirm("Antwort jetzt an "+item.to+" senden?"+(picks.size?" Dabei "+picks.size+" Termin(e) reservieren"+([...picks.values()].some(p=>p.old)?" und den bisherigen Termin freigeben":"")+".":"")+(waitPick?" Auf die Nachrückliste: "+waitPick.label+".":"")))return;
-  const result=await api("send",{id:item.id,revision:item.revision,text,picks:[...picks.values()],waitlist:waitPick});
+  const first=earliest();
+  const result=await api("send",{id:item.id,revision:item.revision,text,picks:[...picks.values()].map(p=>({...p,deadline:first.deadline})),waitlist:waitPick});
   reset();
   notice(result.notice);
   try{await loadList();notice(result.notice);}catch{notice(result.notice+" Liste bitte aktualisieren.");}
@@ -245,11 +246,13 @@ function editableBase(){
   if(text.split(draftBlock).length!==2)throw new Error("Die Terminliste im Text wurde geändert. Bitte die Zeiten über die Terminschaltflächen wählen oder die letzte Textänderung rückgängig machen.");
   return text.replace(draftBlock,slotToken);
 }
+// J102: every slot has its own deadline; the offer takes the earliest of the chosen slots.
+function earliest(){return [...picks.values()].reduce((a,b)=>!a||b.deadline<a.deadline?b:a,null);}
 function applySlots(base,phrases){
   const rows=[...picks.values()].sort((a,b)=>a.index-b.index || a.start-b.start);
   const groups=new Set(rows.map(r=>r.index));
   const list=rows.map(r=>(groups.size>1?"["+String(r.index+1)+"] ":"")+"• "+r.label).join("\n");
-  draftBlock=list?phrases.offer+"\n"+list+"\n\n"+phrases.deadline:"";
+  draftBlock=list?phrases.offer+"\n"+list+"\n\n"+((earliest()||{}).deadlineLabel||phrases.deadline):"";
   let body=base.trim() || phrases.intro;
   if(list && phrases.salutation && /^(?:guten tag|hallo|hello|dear sir or madam)[,!]?(?:\n|$)/i.test(body)){
     body=body.replace(/^[^\n]+/,()=>phrases.salutation);
@@ -279,7 +282,7 @@ function clearCalendar(){
 function previewOffer(){
   const rows=[...picks.values()];
   const heading=rows.some(r=>r.preview)?"Vorschau der Terminauswahl":"Terminangebot beim Senden";
-  el("offerpreview").textContent=(rows.length?heading+":\n"+rows.map(r=>r.person+" · "+r.label).join("\n")+"\n"+rows[0].deadlineLabel:"")+(waitPick?(rows.length?"\n\n":"")+"Nachrückliste beim Senden: "+waitPick.label:"");
+  el("offerpreview").textContent=(rows.length?heading+":\n"+rows.map(r=>r.person+" · "+r.label).join("\n")+"\n"+earliest().deadlineLabel:"")+(waitPick?(rows.length?"\n\n":"")+"Nachrückliste beim Senden: "+waitPick.label:"");
   el("offerpreview").hidden=!rows.length&&!waitPick;
 }
 // J48: "Auf die Nachrückliste". Staff confirm type, practitioner, dates and name; written into VisitPlan when the reply is sent.
@@ -530,7 +533,7 @@ async function loadCalendar(source,days,override,double){
           if(selected && picks.size>=10){el("calstatus").textContent="Maximal zehn Plätze pro Angebot.";return;}
           let base;
           try{base=editableBase();}catch(e){notice(e.message);return;}
-          if(selected)picks.set(option.id,{id:option.id,index,days:result.days,deadline:result.deadline,deadlineLabel:result.draftPhrases.deadline,name:name.value.trim(),label:option.label,start:option.start,person:w.person,kind:w.kind,year:w.year,old:oldChoice,preview:!result.live,override:calOverride,double:calDouble,nr:nrBox.checked&&!nrLabel.hidden,note:extra.value.trim()});
+          if(selected)picks.set(option.id,{id:option.id,index,days:result.days,deadline:option.deadline||result.deadline,deadlineLabel:option.deadlineText||result.draftPhrases.deadline,name:name.value.trim(),label:option.label,start:option.start,person:w.person,kind:w.kind,year:w.year,old:oldChoice,preview:!result.live,override:calOverride,double:calDouble,nr:nrBox.checked&&!nrLabel.hidden,note:extra.value.trim()});
           else picks.delete(option.id);
           applySlots(base,result.draftPhrases);
           for(const b of buttons.get(option.id))b.setAttribute("aria-pressed",String(selected));
