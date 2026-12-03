@@ -150,6 +150,7 @@ Die MFA entscheidet und sendet. Das Modell bereitet vor.
 | `quelle/app.js`, `index.html`, `style.css` | Oberfläche |
 | `quelle/probe.py` | Prüfung der Konfiguration und der Kalenderrechte bei der Installation |
 | `quelle/anhaenge.py` | PDF-Anhänge einer Mail finden und für den Browser herausgeben (J47) |
+| `quelle/johp.py`, `johp_web.py`, `johp.html`, `johp.js`, `johp.css` | Johp-Testseite `/johp`: Dokumente hochladen, mit NuExtract und Qwen lesen, prüfen, Sidecar; Entscheidungen in `johp/AGENTS.md` (P3, P4) |
 | `quelle/nachruecker.py` | Nachrückliste von VisitPlan: Planungsdaten, Adresse der Liste, Eintrag schreiben und ändern, Fehlermeldungen (J48) |
 | `quelle/admin.py`, `admin.html`, `admin.js` | Einstellungen im Browser (J35): Überlagerung, Prüfung, Speichern, Kalender aus Nextcloud lesen |
 | `quelle/calendar.example.json`, `lesehilfe.json` | Beispielkonfiguration, Lesemerkmale |

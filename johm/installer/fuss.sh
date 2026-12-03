@@ -1,5 +1,7 @@
 (cd "$base"; sha256sum -c "$tmp/original.sha256") || { echo "Installierte Johm-Version weicht ab. Installation beendet."; exit 1; }
 if ! /usr/bin/python3 -c 'import icalendar' 2>/dev/null; then apt-get install -y python3-icalendar; fi
+# Johp-Testseite: liest PDFs mit poppler-utils und, bei Scans, Tesseract. Nichts wird nachinstalliert (neue Abhängigkeit nur nach Rücksprache).
+for prog in pdftotext pdftoppm pdfinfo tesseract; do command -v "$prog" >/dev/null || echo "Hinweis Johp: $prog fehlt (Paket poppler-utils bzw. tesseract-ocr-deu); die Testseite liest dann eingeschränkt."; done
 if [[ ! -e "$conf/lesehilfe.json" ]]; then install -m 0600 "$tmp/lesehilfe.json" "$conf/lesehilfe.json"; fi
 ln -s "$conf/lesehilfe.json" "$tmp/reading-rules"
 (cd / && CREDENTIALS_DIRECTORY="$tmp" PYTHONPATH="$tmp:$base" /usr/bin/python3 -B -c 'import reading;reading.rules()')
@@ -70,6 +72,8 @@ if [[ $mode == --check ]]; then echo "Leseprüfung erfolgreich. Kalenderkonfigur
 release="$target/$(sha256sum "$0" | cut -c1-24)"
 install -d -o root -g root -m 0755 "$target" "$release" "$(dirname "$drop")"
 for file in lesehilfe.json reading.py wording.py mail.py appointments.py caldav_slots.py desk.py outbound.py admin.py anhaenge.py nachruecker.py regelwerk.py app.js index.html admin.html admin.js style.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
+# Johp-Testseite (johp/AGENTS.md P3, P4).
+for file in johp.py johp_web.py johp.html johp.js johp.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
 # J40: which commit of main this release comes from.
 printf '%s\n' "$JOHM_COMMIT" > "$release/COMMIT"; chmod 0644 "$release/COMMIT"
 # Check the installed files with the actual service identity before stopping the running desk.
@@ -84,6 +88,8 @@ from pathlib import Path
 release, base = sys.argv[1:]
 sys.path[:0] = [release, base]
 for name in ("reading.py","wording.py","mail.py","desk.py", "appointments.py", "caldav_slots.py", "outbound.py", "admin.py", "anhaenge.py", "nachruecker.py", "regelwerk.py", "index.html", "admin.html", "admin.js", "style.css", "app.js"):
+    (Path(release) / name).read_bytes()
+for name in ("johp.py", "johp_web.py", "johp.html", "johp.js", "johp.css"):
     (Path(release) / name).read_bytes()
 import desk
 desk.make_app()

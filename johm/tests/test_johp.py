@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Offline-Tests der Johp-Testseite (johp/AGENTS.md P3, P4). Modelle sind Stellvertreter.
+Es werden ausschließlich erfundene Personen und Daten verwendet."""
+import ast
+import datetime as dt
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import types
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TMP = Path(tempfile.mkdtemp(prefix="johp-test-"))
+os.environ["STATE_DIRECTORY"] = str(TMP)
+ANTWORTEN = {}
+
+
+class Antwort:
+    def __init__(self, inhalt):
+        self.inhalt = inhalt
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def read(self, *args):
+        return json.dumps({"done": True, "message": {"content": json.dumps(self.inhalt)}}).encode()
+
+
+def modell(request, timeout=0):
+    payload = json.loads(request.data)
+    if payload["model"] in ANTWORTEN.get("fehlt", ()):
+        raise OSError("nicht erreichbar")
+    ANTWORTEN.setdefault("payloads", []).append(payload)
+    return Antwort(ANTWORTEN[payload["model"]])
+
+
+sys.path[:0] = [str(ROOT / "quelle")]
+sys.modules["mail"] = types.SimpleNamespace(HTTP=types.SimpleNamespace(open=modell), API="http://127.0.0.1:11435",
+                                            MODEL="qwen-test", SITE={"johp_nuextract": "nuextract-test"})
+import johp  # noqa: E402
+
+HEUTE = dt.date(2026, 12, 3)
+TEXT = """Labor Beispielstadt GmbH                       Datum: 01.12.2026
+Laborbefund
+Patientin: Musterfrau, Erika        geb. 12.04.1980
+Versichertennummer: A123456780
+Ergebnis siehe Anlage."""
+
+
+def pdf_mit_text(zeilen):
+    """Kleinste PDF mit Textebene, ohne fremde Bibliothek."""
+    inhalt = "BT /F1 11 Tf 50 780 Td 14 TL " + " ".join(
+        "(" + z.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ") '" for z in zeilen) + " ET"
+    objekte = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+               "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+               f"<< /Length {len(inhalt.encode('latin-1'))} >>\nstream\n{inhalt}\nendstream"]
+    out = b"%PDF-1.4\n"
+    stellen = []
+    for i, o in enumerate(objekte, 1):
+        stellen.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objekte) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{s:010d} 00000 n \n" for s in stellen).encode()
+    out += f"trailer\n<< /Size {len(objekte) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return out
+
+
+def leeren():
+    shutil.rmtree(TMP / "johp", ignore_errors=True)
+    ANTWORTEN.clear()
+
+
+class Pruefung(unittest.TestCase):
+    def test_woerter_ganz_und_umlaute(self):
+        self.assertTrue(johp.im_text("Müller", "Patient: MUELLER, Hans"))
+        self.assertTrue(johp.im_text("Erika", TEXT))
+        self.assertFalse(johp.im_text("Anna", "Patientin: Hanna Beispiel"))
+        self.assertFalse(johp.im_text("", TEXT))
+
+    def test_versichertennummer(self):
+        self.assertTrue(johp.vnr_gueltig("A123456780"))
+        self.assertFalse(johp.vnr_gueltig("A123456781"))
+        self.assertFalse(johp.vnr_gueltig("123456780"))
+        self.assertEqual(johp.pruefe_feld("vnr", "A123456781", TEXT, HEUTE)[2], "VERSICHERTENNUMMER_FORMAT")
+
+    def test_daten(self):
+        self.assertEqual(johp.pruefe_feld("geburtsdatum", "1980-04-12", TEXT, HEUTE)[:2], ("1980-04-12", "belegt"))
+        self.assertEqual(johp.pruefe_feld("geburtsdatum", "12.04.1980", TEXT, HEUTE)[:2], ("1980-04-12", "belegt"))
+        self.assertEqual(johp.pruefe_feld("geburtsdatum", "1981-04-12", TEXT, HEUTE)[2], "DATUM_NICHT_IM_TEXT")
+        self.assertEqual(johp.pruefe_feld("geburtsdatum", "2027-01-01", TEXT, HEUTE)[2], "GEBURTSDATUM_UNPLAUSIBEL")
+        # Das Datum des Schreibens ist kein Geburtsdatum (3.4).
+        self.assertEqual(johp.pruefe_feld("geburtsdatum", "2026-12-01", TEXT, HEUTE)[2], "GEBURTSDATUM_IST_DOKUMENTDATUM")
+        self.assertEqual(johp.pruefe_feld("geburtsdatum", "12.04.80", "geb. 12.04.80", HEUTE)[1], "belegt")
+        self.assertEqual(johp.pruefe_feld("termin", "2027-08-09", "ET: 09.08.2027", HEUTE)[1], "belegt")
+
+    def test_auswahl_und_frei_sind_nur_modellangabe(self):
+        self.assertEqual(johp.pruefe_feld(("auswahl", ["ja", "nein"]), "ja", "", HEUTE)[1], "modellangabe")
+        self.assertEqual(johp.pruefe_feld(("auswahl", ["ja", "nein"]), "vielleicht", "", HEUTE)[1], "ungueltig")
+        self.assertEqual(johp.pruefe_feld("frei", "Pollen", "", HEUTE)[1], "modellangabe")
+
+    def test_telefon_plz_email(self):
+        text = "Tel. 0151 / 234 567 89\n12345 Beispielstadt\nerika@example.org"
+        self.assertEqual(johp.pruefe_feld("telefon", "015123456789", text, HEUTE)[1], "belegt")
+        self.assertEqual(johp.pruefe_feld("telefon", "0151 2345 6780", text, HEUTE)[1], "nicht_belegt")
+        self.assertEqual(johp.pruefe_feld("plz", "12345", text, HEUTE)[1], "belegt")
+        self.assertEqual(johp.pruefe_feld("email", "Erika@example.org", text, HEUTE)[1], "belegt")
+
+    def test_ablage_eine_person(self):
+        roh = {"dokumentart": "laborbefund", "dokumentdatum": "2026-12-01", "absender": "Labor Beispielstadt GmbH",
+               "patienten": [{"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12",
+                              "versichertennummer": "A123456780", "patientennummer": None}]}
+        felder, werte, codes = johp.auswerten("ablage", roh, TEXT, HEUTE)
+        self.assertEqual(werte["patient"]["nachname"], "Musterfrau")
+        self.assertEqual(werte["patient"]["versichertennummer"], "A123456780")
+        self.assertEqual(codes, [])
+        self.assertIn("patient1.geburtsdatum", [f["pfad"] for f in felder])
+
+    def test_ablage_erfundener_name_und_mehrere(self):
+        roh = {"patienten": [{"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"},
+                             {"nachname": "Beispiel", "vorname": "Max", "geburtsdatum": "1975-01-01"}]}
+        _, werte, codes = johp.auswerten("ablage", roh, TEXT, HEUTE)
+        self.assertEqual(werte["patient"]["vorname"], "Erika")  # die zweite Person steht nicht im Text
+        text2 = TEXT + "\nPatient: Beispiel, Max geb. 01.01.1975"
+        _, werte, codes = johp.auswerten("ablage", roh, text2, HEUTE)
+        self.assertIsNone(werte["patient"])
+        self.assertIn("MEHRERE_PATIENTEN", codes)
+        _, werte, codes = johp.auswerten("ablage", {"patienten": []}, TEXT, HEUTE)
+        self.assertIn("KEIN_PATIENT", codes)
+
+    def test_aufnahme_pflicht(self):
+        _, werte, codes = johp.auswerten("aufnahme", {"vorname": "Erika", "nachname": "Musterfrau"}, TEXT, HEUTE)
+        self.assertIn("PFLICHTANGABE_FEHLT_GEBURTSDATUM", codes)
+
+    def test_modell_api(self):
+        self.assertEqual(johp.modell_api(), "http://127.0.0.1:11435")
+        johp.mail.SITE["johp_api"] = "http://127.0.0.1:11434/"
+        try:
+            self.assertEqual(johp.modell_api(), "http://127.0.0.1:11434")
+            johp.mail.SITE["johp_api"] = "https://fremd.example.org"
+            with self.assertRaisesRegex(ValueError, "JOHP_API_UNGUELTIG"):
+                johp.modell_api()
+        finally:
+            del johp.mail.SITE["johp_api"]
+
+    def test_schemata(self):
+        t = johp.nuextract_template("aufnahme")
+        self.assertEqual(t["geburtsdatum"], "date")
+        self.assertEqual(t["schwanger"], ["ja", "nein"])
+        self.assertEqual(t["allergien"], "string")
+        self.assertEqual(t["nachname"], "verbatim-string")
+        s = johp.qwen_schema("ablage")
+        self.assertEqual(s["properties"]["absender"]["type"], ["string", "null"])
+        self.assertIn(None, s["properties"]["dokumentart"]["enum"])
+        self.assertEqual(s["properties"]["patienten"]["items"]["required"][0], "nachname")
+
+
+class Ordner(unittest.TestCase):
+    def setUp(self):
+        leeren()
+
+    def test_ablegen_liste_loeschen(self):
+        with self.assertRaisesRegex(ValueError, "kein PDF"):
+            johp.ablegen("x.pdf", b"hallo", "ablage")
+        with self.assertRaisesRegex(ValueError, "Schema"):
+            johp.ablegen("x.pdf", b"%PDF-1.4", "fremd")
+        doc = johp.ablegen("Befund Ärztin.pdf", b"%PDF-1.4 erfunden", "aufnahme")
+        liste = johp.liste()["dokumente"]
+        self.assertEqual([(d["id"], d["name"], d["schema"], d["status"]) for d in liste],
+                         [(doc, "Befund Aerztin.pdf", "aufnahme", "wartet")])
+        self.assertEqual(oct((TMP / "johp").stat().st_mode & 0o777), "0o700")
+        johp.entfernen(doc)
+        self.assertEqual(johp.liste()["dokumente"], [])
+        with self.assertRaises(ValueError):
+            johp.pfad("../../etc/passwd", ".pdf")
+
+    def test_72_stunden(self):
+        alt = johp.ablegen("alt.pdf", b"%PDF-1.4 a", "ablage", jetzt=time.time() - 73 * 3600)
+        neu = johp.ablegen("neu.pdf", b"%PDF-1.4 b", "ablage")
+        self.assertEqual(johp.aufraeumen(), 1)
+        self.assertEqual([d["id"] for d in johp.liste()["dokumente"]], [neu])
+        self.assertFalse(johp.pfad(alt, ".pdf").exists())
+        self.assertEqual(johp.leeren(), 1)
+
+    def test_direkt_in_den_ordner(self):
+        (johp.ordner() / "scan 1.pdf").write_bytes(b"%PDF-1.4 x")
+        (johp.ordner() / "notiz.txt").write_text("x")
+        johp.uebernehmen()
+        liste = johp.liste()["dokumente"]
+        self.assertEqual([d["name"] for d in liste], ["scan 1.pdf"])
+        self.assertFalse((johp.ordner() / "scan 1.pdf").exists())
+
+    @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext fehlt")
+    def test_lesen_mit_beiden_modellen(self):
+        ANTWORTEN["nuextract-test"] = {"dokumentart": "laborbefund", "dokumentdatum": "2026-12-01", "absender": "Labor Beispielstadt GmbH",
+                                       "patienten": [{"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12",
+                                                      "versichertennummer": "A123456780", "patientennummer": None}]}
+        ANTWORTEN["qwen-test"] = {"dokumentart": "befund", "dokumentdatum": "01.12.2026", "absender": None,
+                                  "patienten": [{"nachname": "Mustermann", "vorname": "Erika", "geburtsdatum": "12.04.1980",
+                                                 "versichertennummer": None, "patientennummer": None}]}
+        doc = johp.ablegen("labor.pdf", pdf_mit_text(TEXT.splitlines()), "ablage")
+        self.assertEqual(johp.schritt(), doc)
+        car = johp.dokument(doc)["sidecar"]
+        self.assertEqual(car["kennung"], "johp-sidecar/1")
+        self.assertEqual(car["textquelle"], "pdf-text")
+        self.assertEqual(car["leser"]["nuextract"]["werte"]["patient"]["nachname"], "Musterfrau")
+        self.assertIsNone(car["leser"]["qwen"]["werte"]["patient"])  # erfundener Nachname fällt durch
+        self.assertIn("KEIN_PATIENT", car["leser"]["qwen"]["codes"])
+        self.assertEqual(johp.liste()["dokumente"][0]["status"], "fertig")
+        nu = [p for p in ANTWORTEN["payloads"] if p["model"] == "nuextract-test"][0]
+        self.assertEqual([m["role"] for m in nu["messages"]], ["template", "instructions", "user"])
+        qw = [p for p in ANTWORTEN["payloads"] if p["model"] == "qwen-test"][0]
+        self.assertEqual(qw["format"]["type"], "object")
+        # Neu lesen als Aufnahmebogen: Sidecar verworfen, Dokument wartet wieder.
+        johp.neu_lesen(doc, "aufnahme")
+        self.assertEqual(johp.liste()["dokumente"][0]["status"], "wartet")
+
+    @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext fehlt")
+    def test_modell_fehlt(self):
+        ANTWORTEN["fehlt"] = ("qwen-test",)
+        ANTWORTEN["nuextract-test"] = {"patienten": []}
+        doc = johp.ablegen("x.pdf", pdf_mit_text(["Nur ein Satz ohne Person, aber lang genug fuer die Textebene hier."]), "ablage")
+        johp.schritt()
+        car = johp.dokument(doc)["sidecar"]
+        self.assertEqual(car["leser"]["qwen"]["fehler"], "MODELL_NICHT_ERREICHBAR")
+        self.assertIn("KEIN_PATIENT", car["leser"]["nuextract"]["codes"])
+
+
+class Einbindung(unittest.TestCase):
+    def test_desk_bindet_johp_ein(self):
+        quelle = (ROOT / "quelle" / "desk.py").read_text(encoding="utf-8")
+        ast.parse(quelle)
+        self.assertIn("import johp_web", quelle)
+        self.assertIn("johp_web.attach(app)", quelle)
+        self.assertIn("if johp_web.mine(req.path):return await johp_web.guard(req,handler,identity,calendar_staff,HOSTS)", quelle)
+        ast.parse((ROOT / "quelle" / "johp_web.py").read_text(encoding="utf-8"))
+
+    def test_installer_liefert_dateien(self):
+        dateien = (ROOT / "installer" / "dateien.txt").read_text().split()
+        fuss = (ROOT / "installer" / "fuss.sh").read_text()
+        for name in ("johp.py", "johp_web.py", "johp.html", "johp.js", "johp.css"):
+            self.assertIn(name, dateien)
+            self.assertIn(name, fuss)
+
+    def test_kein_wert_im_protokoll(self):
+        quelle = (ROOT / "quelle" / "johp.py").read_text(encoding="utf-8")
+        for zeile in [z for z in quelle.splitlines() if "print(" in z]:
+            self.assertNotIn("werte", zeile)
+            self.assertNotIn("text", zeile.replace("johp:", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
