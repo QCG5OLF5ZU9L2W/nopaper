@@ -1,9 +1,10 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J100 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J100 und J102 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
+- **Kalender-Werkzeug abstrakt, jede Frage bekommt eine Antwort** (J102, 2026-12-03): weniger Text an das Modell bei großen Tabellen, Terminarten mit ihren Regeln aus `/admin` in jeder Antwort, Datumsabstände wie „30.10.2026 + 6W1T“ rechnet das Werkzeug, fachliche Fragen der MFA werden beantwortet. Bau freigegeben.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
