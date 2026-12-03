@@ -25,33 +25,55 @@ async function api(path, body) {
 }
 const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short"}) : "";
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
-const MARKE = {belegt: "im Text belegt", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
+const MARKE = {belegt: "im Text belegt", bildlesung: "zwei Bildlesungen (Handschrift?)", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
-const PERSON = {sicher: "Person: beide sicher", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
+const PERSON = {sicher: "Person: beide sicher", bild: "Person: zwei Bildlesungen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
 
 // ---------------------------------------------------------------- Liste und Zählung
 function summe(docs) {
-  const z = {}, pers = {sicher: 0, ein_modell: 0, widerspruch: 0, keine: 0};
+  const z = {}, pers = {sicher: 0, bild: 0, ein_modell: 0, widerspruch: 0, keine: 0};
   let abw = 0, fertig = 0;
   for (const d of docs) {
     if (d.status !== "fertig") continue;
     fertig++; abw += d.abweichungen || 0;
     if (d.person in pers) pers[d.person]++;
     for (const [k, w] of Object.entries(d.zaehlung || {})) {
-      z[k] = z[k] || {belegt: 0, leer: 0, verworfen: 0, modellangabe: 0, fehler: 0};
+      z[k] = z[k] || {belegt: 0, bildlesung: 0, leer: 0, verworfen: 0, modellangabe: 0, fehler: 0};
       for (const [s, n] of Object.entries(w)) z[k][s] = (z[k][s] || 0) + n;
     }
   }
   const box = $("summe");
+  const stat = statistikTabelle(S.liste && S.liste.statistik);
   if (!fertig) { box.replaceChildren(el("span", {text: "Noch nichts gelesen."})); return; }
   const spalten = [["belegt", "belegt"], ["leer", "leer"], ["verworfen", "verw."], ["modellangabe", "Modell"]];
+  if (Object.values(z).some(w => w.bildlesung)) spalten.splice(1, 0, ["bildlesung", "Bild"]);
   if (Object.values(z).some(w => w.fehler)) spalten.push(["fehler", "Fehler"]);
   const kopf = el("tr", {}, [el("th", {text: "Leser"}), ...spalten.map(([, t]) => el("th", {text: t}))]);
   const zeilen = Object.entries(z).map(([k, w]) => el("tr", {}, [el("td", {text: LESER[k] || k}),
     ...spalten.map(([s]) => el("td", {text: String(w[s] || 0)}))]));
   box.replaceChildren(el("div", {text: `${fertig} gelesen · ${abw} Feld(er) mit abweichender Lesung`}),
     el("div", {class: "personen"}, Object.entries(pers).map(([k, n]) => el("span", {class: "marke p-" + k, text: `${PERSON[k].replace("Person: ", "")} ${n}`}))),
-    el("table", {}, [el("thead", {}, kopf), el("tbody", {}, zeilen)]));
+    el("table", {}, [el("thead", {}, kopf), el("tbody", {}, zeilen)]), stat);
+}
+
+// P10: Erfolgsquote je Stufe aus den Urteilen „stimmt“/„falsch“, mit 95-%-Bereich (Clopper-Pearson).
+function statistikTabelle(st) {
+  if (!st) return null;
+  const pz = x => x == null ? "–" : (Math.round(x * 1000) / 10).toLocaleString("de-DE") + " %";
+  const zeilen = Object.entries(st).filter(([, w]) => w.geprueft).map(([k, w]) => el("tr", {}, [
+    el("td", {}, el("span", {class: "marke p-" + k, text: PERSON[k].replace("Person: ", "")})),
+    el("td", {text: `${w.richtig}/${w.geprueft}`}), el("td", {text: pz(w.quote)}), el("td", {text: w.unten == null ? "–" : `${Math.floor(w.unten * 100)}–${Math.ceil(w.oben * 100)} %`})]));
+  if (!zeilen.length) return el("div", {class: "statistik"}, "Erfolgsquote: noch keine Zuordnung bewertet.");
+  return el("div", {class: "statistik"}, [el("div", {text: "Erfolgsquote der Zuordnung (95-%-Bereich):"}),
+    el("table", {}, [el("thead", {}, el("tr", {}, ["Stufe", "richtig", "Quote", "Bereich"].map(t => el("th", {text: t})))), el("tbody", {}, zeilen)])]);
+}
+
+async function bewerten(id, urteil) {
+  try {
+    await api("bewerten/" + id, {urteil});
+    await laden();
+    oeffnen(id, true);
+  } catch (e) { note(e.message, "error"); }
 }
 
 async function laden() {
@@ -63,7 +85,7 @@ async function laden() {
   const docs = S.liste.dokumente;
   $("liste").replaceChildren(...docs.map(d => el("li", {"aria-current": String(d.id === S.offen), "data-id": d.id, on: {click: () => oeffnen(d.id)}}, [
     el("span", {class: "name", text: d.name}),
-    d.person ? el("span", {class: "marke p-" + d.person, text: PERSON[d.person]}) : null,
+    d.person ? el("span", {class: "marke p-" + d.person, text: PERSON[d.person] + (d.urteil === "richtig" ? " ✓" : d.urteil === "falsch" ? " ✗ falsch" : "")}) : null,
     el("span", {class: "info", text: [zeit(d.hochgeladen), S.liste.schemata[d.schema] || d.schema, STATUS[d.status] || d.status,
       d.abweichungen ? d.abweichungen + " abweichend" : null, d.codes.length ? d.codes.join(", ") : null].filter(Boolean).join(" · ")})])));
   if (!docs.length) $("liste").append(el("li", {class: "leer", text: "Noch keine Dokumente."}));
@@ -119,7 +141,7 @@ function leerAnzeigen() {
 
 function wertZelle(f) {
   if (!f) return el("td", {}, el("span", {class: "marke leer", text: "–"}));
-  const verworfen = f.gelesen != null && f.uebernommen == null && f.status !== "leer";
+  const verworfen = f.gelesen != null && f.uebernommen == null && !["leer", "bildlesung"].includes(f.status);
   return el("td", {}, [
     el("span", {class: "wert" + (verworfen ? " verworfen" : ""), text: f.gelesen == null ? "–" : f.gelesen}),
     el("span", {class: "marke " + f.status, title: f.code || "", text: MARKE[f.status] + (f.code && f.status !== "modellangabe" ? " · " + f.code : "")})]);
@@ -226,8 +248,13 @@ async function oeffnen(id, still) {
   else inhalt = el("div", {}, [
     el("p", {class: "codes", text: `Schema ${S.liste.schemata[car.schema] || car.schema} · Text: ${car.textquelle} · ${car.seiten} Seite(n) · ${car.dauer_s} s` +
       (car.hinweise && car.hinweise.length ? " · " + car.hinweise.join(", ") : "")}),
+    ["sicher", "bild", "ein_modell"].includes(d.person) ? el("div", {class: "row urteil"}, [
+      el("span", {text: "Zuordnung geprüft:"}),
+      el("button", {type: "button", class: d.meta.urteil === "richtig" ? "gewaehlt" : "quiet", text: "✓ stimmt", on: {click: () => bewerten(d.id, d.meta.urteil === "richtig" ? null : "richtig")}}),
+      el("button", {type: "button", class: d.meta.urteil === "falsch" ? "gewaehlt falsch" : "quiet", text: "✗ falsch", on: {click: () => bewerten(d.id, d.meta.urteil === "falsch" ? null : "falsch")}}),
+      el("span", {class: "codes", text: d.meta.urteil ? "(nochmal klicken nimmt das Urteil zurück)" : "Taste S = stimmt, F = falsch"})]) : null,
     d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
-      ({sicher: " – beide Modelle übernehmen dieselbe Person", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
+      ({sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – Teile nur am Bild gelesen (Handschrift?), bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
     vergleich(car, d.abweichungen || []),
     sidecarWerte(car)]);
@@ -248,6 +275,8 @@ document.addEventListener("keydown", e => {
   const k = e.key;
   if (k === "ArrowDown" || k === "j" || k === "J") { e.preventDefault(); naechstes(1); }
   else if (k === "ArrowUp" || k === "k" || k === "K") { e.preventDefault(); naechstes(-1); }
+  else if ((k === "s" || k === "S") && S.offen) { e.preventDefault(); bewerten(S.offen, "richtig"); }
+  else if ((k === "f" || k === "F") && S.offen) { e.preventDefault(); bewerten(S.offen, "falsch"); }
   else if (k === "ArrowRight") { e.preventDefault(); blaettern(1); }
   else if (k === "ArrowLeft") { e.preventDefault(); blaettern(-1); }
 });

@@ -174,7 +174,7 @@ class Vergleich(unittest.TestCase):
         # gleiches Datum in anderer Schreibweise und Umlaut-Schreibweise zählen nicht als Abweichung
         self.assertEqual(johp.abweichungen(car), ["absender"])
         z = johp.zaehlung(car)
-        self.assertEqual(z["nuextract"], {"belegt": 3, "leer": 1, "verworfen": 0, "modellangabe": 0, "fehler": 0})
+        self.assertEqual(z["nuextract"], {"belegt": 3, "bildlesung": 0, "leer": 1, "verworfen": 0, "modellangabe": 0, "fehler": 0})
         self.assertEqual(z["qwen"]["verworfen"], 1)
         self.assertEqual(johp.abweichungen({"leser": {"qwen": car["leser"]["qwen"]}}), [])
 
@@ -191,6 +191,56 @@ class Vergleich(unittest.TestCase):
         self.assertEqual(johp.einigkeit({"leser": {"nuextract": auf, "qwen": auf}}), "sicher")
         # Ein Leser mit Fehler (keine Werte) macht aus „beide“ höchstens „ein Modell“
         self.assertEqual(johp.einigkeit({"leser": {"nuextract": a, "qwen": {"werte": None, "fehler": "X"}}}), "ein_modell")
+
+
+class Handschrift(unittest.TestCase):
+    """P9: Werte, die nicht im Text stehen, zählen nur, wenn zwei Bildlesungen übereinstimmen."""
+    TEXT = "Aufnahmebogen\nName: ________  Vorname: ________  geb.: ________\nPraxis Beispiel"
+    ROH = {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"}
+
+    def test_ohne_gegenprobe_verworfen(self):
+        felder, werte, codes = johp.auswerten("aufnahme", self.ROH, self.TEXT, HEUTE)
+        self.assertIsNone(werte["nachname"])
+        self.assertIn("NICHT_IM_TEXT", codes)
+
+    def test_zwei_bildlesungen(self):
+        andere = {"nachname": "MUSTERFRAU", "vorname": "Erika", "geburtsdatum": "12.04.1980"}
+        felder, werte, codes = johp.auswerten("aufnahme", self.ROH, self.TEXT, HEUTE, bild=andere)
+        self.assertEqual((werte["nachname"], werte["geburtsdatum"]), ("Musterfrau", "1980-04-12"))
+        self.assertTrue(werte["aus_bild"])
+        self.assertEqual({f["pfad"]: f["status"] for f in felder}["vorname"], "bildlesung")
+        self.assertIn("ZWEI_BILDLESUNGEN", codes)
+        self.assertNotIn("PFLICHTANGABE_FEHLT_NACHNAME", codes)
+
+    def test_bildlesungen_verschieden(self):
+        andere = {"nachname": "Musterfran", "vorname": "Erika", "geburtsdatum": "1980-04-17"}
+        _, werte, _ = johp.auswerten("aufnahme", self.ROH, self.TEXT, HEUTE, bild=andere)
+        self.assertIsNone(werte["nachname"])
+        self.assertIsNone(werte["geburtsdatum"])
+        self.assertEqual(werte["vorname"], "Erika")
+
+    def test_pruefungen_gelten_weiter(self):
+        roh = dict(self.ROH, geburtsdatum="2030-01-01")
+        _, werte, codes = johp.auswerten("aufnahme", roh, self.TEXT, HEUTE, bild={"geburtsdatum": "2030-01-01"})
+        self.assertIsNone(werte["geburtsdatum"])
+        self.assertIn("GEBURTSDATUM_UNPLAUSIBEL", codes)
+
+    def test_nie_sicher(self):
+        a = {"werte": {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12", "aus_bild": True}}
+        b = {"werte": {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": a, "qwen": b}}), "bild")
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": b, "qwen": b}}), "sicher")
+
+
+class Statistik(unittest.TestCase):
+    def test_clopper_pearson(self):
+        u, o = johp.vertrauensbereich(14, 15)
+        self.assertAlmostEqual(u, 0.6805, places=3)
+        self.assertAlmostEqual(o, 0.9983, places=3)
+        u, o = johp.vertrauensbereich(15, 15)
+        self.assertAlmostEqual(u, 0.025 ** (1 / 15), places=4)
+        self.assertEqual(o, 1.0)
+        self.assertEqual(johp.vertrauensbereich(0, 0), (None, None))
 
 
 class Ordner(unittest.TestCase):
@@ -255,6 +305,44 @@ class Ordner(unittest.TestCase):
         # Neu lesen als Aufnahmebogen: Sidecar verworfen, Dokument wartet wieder.
         johp.neu_lesen(doc, "aufnahme")
         self.assertEqual(johp.liste()["dokumente"][0]["status"], "wartet")
+
+    @unittest.skipUnless(shutil.which("pdftotext") and shutil.which("pdftoppm"), "poppler fehlt")
+    def test_handschrift_mit_qwen_am_bild(self):
+        johp.mail.SITE["johp_qwen_bild"] = "qwen-test"
+        try:
+            ANTWORTEN["nuextract-test"] = {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"}
+            ANTWORTEN["qwen-test"] = {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "12.04.1980"}
+            doc = johp.ablegen("bogen.pdf", pdf_mit_text(Handschrift.TEXT.splitlines()), "aufnahme")
+            johp.schritt()
+            car = johp.dokument(doc)["sidecar"]
+            self.assertEqual(car["leser"]["qwen"]["lesart"], "bild+text")
+            self.assertEqual(car["leser"]["nuextract"]["werte"]["nachname"], "Musterfrau")
+            self.assertEqual(johp.einigkeit(car), "bild")
+            qw = [p for p in ANTWORTEN["payloads"] if p["model"] == "qwen-test"][0]
+            self.assertTrue(qw["messages"][-1]["images"])
+            self.assertIn("Texterkennung", qw["messages"][-1]["content"])
+        finally:
+            del johp.mail.SITE["johp_qwen_bild"]
+
+    @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext fehlt")
+    def test_bewerten_und_statistik(self):
+        person = {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12",
+                  "versichertennummer": None, "patientennummer": None}
+        ANTWORTEN["nuextract-test"] = {"patienten": [person]}
+        ANTWORTEN["qwen-test"] = {"patienten": [dict(person, geburtsdatum="12.04.1980")]}
+        doc = johp.ablegen("labor.pdf", pdf_mit_text(TEXT.splitlines()), "ablage")
+        johp.schritt()
+        self.assertEqual(johp.liste()["dokumente"][0]["person"], "sicher")
+        st = johp.bewerten(doc, "richtig")
+        self.assertEqual(st["sicher"], {**st["sicher"], "geprueft": 1, "richtig": 1, "quote": 1.0})
+        self.assertEqual(johp.liste()["dokumente"][0]["urteil"], "richtig")
+        gespeichert = json.loads((johp.ordner() / "bewertungen.json").read_text())
+        self.assertEqual(set(next(iter(gespeichert.values()))), {"stufe", "schema", "urteil", "zeit"})  # keine Inhalte
+        self.assertNotIn("Musterfrau", json.dumps(gespeichert))
+        johp.leeren()
+        self.assertEqual(johp.statistik()["sicher"]["geprueft"], 1)  # bleibt nach dem Löschen
+        with self.assertRaisesRegex(ValueError, "Urteil"):
+            johp.bewerten(doc, "vielleicht")
 
     @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext fehlt")
     def test_modell_fehlt(self):
