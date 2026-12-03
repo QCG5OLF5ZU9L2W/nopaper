@@ -472,6 +472,11 @@ class Suche(unittest.TestCase):
         self.assertEqual(A.signature_name("Danke!\nLiebe Grüße, Anna-Lena von Beispiel"), "Anna-Lena von Beispiel")
         self.assertEqual(A.signature_name("Liebe Grüße und ein schönen Tag!"), "")
         self.assertEqual(A.signature_name("Viele Grüße\nIhr Praxisteam"), "")
+        # J107: auch die Signatur nach „-- “ zählt.
+        self.assertEqual(A.signature_name("Termin bitte.\n\n-- \nErika Beispiel\nTel. 030 1234567"), "Erika Beispiel")
+        self.assertEqual(A.signed_name("Erika Beispiel", "Termin bitte.\n-- \nErika Beispiel"), "Erika Beispiel")
+        self.assertEqual(A.request_name({"person": "Absenderin", "signed": "Erika Beispiel"}), "Erika Beispiel")
+        self.assertEqual(A.request_name({"person": "Tochter", "signed": "Erika Beispiel"}), "")       # Termin für eine andere Person
         # Was das Modell als Namen liest, zählt nur, wenn es im eigenen Text steht (nicht im Zitat, nicht erfunden).
         self.assertEqual(A.signed_name("Erika Beispiel", mail), "Erika Beispiel")
         self.assertEqual(A.signed_name("Max Muster", mail), "")
@@ -2926,9 +2931,28 @@ class Antworten(unittest.TestCase):
         self.assertEqual(self.kalender[0], (self.M, "book", "Erika Beispiel", "0173 1234567", "nein"))
         self.assertNotIn(wording.DE["sms_ask"], self.bestaetigungen[0])
 
+    def test_name_und_nummer_aus_der_anfrage_beim_buchen(self):
+        # J107: leeres Formular, Absender ohne Anzeigenamen – Name und Nummer aus der Anfrage, keine Nachfrage.
+        self.angebot((self.M, 0))
+        with contextlib.closing(A.journal()) as db, db:
+            slot = json.loads(db.execute("SELECT slot FROM offer").fetchone()[0])
+            db.execute("UPDATE offer SET slot=?", (json.dumps(dict(slot, phone_mail="+49 151 2345678", name_mail="Erika Beispiel")),))
+        self.antwort("Ich bestätige den Termin.\n\nVor- und Nachname: \nTelefon: \nSMS-Erinnerung (ja/nein): nein", absender="patientin@example.org",
+                     betreff=f"Terminbestätigung [OK {self.M}]")
+        A.maintain(self.postfach)
+        self.assertEqual(self.kalender[0], (self.M, "book", "Erika Beispiel", "+49 151 2345678", "nein"))
+        self.assertNotIn(wording.DE["name_ask"], self.bestaetigungen[0])
+        self.assertTrue(any("Name aus der Anfrage" in h for h in self.hinweise()))
+
     def test_nummer_in_der_mail_erspart_die_frage(self):
         self.assertEqual(A.mail_phone("Periode vom 02.11.26-08.11.26.\nGrüße\nTelefonnummer: 0173 1234567"), "0173 1234567")
-        self.assertEqual(A.mail_phone("Tel. 0173 1234567 oder 030 1234567"), "")
+        # J107: mehrere Nummern – die eine Mobilnummer; die Signatur zählt mit, das Zitat nicht.
+        self.assertEqual(A.mail_phone("Tel. 0173 1234567 oder 030 1234567"), "0173 1234567")
+        self.assertEqual(A.mail_phone("Termin bitte.\n\n-- \nErika Beispiel\nTel. 030 1234567\nmobil +49 151 2345678"), "+49 151 2345678")
+        self.assertEqual(A.mail_phone("0151 2345678 oder 0172 7654321"), "")                     # zwei Mobilnummern: keine
+        self.assertEqual(A.mail_phone("Tel. 030 1234567, Büro 040 7654321"), "")                 # nur Festnetz: keine
+        self.assertEqual(A.mail_phone("Gern.\n> Tel. 0151 2345678"), "")                         # nur im Zitat
+        self.assertEqual(A.mail_phone("0151 2345678\n\nGrüße\n0151 2345678"), "0151 2345678")   # dieselbe Nummer zweimal
         self.assertTrue(A.phone_known({"to": "fremd@example.org", "original": "Telefonnummer: 0173 1234567"}))
 
     def test_bekannte_nummer_regeln(self):

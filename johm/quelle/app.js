@@ -471,7 +471,9 @@ async function loadCalendar(source,days,override,double){
     const starts=result.wishes.flatMap(w=>w.options.map(o=>o.start));
     calShown=starts.length?{first:Math.min(...starts),last:Math.max(...starts)}:null;
     // J69: week, window and call back for staff only; never in the draft.
-    const facts=[result.pregnancyInfo,result.callback&&result.callback.quote?"Rückruf erbeten („"+result.callback.quote+"“)"+(result.callback.phone?" · Telefon "+result.callback.phone+" ("+result.callback.source+")":" · keine Nummer bekannt"):"",result.medical?"Medizinische Frage („"+result.medical+"“) · John beantwortet sie nicht.":""].filter(Boolean);
+    const facts=[result.pregnancyInfo,result.callback&&result.callback.quote?"Rückruf erbeten („"+result.callback.quote+"“)"+(result.callback.phone?" · Telefon "+result.callback.phone+" ("+result.callback.source+")":" · keine Nummer bekannt"):"",result.medical?"Medizinische Frage („"+result.medical+"“) · John beantwortet sie nicht.":"",
+      // J107: what John takes from the request for the reply link and the booking.
+      result.fromRequest&&(result.fromRequest.name||result.fromRequest.phone)?"Aus der Anfrage übernommen: "+[result.fromRequest.name?"Name "+result.fromRequest.name:"",result.fromRequest.phone?"Telefon "+result.fromRequest.phone:""].filter(Boolean).join(" · "):""].filter(Boolean);
     el("calfacts").textContent=facts.join("\n");el("calfacts").hidden=!facts.length;
     // J92: a reservation John holds for this patient; staff book it here, the background books and confirms it.
     if((result.held||[]).length)el("wishes").append(heldView(result.held,source));
