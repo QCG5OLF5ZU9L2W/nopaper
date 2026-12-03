@@ -1,7 +1,7 @@
 """
 title: Praxiskalender (Johm)
 author: Praxis
-version: 3.6
+version: 3.7
 description: Liest den Nextcloud-Praxiskalender über Johm, trägt nach Bestätigung im Dialog Patientinnen und Patienten in freie Plätze ein und gibt Termine wieder frei.
 """
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -178,8 +178,8 @@ def table_page(head, groups, free_only):
         return (f'<div class=f data-day="{e(date)}" data-doctor="{e(doctor)}" data-raster="{e(raster.rstrip(":"))}">'
                 + (f"<select class=t>{options}</select>" if len(times) > 1 else f'<input type=hidden class=t value="{e(times[0])}">')
                 + '<input class=n placeholder="Vor- und Nachname" maxlength=80>'
-                  '<input class=p placeholder="Telefon" maxlength=30 inputmode=tel>'
-                  '<select class=s><option value="">SMS-Erinnerung?</option><option value=ja>SMS ja</option><option value=nein>SMS nein</option></select>'
+                  '<input class=p placeholder="Telefon (optional)" maxlength=30 inputmode=tel>'
+                  '<select class=s><option value="">SMS-Erinnerung offen</option><option value=ja>SMS ja</option><option value=nein>SMS nein</option></select>'
                   '<input class=e placeholder="E-Mail (optional)" maxlength=120 inputmode=email>'
                   '<button type=button>Eintragen</button><span class=m></span></div>')
     body = []
@@ -201,10 +201,9 @@ def table_page(head, groups, free_only):
         "var clean=function(v,re,max){return (v||'').replace(/\\s+/g,' ').trim().replace(re,'').slice(0,max)};"
         "var n=clean(f.querySelector('.n').value,/[^\\p{L}\\p{M} .'-]/gu,80),p=clean(f.querySelector('.p').value,/[^0-9+()\\/ -]/g,30),t=f.querySelector('.t').value,m=f.querySelector('.m'),s=f.querySelector('.s').value,e=clean(f.querySelector('.e').value,/[^A-Za-z0-9._%+@-]/g,120);"
         "if(n.split(' ').filter(Boolean).length<2){m.textContent=' Bitte Vor- und Nachnamen eingeben.';return;}"
-        "if(p.replace(/[^0-9]/g,'').length<5){m.textContent=' Bitte die Telefonnummer eingeben.';return;}"
-        "if(!s){m.textContent=' Bitte SMS-Erinnerung ja oder nein wählen.';return;}"
+        "if(p&&p.replace(/[^0-9]/g,'').length<5){m.textContent=' Die Telefonnummer ist zu kurz.';return;}"
         "if(e&&!/^[^@]+@[^@]+[.][A-Za-z]{2,}$/.test(e)){m.textContent=' Die E-Mail-Adresse stimmt nicht.';return;}"
-        "var d=f.dataset,text='Trage '+n+' am '+d.day+' um '+t+' Uhr bei '+d.doctor+' im Raster '+d.raster+' ein, Telefon '+p+', SMS-Erinnerung '+s+(e?', E-Mail '+e:'')+'.';"
+        "var d=f.dataset,text='Trage '+n+' am '+d.day+' um '+t+' Uhr bei '+d.doctor+' im Raster '+d.raster+' ein, Telefon '+(p||'keine')+', SMS-Erinnerung '+(s||'offen')+', E-Mail '+(e||'keine')+'.';"
         "window.parent.postMessage({type:'input:prompt:submit',text:text},'*');"
         "m.textContent=' Auftrag an den Chat geschickt. Bitte im Chat bestätigen.';b.disabled=true;});});"
         # Without same-origin Open WebUI cannot measure the embed; the page reports its height, also after a message appears.
@@ -218,7 +217,7 @@ def table_page(head, groups, free_only):
             "div.f input.n{min-width:12em}div.f input.p{width:9em}div.f input.e{width:13em}.m{color:#555}"
             "@media (prefers-color-scheme:dark){body{color:#ddd}td,th{border-color:#444}a{color:#7ab7ff}p,.m{color:#aaa}}"
             f"</style></head><body><p>{e(head)} Klick auf eine Uhrzeit öffnet den Eintrag in Nextcloud. "
-            "Eintragen: Uhrzeit wählen, Name, Telefon und SMS-Erinnerung angeben (E-Mail freiwillig), „Eintragen“; John bucht nach der Bestätigung im Chat.</p><table>"
+            "Eintragen: Uhrzeit wählen, Name angeben, Telefon, SMS-Erinnerung und E-Mail nach Möglichkeit, „Eintragen“; John bucht nach der Bestätigung im Chat.</p><table>"
             + ("<tr><th>Tag</th><th>Behandler</th><th>Raster</th><th>Uhrzeiten</th></tr>" if free_only else
                "<tr><th>Tag</th><th>Behandler</th><th>Eintrag</th><th>Uhrzeit</th></tr>")
             + "".join(body) + "</table>" + script + "</body></html>")
@@ -347,9 +346,9 @@ class Tools:
         :param uhrzeit: Uhrzeit wie gesagt, z. B. "13:00" oder "13 Uhr".
         :param arzt: Name der Ärztin oder des Arztes, falls genannt.
         :param art: Terminraster, falls genannt (Titel vor dem Doppelpunkt). Sonst leer.
-        :param telefon: Telefonnummer, falls genannt. Sonst leer.
-        :param sms: "ja" oder "nein", nur wenn eine SMS-Erinnerung ausdrücklich gewünscht oder abgelehnt wurde.
-        :param email: E-Mail-Adresse, falls genannt. Sonst leer.
+        :param telefon: Telefonnummer, falls genannt; "keine", wenn ausdrücklich keine angegeben wird. Sonst leer.
+        :param sms: "ja" oder "nein", wenn eine SMS-Erinnerung gewünscht oder abgelehnt wurde; "offen", wenn ausdrücklich offen. Sonst leer.
+        :param email: E-Mail-Adresse, falls genannt; "keine", wenn ausdrücklich keine angegeben wird. Sonst leer.
         """
         if not self.valves.johm_key:
             return "Das Kalender-Werkzeug ist nicht eingerichtet: In den Einstellungen des Werkzeugs fehlt der Schlüssel."
@@ -362,20 +361,28 @@ class Tools:
         except ValueError as error:
             return f"{error} Bitte Datum und Uhrzeit genauer angeben."
         # J97: what John asks for in his own bookings is asked here too, in Open WebUI, before anything is checked or written.
+        # J99: none of it is required. Every dialog may stay empty, and "keine"/"offen" in the order (the table sends
+        # these) counts as answered, so no dialog follows a table entry.
+        none = {"keine", "kein", "keine angabe", "ohne", "-", "–", "unbekannt", "nachreichen", "bitte nachreichen", "offen"}
+        told = lambda v: str(v or "").strip().casefold() in none
+        phone_told, email_told = told(telefon), told(email)
+        sms_told = str(sms or "").strip().casefold() in {"offen", "keine angabe", "-", "–", "unbekannt"}
+        telefon = "" if phone_told else str(telefon or "").strip()
+        email = "" if email_told else str(email or "").strip()
         async def ask(title, message, placeholder):
             answer = await __event_call__({"type": "input", "data": {"title": title, "message": message, "placeholder": placeholder}})
             return answer.strip() if isinstance(answer, str) else None
-        if not str(telefon or "").strip():
+        if not telefon and not phone_told:
             telefon = await ask("Telefonnummer", f"Telefonnummer von {name} (für Rückfragen und die SMS-Erinnerung). Leer lassen, wenn sie nachgereicht wird.", "z. B. 0151 2345678")
             if telefon is None:
                 return "Nichts eingetragen: Abfrage abgebrochen."
-        sms = {"ja": "ja", "j": "ja", "yes": "ja", "nein": "nein", "n": "nein", "no": "nein"}.get(str(sms or "").strip().casefold(), "")
-        if not sms:
-            answer = await ask("SMS-Erinnerung", f"Möchte {name} eine SMS-Erinnerung? Bitte „ja“ oder „nein“.", "ja oder nein")
+        sms = {"ja": "ja", "j": "ja", "yes": "ja", "nein": "nein", "n": "nein", "no": "nein", "keine": "nein", "kein": "nein"}.get(str(sms or "").strip().casefold(), "")
+        if not sms and not sms_told:
+            answer = await ask("SMS-Erinnerung", f"Möchte {name} eine SMS-Erinnerung? „ja“ oder „nein“, leer lassen = offen.", "ja oder nein")
             if answer is None:
                 return "Nichts eingetragen: Abfrage abgebrochen."
             sms = {"ja": "ja", "j": "ja", "nein": "nein", "n": "nein"}.get(answer.casefold(), "")
-        if not str(email or "").strip():
+        if not email and not email_told:
             email = await ask("E-Mail", f"E-Mail-Adresse von {name}, falls bekannt. Sonst leer lassen.", "name@example.org")
             if email is None:
                 return "Nichts eingetragen: Abfrage abgebrochen."
