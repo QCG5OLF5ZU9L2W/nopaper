@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking", "control_weeks")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -56,6 +56,9 @@ def validate(cfg):
     for key, low, high in (("default_days", 1, 1460), ("max_days_mfa", 1, 1460), ("hold_hours", 1, 120)):
         if type(cfg.get(key)) is not int or not low <= cfg[key] <= high:
             fail(f"{key}: Zahl zwischen {low} und {high} erwartet.")
+    # J109: how far the window of a check-up reaches back from the last day of its deadline.
+    if "control_weeks" in cfg and not (type(cfg["control_weeks"]) is int and 1 <= cfg["control_weeks"] <= 12):
+        fail("Kontrollfenster vor Fristende: Zahl zwischen 1 und 12 Wochen erwartet.")
     if cfg["default_days"] > cfg["max_days_mfa"]:
         fail("Der Suchzeitraum darf nicht größer sein als die Obergrenze für die MFA.")
     boxes = cfg.get("mailboxes")
