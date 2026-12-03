@@ -4,7 +4,7 @@ Neueste Fassung zuerst. Die Nummern J1–J103 verweisen auf die Entscheidungen i
 
 ## Entschieden, nicht gebaut
 
-- **Mail aus dem Chat von Open WebUI** (J105, 2026-12-03): Funktion `mail_senden` im Kalender-Werkzeug, an jede Adresse, gesendet nur nach Bestätigungsdialog mit Adresse, Betreff und Text. Offen: direkt senden oder nur Entwurf.
+- **Mail aus dem Chat von Open WebUI** (J105, 2026-12-03): Funktion `mail_senden` im Kalender-Werkzeug, an jede Adresse, nach dem Bestätigungsdialog mit Adresse, Betreff und Text sofort gesendet, kein Entwurf.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
