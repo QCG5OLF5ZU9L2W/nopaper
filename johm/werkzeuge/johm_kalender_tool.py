@@ -1,7 +1,7 @@
 """
 title: Praxiskalender (Johm)
 author: Praxis
-version: 3.8
+version: 3.9
 description: Liest den Nextcloud-Praxiskalender über Johm, trägt nach Bestätigung im Dialog Patientinnen und Patienten in freie Plätze ein und gibt Termine wieder frei.
 """
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -20,6 +20,9 @@ from pydantic import BaseModel, Field
 
 WEEKDAYS = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
 SHORT = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+# J104: above this many entries the model gets a summary per day instead of every line (the table still shows all).
+FULL_LIST = 60
+OFFSET = re.compile(r"(.+?)\s*([+-])\s*((?:\d{1,3}\s*(?:wochen|woche|wo|w|tagen|tage|tag|t|d)\s*)+)$")
 
 
 def monday(day):
@@ -38,6 +41,12 @@ def period(von, bis, today):
         t = re.sub(r"(woche|monat)n?\b", r"\1", t).replace("naechsten woche", "naechste woche")
         if not t:
             return None
+        m = OFFSET.fullmatch(t)
+        if m:
+            # J104: "30.10.2026 + 6W1T": the model says what it needs, the code does the arithmetic.
+            days = sum(int(n) * (7 if unit.startswith("w") else 1)
+                       for n, unit in re.findall(r"(\d{1,3})\s*(wochen|woche|wo|w|tagen|tage|tag|t|d)", m[3]))
+            return base_day(m[1].strip(), today) + dt.timedelta(days=days if m[2] == "+" else -days), None
         try:
             return dt.date.fromisoformat(t), None
         except ValueError:
@@ -99,6 +108,56 @@ def period(von, bis, today):
     if (end - start).days > 31:
         end = start + dt.timedelta(days=31)
     return start, end
+
+
+def base_day(text, today):
+    """J104: the date an offset counts from. Without a year the occurrence nearest to today (a last period lies behind)."""
+    m = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.?", text)
+    if m:
+        options = []
+        for year in (today.year - 1, today.year, today.year + 1):
+            try:
+                options.append(dt.date(year, int(m[2]), int(m[1])))
+            except ValueError:
+                pass
+        if not options:
+            raise ValueError(f"Datum nicht verstanden: {text}")
+        return min(options, key=lambda d: abs((d - today).days))
+    return period(text, "", today)[0]
+
+
+def computed(text):
+    """J104: whether a time given to the tool is a distance from a date, so the head line can show it."""
+    t = " ".join(str(text or "").casefold().split())
+    return bool(OFFSET.fullmatch(t))
+
+
+def kinds_line(kinds):
+    """J104: the practice's appointment types with their rasters and rules from /admin, for the model to choose from."""
+    parts = []
+    for k in kinds or []:
+        notes = [("Raster " + ", ".join(k.get("raster") or [])) if k.get("raster") else ""]
+        notes.append("Akut" if k.get("akut") else "")
+        notes.append(("Praxisregel: " + k["regel"]) if k.get("regel") else "")
+        parts.append(str(k.get("bezeichnung", "")) + " (" + "; ".join(n for n in notes if n) + ")")
+    return ("Terminarten der Praxis (art= Bezeichnung oder Raster): " + " · ".join(parts)) if parts else ""
+
+
+def summary_lines(groups, free_only):
+    """J104: per day, doctor and raster the number of slots with first and last time; booked entries only counted,
+    never with names. Keeps a full week from filling the model's context."""
+    if free_only:
+        return [f"{day} · {doctor} · {raster} {len(items)} frei, {items[0]['time']}–{items[-1]['time']}"
+                for (day, doctor, raster), items in groups.items()]
+    count = {}
+    for (day, doctor, _), items in groups.items():
+        for r in items:
+            c = count.setdefault((day, doctor), {"frei": 0, "belegt": 0, "ab": ""})
+            c["frei" if r["free"] else "belegt"] += 1
+            if r["free"] and not c["ab"]:
+                c["ab"] = r["time"]
+    return [f"{day} · {doctor}: {c['belegt']} belegt, {c['frei']} frei" + (f" (frei ab {c['ab']})" if c["ab"] else "")
+            for (day, doctor), c in count.items()]
 
 
 def one_day(text, today):
@@ -273,11 +332,12 @@ class Tools:
         """
         Liest den Terminkalender der Praxis aus Nextcloud. Für jede Frage nach freien oder belegten Praxisterminen
         dieses Werkzeug verwenden und keinen anderen Kalender. Zeitangaben so übergeben, wie sie gesagt wurden,
-        das Werkzeug rechnet sie selbst in Daten um.
-        :param von: Beginn: so wie gesagt, z. B. "übernächste Woche", "nächste Woche", "KW 3", "morgen", "Montag", "15.01." oder JJJJ-MM-TT. Leer bedeutet ab heute.
-        :param bis: Ende, nur wenn ausdrücklich genannt, sonst leer lassen. Eine Woche als Beginn umfasst schon die ganze Woche.
+        das Werkzeug rechnet sie selbst in Daten um, auch Abstände zu einem Datum. Die Antwort nennt die Terminarten
+        der Praxis mit ihren Regeln; welche Art und welcher Zeitraum zur Frage passen, entscheidest du.
+        :param von: Beginn: so wie gesagt, z. B. "übernächste Woche", "nächste Woche", "KW 3", "morgen", "Montag", "15.01." oder JJJJ-MM-TT; oder ein Abstand zu einem Datum, z. B. "30.10.2026 + 6W1T" (6 Wochen und 1 Tag danach), "+ 43 Tage", "- 2W". Leer bedeutet ab heute.
+        :param bis: Ende, nur wenn nötig, sonst leer lassen; auch als Abstand, z. B. "30.10.2026 + 8W". Eine Woche als Beginn umfasst schon die ganze Woche.
         :param arzt: Name der Ärztin oder des Arztes, z. B. "Dr. Beispiel" oder nur der Nachname. Leer für alle.
-        :param art: Terminraster, wie es im Kalendertitel vor dem Doppelpunkt steht. Leer lassen für alle Arten.
+        :param art: Terminart (Bezeichnung aus der Antwort des Werkzeugs) oder Terminraster, wie es im Kalendertitel vor dem Doppelpunkt steht. Leer lassen für alle Arten.
         :param nur_frei: true zeigt nur freie Plätze. false zeigt auch belegte Termine mit ihren Einträgen.
         """
         if not self.valves.johm_key:
@@ -315,28 +375,47 @@ class Tools:
                     "Läuft Open WebUI in Docker, erreicht es Johm unter 127.0.0.1 nicht.")
         span = f"{SHORT[first.weekday()]} {first:%d.%m.%Y} bis {SHORT[last.weekday()]} {last:%d.%m.%Y}"
         who = ", ".join(result.get("doctors") or []) if arzt else "alle Ärztinnen und Ärzte"
-        head = f"Heute ist {result.get('today', today.strftime('%d.%m.%Y'))}. Praxiskalender {span} · {who} · " + (
-            "nur freie Plätze" if nur_frei else "freie und belegte Einträge")
+        origin = ", ".join(f"{name} „{value}“" for name, value in (("von", von), ("bis", bis)) if computed(value))
+        head = (f"Heute ist {result.get('today', today.strftime('%d.%m.%Y'))}. Praxiskalender {span}"
+                + (f" (berechnet aus {origin})" if origin else "") + f" · {who} · "
+                + ("nur freie Plätze" if nur_frei else "freie und belegte Einträge") + (f" · Art {art}" if art else ""))
+        kinds = kinds_line(result.get("arten"))
+        answer = ("\nBeantworte alle Teile der Frage, auch fachliche; antworte nie leer."
+                  " Passt Terminart oder Zeitraum nicht zur Frage, rufe das Werkzeug mit passender Art und passendem Zeitraum erneut auf.")
         rows = result.get("rows") or []
         if not rows:
-            return head + ": keine passenden Einträge."
+            return head + ": keine passenden Einträge." + (f"\n{kinds}" if kinds else "") + answer
         note = " Die Liste ist gekürzt, bitte den Zeitraum verkleinern." if result.get("truncated") else ""
         groups = grouped(rows, nur_frei)
+        short = len(rows) > FULL_LIST
+        lines = summary_lines(groups, nur_frei) if short else None
+        about = (f"\nZusammenfassung je Tag (mehr als {FULL_LIST} Einträge); einzelne Uhrzeiten zeigt die Tabelle,"
+                 " oder das Werkzeug mit kürzerem Zeitraum erneut aufrufen.") if short else ""
         if self.valves.tabelle:
             page = table_page(f"{head}, {result['count']} Einträge.{note}", groups, nur_frei)
             if page is not None:
                 # J95: Open WebUI shows the table itself; the model gets the plain list to answer from.
                 # J100: the links to Nextcloud go into the chat text, outside the sandboxed table.
+                # J104: a summary above FULL_LIST entries, so the chat does not overflow the model's context.
                 links = day_links(groups)
-                return page, (f"{head}, {result['count']} Einträge.{note}\n" + "\n".join(plain_lines(groups, nur_frei))
+                return page, (f"{head}, {result['count']} Einträge.{note}" + (f"\n{kinds}" if kinds else "") + about + "\n"
+                              + "\n".join(lines or plain_lines(groups, nur_frei))
                               + "\nDiese Einträge stehen dem Nutzer schon als Tabelle im Chat. Die Plätze nicht noch einmal"
-                                " auflisten und keine eigene Tabelle bauen; nur kurz bestätigen oder Rückfragen beantworten. Nichts ergänzen."
+                                " auflisten und keine eigene Tabelle bauen."
                                 " Eintragen geht über das Formular in der Tabelle; reservieren und Angebote per Mail nur im Mailarbeitsplatz."
+                              + answer
                               + (f"\nBeginne die Antwort mit genau dieser Zeile, unverändert mit allen Links:\n{links}" if links else ""))
-        return (f"{head}, {result['count']} Einträge.{note}\n" + "\n".join(linked_lines(groups, nur_frei))
-                + "\nNur diese Einträge wiedergeben, nichts ergänzen. Jedes Datum ist ein Link auf den Tag in Nextcloud:"
+        if short:
+            links = day_links(groups)
+            return (f"{head}, {result['count']} Einträge.{note}" + (f"\n{kinds}" if kinds else "") + about + "\n"
+                    + "\n".join(lines) + (f"\n{links}" if links else "")
+                    + "\nDie Zusammenfassung wiedergeben, keine Uhrzeiten erfinden; für einzelne Uhrzeiten den Zeitraum verkleinern."
+                    + answer)
+        return (f"{head}, {result['count']} Einträge.{note}" + (f"\n{kinds}" if kinds else "") + "\n" + "\n".join(linked_lines(groups, nur_frei))
+                + "\nDie Einträge so wiedergeben, keine erfinden. Jedes Datum ist ein Link auf den Tag in Nextcloud:"
                   " die Zeilen mit allen Links unverändert übernehmen, keine Zeiten zu Spannen zusammenfassen."
-                  " Reservieren und buchen geht nur im Mailarbeitsplatz; eintragen geht auch direkt in Nextcloud.")
+                  " Reservieren und buchen geht nur im Mailarbeitsplatz; eintragen geht auch direkt in Nextcloud."
+                + answer)
 
     async def termin_eintragen(
         self,
