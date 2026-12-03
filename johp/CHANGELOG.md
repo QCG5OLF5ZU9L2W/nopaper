@@ -29,3 +29,8 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 
 - **Handschrift** (P9): Qwen liest mit `johp_qwen_bild` Seitenbild und Text; ein Wert, der nicht im Text steht, wird übernommen, wenn beide Modelle ihn am Bild gleich lesen (`ZWEI_BILDLESUNGEN`); solche Personen sind nie „beide sicher“.
 - **Erfolgsquote** (P10): Urteile „stimmt“/„falsch“ je Dokument (Tasten S/F), Quote und 95-%-Bereich je Stufe; die Urteile bleiben über die Löschung hinaus, ohne Inhalte.
+
+## 0.5.0 – mit johm 0.10.64 (2026-12-03)
+
+- **Barcode zuerst** (P11): PDF417 der Blankoformularbedruckung wird gelesen; liefert er Name, Vorname und Geburtsdatum, ist das die oberste Stufe „Barcode“, die Modelle werden dagegen abgeglichen. Braucht `python3-zxing-cpp` und `python3-pil`.
+- **Personalienfeld als Ausschnitt** (P12): beide Leser bekommen immer einen vergrößerten Ausschnitt oben links von Seite 1 (400 dpi), ohne Schwarzweiß-Aufbereitung.

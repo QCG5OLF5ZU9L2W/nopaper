@@ -27,11 +27,11 @@ const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "sh
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
 const MARKE = {belegt: "im Text belegt", bildlesung: "zwei Bildlesungen (Handschrift?)", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
-const PERSON = {sicher: "Person: beide sicher", bild: "Person: zwei Bildlesungen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
+const PERSON = {barcode: "Person: Barcode", sicher: "Person: beide sicher", bild: "Person: zwei Bildlesungen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
 
 // ---------------------------------------------------------------- Liste und Zählung
 function summe(docs) {
-  const z = {}, pers = {sicher: 0, bild: 0, ein_modell: 0, widerspruch: 0, keine: 0};
+  const z = {}, pers = {barcode: 0, sicher: 0, bild: 0, ein_modell: 0, widerspruch: 0, keine: 0};
   let abw = 0, fertig = 0;
   for (const d of docs) {
     if (d.status !== "fertig") continue;
@@ -170,6 +170,21 @@ function vergleich(car, abweichend) {
 }
 
 // P8: die Werte, wie sie im Sidecar stehen (je Leser `werte`), zusätzlich zum Feldvergleich.
+// P11: Barcode der Blankoformularbedruckung, mit Abgleich je Modell.
+function barcodeBlock(car, abgleich) {
+  const b = car.barcode;
+  if (!b) return null;
+  const zeilen = [["Nachname", b.nachname], ["Vorname", b.vorname], ["Geburtsdatum", b.geburtsdatum],
+    ["Versichertennummer", b.versichertennummer ? b.versichertennummer + (b.vnr_gueltig ? " (Prüfziffer stimmt)" : " (Prüfziffer falsch)") : null],
+    ["Kostenträgerkennung", b.kostentraegerkennung], ["Ausstellungsdatum", b.ausstellungsdatum]];
+  const urteil = v => v === true ? "dieselbe Person" : v === false ? "andere Person – Modell liegt falsch" : "keine Person übernommen";
+  return el("div", {class: "barcode"}, [
+    el("h3", {text: `Barcode · Muster ${b.muster} · Seite ${b.seite}`}),
+    el("table", {class: "grid"}, el("tbody", {}, zeilen.map(([k, v]) => el("tr", {}, [el("td", {text: k}),
+      el("td", {class: v == null ? "codes" : null}, el("code", {text: v == null ? "–" : String(v)}))])))),
+    el("p", {class: "codes", text: Object.entries(abgleich).map(([k, v]) => `${LESER[k] || k}: ${urteil(v)}`).join(" · ")})]);
+}
+
 function sidecarWerte(car) {
   const leser = Object.keys(car.leser || {});
   const flach = w => {
@@ -248,14 +263,15 @@ async function oeffnen(id, still) {
   else inhalt = el("div", {}, [
     el("p", {class: "codes", text: `Schema ${S.liste.schemata[car.schema] || car.schema} · Text: ${car.textquelle} · ${car.seiten} Seite(n) · ${car.dauer_s} s` +
       (car.hinweise && car.hinweise.length ? " · " + car.hinweise.join(", ") : "")}),
-    ["sicher", "bild", "ein_modell"].includes(d.person) ? el("div", {class: "row urteil"}, [
+    ["barcode", "sicher", "bild", "ein_modell"].includes(d.person) ? el("div", {class: "row urteil"}, [
       el("span", {text: "Zuordnung geprüft:"}),
       el("button", {type: "button", class: d.meta.urteil === "richtig" ? "gewaehlt" : "quiet", text: "✓ stimmt", on: {click: () => bewerten(d.id, d.meta.urteil === "richtig" ? null : "richtig")}}),
       el("button", {type: "button", class: d.meta.urteil === "falsch" ? "gewaehlt falsch" : "quiet", text: "✗ falsch", on: {click: () => bewerten(d.id, d.meta.urteil === "falsch" ? null : "falsch")}}),
       el("span", {class: "codes", text: d.meta.urteil ? "(nochmal klicken nimmt das Urteil zurück)" : "Taste S = stimmt, F = falsch"})]) : null,
     d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
-      ({sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – Teile nur am Bild gelesen (Handschrift?), bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
+      ({barcode: " – aus dem Barcode des Formulars (Muster " + ((car.barcode || {}).muster || "?") + ")", sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – Teile nur am Bild gelesen (Handschrift?), bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
+    barcodeBlock(car, d.barcode_abgleich || {}),
     vergleich(car, d.abweichungen || []),
     sidecarWerte(car)]);
   $("felder").replaceChildren(aktionen, inhalt);
