@@ -42,3 +42,9 @@
 .waitlist{border:1px dashed #c9d6d3;border-radius:6px;margin:.6em 0;padding:.4em .8em}.waitlist.highlight{border:2px solid #b8860b;background:#fff8e6}.waitlist label{display:inline-block;margin:.3em .8em .3em 0}.waitlist input,.waitlist select{margin-left:.3em}.waitlist button[aria-pressed=true]{background:#e0f0ea;font-weight:600}
 .waitlist.off{border-style:dotted;color:#5b6b68}
 .johnstatus{background:#e7f1fb;border-left:4px solid #2f6f9f;padding:.4em .7em;margin:.4em 0;font-weight:600}
+/* J106: Mailverlauf, zart und zugeklappt */
+.trail{margin:.2em 0 .8em}.trail>summary{font-weight:400;font-size:14px;color:#6b8a83;cursor:pointer;list-style-position:inside}.trail>summary::marker{color:#a9beb8;font-size:11px}
+.trailhint{font-size:13px;color:#6b8a83;margin:.3em 0}
+.trailrow{display:block;width:100%;text-align:left;background:white;color:#183e38;border:0;border-bottom:1px solid #e3ebe8;border-radius:0;padding:6px 4px;font-size:14px}
+.trailrow:hover{background:#f4f8f6}.trailrow.current{background:#eef6f3}.trailrow small{display:block;color:#5d7a73;font-size:12.5px}
+.trailtext{margin:0 0 .6em 10px;max-height:30vh;font-size:14px}

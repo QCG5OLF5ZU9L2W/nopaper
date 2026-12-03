@@ -17,6 +17,7 @@ import types
 import urllib.parse
 import unittest
 from email import policy
+from email.parser import BytesParser
 from email.message import EmailMessage
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -3616,6 +3617,83 @@ class ChatUebersicht(unittest.TestCase):
         self.assertEqual([r["title"] for r in frage(art="Schwangerschaft")["rows"]], ["Schw:"])   # Bezeichnung statt Raster
         self.assertEqual([r["title"] for r in frage(art="Schw")["rows"]], ["Schw:"])              # Raster wie bisher
         self.assertEqual([r["title"] for r in frage(art="vorsorge")["rows"]], ["Termin:"])
+
+
+class MailVerlauf(unittest.TestCase):
+    """J106: Verlauf mit der Absenderadresse aus allen Ordnern, nur lesend."""
+
+    def setUp(self):
+        import ast
+        baum = ast.parse((ROOT / "quelle" / "desk.py").read_text(encoding="utf-8"))
+        namen = ("trail_folders", "trail_address", "mail_trail", "received_at", "trail_mail")
+        teile = [n for n in baum.body if (isinstance(n, ast.FunctionDef) and n.name in namen)
+                 or (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in ("TRAIL", "TRAIL_SKIP", "TRAIL_NAMES") for t in n.targets))]
+        zeit = lambda tag: dt.datetime(2026, 12, tag, 10, 0)
+        def mail(von, an, betreff, mid, tag):
+            roh = f"From: {von}\r\nTo: {an}\r\nSubject: {betreff}\r\nMessage-ID: {mid}\r\n\r\nText {betreff}".encode()
+            return {"roh": roh, "zeit": zeit(tag)}
+        P = "Erika Beispiel <patientin@example.org>"
+        self.ordner = {
+            "INBOX": {1: mail(P, "praxis@example.org", "Terminwunsch", "<m1@x>", 3)},
+            "Gesendet": {2: mail("praxis@example.org", P, "Ihr Termin", "<m2@x>", 1)},
+            "Erledigt": {3: mail(P, "praxis@example.org", "Terminbestätigung [OK AAAAAAAAAA]", "<m3@x>", 2)},
+            "INBOX/erledigt": {4: mail(P, "praxis@example.org", "Terminbestätigung [OK AAAAAAAAAA]", "<m3@x>", 2),
+                               5: mail("andere-patientin@example.org", "praxis@example.org", "Fremd", "<m5@x>", 2)},
+            "Spam": {6: mail(P, "praxis@example.org", "Spam", "<m6@x>", 2)},
+            "Johns_Entwürfe": {7: mail("praxis@example.org", P, "Entwurf", "<m7@x>", 3)},
+        }
+        test = self
+
+        class Postfach:
+            aktuell = None
+
+            def list_folders(self):
+                flaggen = {"Spam": (b"\\Junk",), "Gesendet": (b"\\Sent",)}
+                return [(flaggen.get(n, ()), b"/", n) for n in test.ordner] + [((b"\\Trash",), b"/", "Papierkorb")]
+
+            def select_folder(self, name, readonly=False):
+                self.aktuell = name
+                return {b"UIDVALIDITY": 7}
+
+            def search(self, kriterien):
+                return list(test.ordner.get(self.aktuell, {}))         # der Server findet auch Teiltreffer der Adresse
+
+            def fetch(self, uids, teile):
+                feld = b"BODY[HEADER.FIELDS (FROM TO CC SUBJECT MESSAGE-ID)]"
+                return {u: {feld: test.ordner[self.aktuell][u]["roh"], b"INTERNALDATE": test.ordner[self.aktuell][u]["zeit"]} for u in uids}
+
+        @contextlib.contextmanager
+        def postfach():
+            yield Postfach(), {"username": "praxis@example.org"}, "Johns_Entwürfe"
+
+        ctx = {"revision": "r1", "sender": P, "mid": "<m1@x>"}
+        self.ns = {"re": __import__("re"), "time": time, "policy": policy, "BytesParser": BytesParser, "Conflict": RuntimeError,
+                   "mailbox": postfach, "context": lambda c, f, i: (None, ctx), "review_context": lambda *a: (None, ctx),
+                   "fetch_message": lambda c, uid: (BytesParser(policy=policy.default).parsebytes(test.ordner[c.aktuell][uid]["roh"]), "x"),
+                   "mailbody": lambda m: m.get_body(("plain",)).get_content(), "anhaenge": types.SimpleNamespace(names=lambda m: []),
+                   "appointments": types.SimpleNamespace(enabled=lambda: True, settings=lambda: {},
+                                                         mail_status=lambda src, mid, betreff: "John: gebucht" if "[OK" in betreff else ""),
+                   "print": lambda *a, **k: None}
+        exec(compile(ast.Module(body=teile, type_ignores=[]), "desk.py", "exec"), self.ns)
+
+    def test_verlauf_aus_allen_ordnern_ohne_spam_entwuerfe_und_teiltreffer(self):
+        zeilen = self.ns["mail_trail"]("5-1", "r1")
+        self.assertEqual([(z["subject"], z["folder"], z["way"], z["current"]) for z in zeilen],
+                         [("Terminwunsch", "Posteingang", "von", True),
+                          ("Terminbestätigung [OK AAAAAAAAAA]", "Erledigt", "von", False),   # doppelt in zwei Ordnern: einmal
+                          ("Ihr Termin", "Gesendet", "an", False)])
+        self.assertEqual(zeilen[1]["john"], "John: gebucht")
+        self.assertEqual(zeilen[0]["when"], "Do 03.12.2026 10:00")
+        with self.assertRaises(RuntimeError):
+            self.ns["mail_trail"]("5-1", "alt")                                          # Mail inzwischen geändert
+
+    def test_verlauf_mail_lesen_nur_mit_dieser_adresse(self):
+        zeilen = self.ns["mail_trail"]("5-1", "r1")
+        self.assertEqual(self.ns["trail_mail"]("5-1", "r1", zeilen[2]["ref"])["text"].strip(), "Text Ihr Termin")
+        with self.assertRaises(ValueError):
+            self.ns["trail_mail"]("5-1", "r1", "INBOX/erledigt\x007\x005")              # fremde Adresse
+        with self.assertRaises(ValueError):
+            self.ns["trail_mail"]("5-1", "r1", "Spam\x007\x006")                          # Ordner nicht im Verlauf
 
 
 class ChatEintragen(unittest.TestCase):
