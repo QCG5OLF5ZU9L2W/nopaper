@@ -278,7 +278,7 @@ async function oeffnen(id, still) {
       el("button", {type: "button", class: d.meta.urteil === "falsch" ? "gewaehlt falsch" : "quiet", text: "✗ falsch", on: {click: () => bewerten(d.id, d.meta.urteil === "falsch" ? null : "falsch")}}),
       el("span", {class: "codes", text: d.meta.urteil ? "(nochmal klicken nimmt das Urteil zurück)" : "Taste S = stimmt, F = falsch"})]) : null,
     d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
-      ({barcode: " – aus dem Barcode des Formulars (Muster " + ((car.barcode || {}).muster || "?") + ")", sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – Teile nur am Bild gelesen, beide Modelle gleich, bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
+      ({barcode: " – aus dem Barcode des Formulars (Muster " + ((car.barcode || {}).muster || "?") + ")", sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – nicht im Text, beide Modelle lesen gleich, bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
     barcodeBlock(car, d.barcode_abgleich || {}),
     vergleich(car, d.abweichungen || []),
