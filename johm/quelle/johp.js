@@ -125,6 +125,15 @@ async function hochladen() {
   if (erste) oeffnen(erste);
 }
 
+async function alleNeu() {
+  const b = $("alleneu");
+  if (!S.neuBestaetigt) { S.neuBestaetigt = true; b.textContent = "Wirklich alle neu lesen?"; setTimeout(() => { S.neuBestaetigt = false; b.textContent = "Alle neu lesen"; }, 5000); return; }
+  S.neuBestaetigt = false; b.textContent = "Alle neu lesen";
+  try { const r = await api("alle_neu", {}); note(`${r.neu} Dokument(e) werden neu gelesen.`, "info"); } catch (e) { note(e.message, "error"); }
+  await laden();
+  if (S.offen) oeffnen(S.offen);
+}
+
 async function leeren() {
   const b = $("leeren");
   if (!S.leerenBestaetigt) { S.leerenBestaetigt = true; b.textContent = "Wirklich alles löschen?"; setTimeout(() => { S.leerenBestaetigt = false; b.textContent = "Liste leeren"; }, 5000); return; }
@@ -299,4 +308,5 @@ document.addEventListener("keydown", e => {
 $("hoch").addEventListener("click", () => $("dateien").click());
 $("dateien").addEventListener("change", hochladen);
 $("leeren").addEventListener("click", leeren);
+$("alleneu").addEventListener("click", alleNeu);
 laden();

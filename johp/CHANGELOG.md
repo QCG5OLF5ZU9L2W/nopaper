@@ -34,3 +34,7 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 
 - **Barcode zuerst** (P11): PDF417 der Blankoformularbedruckung wird gelesen; liefert er Name, Vorname und Geburtsdatum, ist das die oberste Stufe „Barcode“, die Modelle werden dagegen abgeglichen. Braucht `python3-zxing-cpp` und `python3-pil`.
 - **Personalienfeld als Ausschnitt** (P12): beide Leser bekommen immer einen vergrößerten Ausschnitt oben links von Seite 1 (400 dpi), ohne Schwarzweiß-Aufbereitung.
+
+## 0.5.1 – mit johm 0.10.65 (2026-12-03)
+
+- **Alle neu lesen**: ein Knopf liest alle Dokumente im Testordner mit der aktuellen Fassung neu, ohne sie neu hochzuladen.

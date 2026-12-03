@@ -7,6 +7,10 @@ Neueste Fassung zuerst. Die Nummern J1–J103 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.65 (2026-12-03)
+
+- **Johp: Alle neu lesen**: Knopf über der Dokumentenliste; alle Dokumente im Testordner werden mit der aktuellen Fassung neu gelesen, jedes mit seinem Schema. Bisher ging das nur einzeln oder über Leeren und neu Hochladen.
+
 ## 0.10.64 (2026-12-03)
 
 - **Johp: Barcode zuerst** (johp P11): Formulare der Blankoformularbedruckung (etwa Muster 06, 39) tragen einen PDF417-Code mit Name, Vorname und Geburtsdatum. Johp liest ihn mit zxing-cpp; die Person aus dem Barcode ist die oberste Stufe „Barcode“, die Modelle werden dagegen abgeglichen. Neue Pakete auf `llm`: `python3-zxing-cpp`, `python3-pil`; fehlen sie, meldet der Installer es und Johp liest ohne Barcode.

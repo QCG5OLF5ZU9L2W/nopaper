@@ -835,6 +835,19 @@ def neu_lesen(doc_id, schema):
         car.unlink()
 
 
+def alle_neu_lesen():
+    """Alle Dokumente im Testordner noch einmal lesen, jedes mit seinem Schema (etwa nach einer neuen Fassung).
+    Die Sidecars werden verworfen; Urteile in der Statistik bleiben, bis ein neues kommt (wie neu_lesen)."""
+    n = 0
+    for meta_path in ordner().glob("*.meta.json"):
+        doc_id = meta_path.name[:-len(".meta.json")]
+        if ID.fullmatch(doc_id) and pfad(doc_id, ".pdf").exists():
+            meta = json_lesen(meta_path) or {}
+            neu_lesen(doc_id, meta.get("schema") if meta.get("schema") in SCHEMATA else "ablage")
+            n += 1
+    return n
+
+
 def naechstes():
     wartend = [r for r in liste()["dokumente"] if r["status"] == "wartet"]
     return min(wartend, key=lambda r: r["hochgeladen"] or 0)["id"] if wartend else None

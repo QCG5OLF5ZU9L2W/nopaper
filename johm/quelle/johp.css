@@ -34,3 +34,4 @@ main.johp{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(0,1.15fr
 .johp .urteil button{padding:3px 10px}.johp .urteil button.gewaehlt{background:#1b6156;color:#fff}.johp .urteil button.gewaehlt.falsch{background:#9b1c1c}
 .johp .p-barcode{background:#cfe3f7;color:#0b3558;font-weight:600}
 .johp .barcode{margin:.5rem 0;padding:.4rem .6rem;border:1px solid #9fc2e6;border-radius:6px;background:#f3f8fd}
+.johp .kopf{flex-wrap:wrap}
