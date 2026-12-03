@@ -836,9 +836,10 @@ NOT_A_NAME=re.compile(r"(?i)\b(praxis|team|ihr|ihre|familie|grüße|gruß|danke|
 def signature_name(text):
     """J83: first and last name in the line after the greeting ("Mit freundlichen Grüßen\nErika Muster") or behind it
     ("Liebe Grüße, Erika Muster"), from the writer's own text. Empty when no such line is there."""
-    lines=own_text(text).splitlines()
+    lines=signed_text(text).splitlines()
     for i,line in enumerate(lines):
-        if not GREETING.match(line):continue
+        # J107: the writer's signature counts, also when it starts with "-- ".
+        if not (GREETING.match(line) or line.strip()=="--"):continue
         behind=re.split(r"[,!]",line,maxsplit=1)
         candidates=([behind[1].strip()] if len(behind)>1 and behind[1].strip() else [])+[l.strip() for l in lines[i+1:i+5] if l.strip()][:2]
         for c in candidates:
@@ -850,7 +851,7 @@ def signed_name(value,text):
     """J83: the name the model read, only if it has two to four words and each stands as a whole word in the writer's own text."""
     words=re.findall(r"[^\W\d_][^\W\d_'’-]*(?:[-'’][^\W\d_]+)*",str(value or ""))
     if not 2<=len(words)<=4 or NOT_A_NAME.search(" ".join(words)):return ""
-    own=own_text(text).casefold()
+    own=signed_text(text).casefold()
     if not all(re.search(r"(?<![^\W\d_])"+re.escape(w.casefold())+r"(?![^\W\d_])",own) for w in words):return ""
     return " ".join(words)
 
@@ -1657,7 +1658,10 @@ def _search_timed(ctx,days,override,double,dav,watch):
         if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"],info["pregnancy"]!="none")
     callback=callback_of(ctx,dav,facts,int(today.timestamp()))
     watch.lap("Telefon, Rückruf")
-    return {"pregnancyInfo":preg["line"] if preg else "","callback":callback,"medical":facts.get("medical",""),"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
+    # J107: name and number John takes from the request (shown to staff only).
+    taken={"phone":mail_phone(ctx.get("original",""))}
+    if not display_name(ctx.get("to","") or ctx.get("sender","")):taken["name"]=next((request_name(w) for w in wants if request_name(w)),"")
+    return {"fromRequest":{k:v for k,v in taken.items() if v},"pregnancyInfo":preg["line"] if preg else "","callback":callback,"medical":facts.get("medical",""),"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
 
 def medical_sentence(cfg,lang,pregnant=False):
     link=str(cfg.get("pregnancy_info_url") or "").strip()
@@ -2132,12 +2136,12 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
         tag=f"[{groups.index(slot.get('wish_index',r['code']))+1}] " if tagged else ""
         line=words["line"].format(code=r["code"],purpose=slot.get("purpose",r["label"]),when=when,clinic=slot.get("doctor",slot["label"])).lstrip("• ")
         # J75: the prepared mail reads like a letter, with greeting, closing and the name.
-        link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",wording.polite(words,words["ok_body"].format(when=when),form(r["name"] or patient,slot.get("phone_mail","")).rstrip("\n"),r["name"] or patient))
+        link=mail_link(address,words["ok_subject"]+" [OK "+r["code"]+"]",wording.polite(words,words["ok_body"].format(when=when),form(r["name"] or patient or slot.get("name_mail",""),slot.get("phone_mail","")).rstrip("\n"),r["name"] or patient or slot.get("name_mail","")))
         extra=""
         if slot.get("nr") and not slot.get("pair"):
             # J51: one click gives both consents, the booking and offers of an earlier slot by mail.
             # Letters and spaces only: mail programs turn a "+" in a mailto subject into a space (seen 2026-12-01).
-            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",wording.polite(words,words["ok_body"].format(when=when),form(r["name"] or patient,slot.get("phone_mail","")).rstrip("\n"),r["name"] or patient))
+            nr=mail_link(address,words["ok_subject"]+" [OK NR "+r["code"]+"]",wording.polite(words,words["ok_body"].format(when=when),form(r["name"] or patient or slot.get("name_mail",""),slot.get("phone_mail","")).rstrip("\n"),r["name"] or patient or slot.get("name_mail","")))
             extra='<br><a href="'+e(nr,quote=True)+'">'+e(dict(wording.DE,**words)["ok_nr_link"])+"</a>"
         out.append("<li>"+e(tag+line)+'<br><a href="'+e(link,quote=True)+'">'+e(words["ok_link"])+"</a>"+extra+"</li>")
     out.append("</ul>")
@@ -2348,7 +2352,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                     if second.get("cal")!=s.get("cal") or second["start"]!=s["end"]:raise ValueError("Doppeltermin nicht mehr zusammenhängend. Bitte Termine neu suchen.")
                     s=dict(s,pair=second)
                 s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],note=notes[p["index"]],
-                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],phone_mail=mail_phone(ctx.get("original","")),fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_known","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
+                       nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],phone_mail=mail_phone(ctx.get("original","")),name_mail="" if display_name(msg["To"]) else request_name(w),fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_known","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 # J64: both halves carry the note; VisitPlan shows which half it is.
                 if s.get("pair"):s["note"]=" · ".join(x for x in (s["note"],"Doppeltermin 1/2") if x)
                 code=secrets.token_hex(5).upper()
@@ -2358,7 +2362,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                     (code,ctx["source"],json.dumps(s),label,name,recipient,msg["Message-ID"],now,deadline,"preparing",""))
                 # The calendar entry names a person staff can recognise: entered name, sender name, else the mail address.
                 from email.utils import parseaddr
-                shown=(name or wording.full_name(parseaddr(str(msg["To"]))[0]) or recipient)+" · "+purpose(p,w)
+                shown=(name or wording.full_name(parseaddr(str(msg["To"]))[0]) or s.get("name_mail") or recipient)+" · "+purpose(p,w)
                 try:digest=dav.change(s,code,"hold",name=shown,until=when,until_ts=deadline,email=recipient,note=s["note"])
                 except Exception:
                     mark(db,code,"manual")
@@ -2636,10 +2640,29 @@ def known_phone(dav,db,address,name,now):
     _phones[key]=(time.monotonic()+600,out)
     return out
 
+# J107: the writer's own text with her signature (it is hers too), without quoted history.
+QUOTE_ONLY=r"(?im)^\s*(?:>|Am .+schrieb|On .+wrote|Von:|From:|-----Original)"
+
+def signed_text(text):
+    return re.split(QUOTE_ONLY,str(text or ""),maxsplit=1)[0]
+
 def mail_phone(text):
-    """J71: the phone number the writer gave in this mail herself, exactly one, written so that it can be dialled."""
-    found=phones_in(own_text(str(text or "")))
-    return mobile_number(found[0])[0] if len(found)==1 else ""
+    """J71: the phone number the writer gave in this mail herself, written so that it can be dialled. J107: her signature
+    counts; with several numbers the one mobile number ("Tel. 030 … / mobil +49 15…"), never a guess between two."""
+    found={}
+    for v in phones_in(signed_text(text)):found.setdefault(re.sub(r"\D","",v).lstrip("0").removeprefix("49"),v)
+    if len(found)==1:return mobile_number(next(iter(found.values())))[0]
+    mobiles=[n for n,m in (mobile_number(v) for v in found.values()) if m]
+    return mobiles[0] if len(mobiles)==1 else ""
+
+def display_name(address):
+    """The display name of an address header, cleaned like every name (J107)."""
+    from email.utils import parseaddr
+    return " ".join(parseaddr(str(address or ""))[0].split())[:100]
+
+def request_name(w):
+    """J107: the name for a wish of the writer herself, from greeting or signature (J83); none for another person."""
+    return " ".join(str(w.get("signed") or "").split())[:100] if norm_name(w.get("person","")) in SELF else ""
 
 def phone_known(ctx):
     """J66: whether the reply to this mail can leave out the question for a phone number. Never raises. J71: also when
@@ -4290,7 +4313,7 @@ def maintain(mailbox):
                             sender_name=wording.full_name(senders[0].addresses[0].display_name or "")
                             for r in open_rows:
                                 if r["code"] not in staffed:continue
-                                patient=typed["name"] or r["name"] or sender_name
+                                patient=typed["name"] or r["name"] or sender_name or json.loads(r["slot"]).get("name_mail","")
                                 if not patient:patient=reserved_name(dav,r);nameless.add(r["code"])
                                 free[r["code"]]=("book",patient,typed["phone"],typed["sms"])
                             print("Buchung durch die MFA:",len(staffed),"Reservierung(en)",flush=True)
@@ -4301,7 +4324,7 @@ def maintain(mailbox):
                             unclear=[]
                             for r in open_rows:
                                 verb=direct.get(r["code"])
-                                patient=typed["name"] or r["name"] or sender_name
+                                patient=typed["name"] or r["name"] or sender_name or json.loads(r["slot"]).get("name_mail","")
                                 if verb=="NO":free[r["code"]]=("release","","","offen")
                                 elif verb=="OK":
                                     # J62: a confirmation by link is never held up by a missing name; the reservation's name stands.
@@ -4333,7 +4356,7 @@ def maintain(mailbox):
                                         if typed["phone"]:verdict=dict(verdict,phone=typed["phone"],sms=typed["sms"])
                                     for r in open_rows if verdict else []:
                                         action=verdict["decisions"].get(r["code"])
-                                        patient=verdict["name"] or r["name"] or sender_name
+                                        patient=verdict["name"] or r["name"] or sender_name or json.loads(r["slot"]).get("name_mail","")
                                         if action=="absagen":free[r["code"]]=("release","","","offen")
                                         elif action=="bestaetigen":
                                             if not patient:patient=reserved_name(dav,r);nameless.add(r["code"])   # J62
@@ -4403,6 +4426,8 @@ def maintain(mailbox):
                             words=s.get("receipt",wording.DE)
                             lines.append(words["booked"].format(name=cmd[1],when=when,clinic=s.get("doctor",s["label"])))
                             change_links.append((lines[-1],change_pairs(cfg,code,s,dav.zone,words)))
+                            if s.get("name_mail") and cmd[1]==s["name_mail"] and code not in nameless:
+                                with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+": Name aus der Anfrage (Gruß oder Signatur) übernommen. Bitte prüfen."))
                             if code in nameless:
                                 lines.append(dict(wording.DE,**words)["name_ask"])
                                 with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+" gebucht. In der Antwort stand kein Name; John hat den Namen aus der Reservierung übernommen. Bitte Namen prüfen."))
