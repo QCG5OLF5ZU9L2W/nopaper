@@ -105,6 +105,8 @@ async def api(req):
             await asyncio.to_thread(johp.neu_lesen, doc_id, p.get("schema"))
             wecken()
             return web.json_response({"ok": True})
+        if action == "bewerten":
+            return web.json_response(await asyncio.to_thread(johp.bewerten, doc_id, p.get("urteil")))
         if action == "loeschen":
             await asyncio.to_thread(johp.entfernen, doc_id)
             return web.json_response({"ok": True})
