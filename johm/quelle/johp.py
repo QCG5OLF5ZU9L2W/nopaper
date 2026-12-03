@@ -507,8 +507,13 @@ def barcode_zerlegen(inhalt, heute=None):
         aus = barcode_datum(t[14])
     elif start == 4 and t[0] == "06" and len(t) > 17:
         aus = barcode_datum(t[17])
+    nachname = t[start]
+    zusatz = {"06": (20, 21), "10": (22, 23)}.get(t[0]) if start == 4 else None  # Handbuch BFB 3.4.1, 3.8.1
+    if zusatz and len(t) > zusatz[1]:
+        teile = [x for x in (t[zusatz[0]], t[zusatz[1]]) if x and buchstaben(x)]
+        nachname = " ".join(teile + [nachname])
     return {"muster": t[0] + (t[1] if len(t) > 1 else ""), "version": t[2] if len(t) > 2 else "",
-            "nachname": t[start], "vorname": t[start + 1], "geburtsdatum": geb.isoformat() if geb else None,
+            "nachname": nachname, "vorname": t[start + 1], "geburtsdatum": geb.isoformat() if geb else None,
             "versichertennummer": vnr, "vnr_gueltig": bool(vnr and vnr_gueltig(vnr)),
             "kostentraegerkennung": ik, "ausstellungsdatum": aus.isoformat() if aus else None,
             "aufbau": "standard" if start == 3 else f"name_ab_feld_{start + 1:02d}"}
@@ -552,7 +557,7 @@ def barcode_person(car):
     b = (car or {}).get("barcode")
     if not b or not (b.get("nachname") and b.get("vorname") and b.get("geburtsdatum")):
         return None
-    return (woerter(b["nachname"]).strip(), woerter(b["vorname"]).strip(), b["geburtsdatum"])
+    return (namenskern(b["nachname"]), namenskern(b["vorname"]), b["geburtsdatum"])
 
 
 def barcode_abgleich(car):
@@ -682,13 +687,28 @@ def abweichungen(car):
     return sorted(p for p in set(werte[0]) & set(werte[1]) if vergleichswert(werte[0][p]) != vergleichswert(werte[1][p]))
 
 
+# Namensvorsätze, Namenszusätze und Titel: beim Vergleich zweier Personen zählt der Kern des Namens
+# („von Muster“ = „Muster“), denn ein Modell lässt den Vorsatz oft weg (Befund 2026-12-03, Widerspruch
+# wegen „von“). Vorname und Geburtsdatum müssen trotzdem gleich sein. Übernommen wird die volle Form.
+VORSATZ = {"von", "vom", "zu", "zum", "zur", "und", "van", "de", "den", "der", "di", "da", "du", "del", "della",
+           "le", "la", "ten", "ter", "freiherr", "freifrau", "freiin", "graf", "graefin", "baron", "baronin",
+           "dr", "prof", "med", "dipl"}
+
+
+def namenskern(wert):
+    t = woerter(wert).split()
+    while len(t) > 1 and t[0] in VORSATZ:
+        t.pop(0)
+    return " ".join(t)
+
+
 def person_von(werte):
     """Name, Vorname, Geburtsdatum der übernommenen Person (P6), sonst None."""
     w = werte or {}
     p = w.get("patient") if "patient" in w else w
     if not p or not (p.get("nachname") and p.get("vorname") and p.get("geburtsdatum")):
         return None
-    return (woerter(p["nachname"]).strip(), woerter(p["vorname"]).strip(), p["geburtsdatum"])
+    return (namenskern(p["nachname"]), namenskern(p["vorname"]), p["geburtsdatum"])
 
 
 def aus_bild(werte):

@@ -47,3 +47,7 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 ## 0.5.3 – mit johm 0.10.69 (2026-12-03)
 
 - **Barcode von Muster 6 und 10 gelesen**: dort steht vor dem Namen die Anforderungs-Ident; bisher wurde der Barcode deshalb als „ohne Person“ verworfen.
+
+## 0.5.4 – mit johm 0.10.71 (2026-12-03)
+
+- **Namensvorsatz kein Widerspruch mehr**: „von Muster“ und „Muster“ mit gleichem Vorname und Geburtsdatum sind dieselbe Person; übernommen wird die volle Form. Barcode von Muster 6/10 mit Vorsatzwort.

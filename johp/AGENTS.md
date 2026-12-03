@@ -298,3 +298,12 @@ Befund des Verantwortlichen: zwei Muster 06 mit Barcode, beide `BARCODE_OHNE_PER
 Namen jetzt dort, wo zwei Buchstabenfelder direkt vor einem achtstelligen Datum stehen (nur ab Feld
 04, 05 oder 06); Kostenträgerkennung und Versicherten-ID werden in den folgenden Feldern an ihrer
 Form erkannt. Im Sidecar zeigt `aufbau`, welcher Aufbau gefunden wurde.
+
+**Nachtrag 2026-12-03 (johm 0.10.71, Namensvorsatz):** Befund des Verantwortlichen: Widerspruch,
+weil NuExtract „von“ wegließ und Qwen es mitlas („Qwen hat recht“). Beim Vergleich zweier Personen
+(P7, Barcode-Abgleich P11) zählt jetzt der Kern des Nachnamens und Vornamens ohne führende
+Namensvorsätze, Namenszusätze und Titel (`VORSATZ`: von, vom, zu, van, de, der, ten, Freiherr, Graf,
+Dr., Prof. …); Vorname und Geburtsdatum müssen weiter gleich sein. Übernommen wird die volle Form.
+Der Abgleich zweier Bildlesungen (P9) bleibt streng. Im Barcode von Muster 6 und 10 werden
+Namenszusatz und Vorsatzwort (eigene Felder) vor den Nachnamen gesetzt. Für die Suche im AIS
+(P13, P14) gilt dasselbe: siehe dort.

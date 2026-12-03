@@ -393,6 +393,19 @@ class Barcode(unittest.TestCase):
         self.assertEqual((b["versichertennummer"], b["kostentraegerkennung"], b["ausstellungsdatum"]), ("A123456780", "101575519", "2026-12-01"))
         self.assertTrue(b["vnr_gueltig"])
 
+    def test_namensvorsatz(self):
+        # Befund 2026-12-03: NuExtract ohne „von“, Qwen mit „von“ – dieselbe Person, kein Widerspruch.
+        p = {"werte": {"patient": {"nachname": "Muster", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
+        q = {"werte": {"patient": {"nachname": "von Muster", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": p, "qwen": q}}), "sicher")
+        r = {"werte": {"patient": {"nachname": "von Muster", "vorname": "Erik", "geburtsdatum": "1980-04-12"}}}
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": p, "qwen": r}}), "widerspruch")
+        self.assertEqual(johp.namenskern("Dr. von der Muster"), "muster")
+        self.assertEqual(johp.namenskern("von"), "von")  # nie leer
+        m6 = ["06", "", "05", "", "Muster", "Erika", "19800412", "", "101575519", "Kasse", "38", "A123456780",
+              "1", "00", "00", "123456789", "987654321", "20261201", "W", "", "", "von"] + [""] * 19
+        self.assertEqual(johp.barcode_zerlegen("\t".join(m6), HEUTE)["nachname"], "von Muster")
+
     def test_stufe_barcode_geht_vor(self):
         p = {"werte": {"patient": {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
         q = {"werte": {"patient": {"nachname": "Mustermann", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
