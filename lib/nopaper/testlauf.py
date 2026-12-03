@@ -104,7 +104,7 @@ def aufraeumen(cfg: Config) -> None:
 
 def testlauf(cfg: Config, als: str = "auto", ki: llm.Ollama | None = None,
              ocr_text=None, seite_als_bild=None) -> Path:
-    ki = ki or llm.Ollama(cfg.ollama_url, cfg.num_ctx, cfg.ollama_timeout)
+    ki = ki or llm.Ollama(cfg.ollama_url, cfg.num_ctx, cfg.ollama_timeout, cfg.kontext_fest)
     ocr_text = ocr_text or ocr.ocr_text
     seite_als_bild = seite_als_bild or ocr.seite_als_bild
     ein = cfg.test / "eingang"

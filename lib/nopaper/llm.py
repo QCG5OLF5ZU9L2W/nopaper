@@ -18,9 +18,10 @@ class OllamaNichtErreichbar(Exception):
 
 
 class Ollama:
-    def __init__(self, url: str, num_ctx: int = 8192, timeout: int = 1800):
+    def __init__(self, url: str, num_ctx: int = 8192, timeout: int = 1800, fest: dict[str, int] | None = None):
         self.url = url.rstrip("/")
         self.num_ctx = num_ctx
+        self.fest = dict(fest or {})
         self.timeout = timeout
         self._think_ok: dict[str, bool] = {}
         self._stufe: dict[str, int] = {}
@@ -29,7 +30,10 @@ class Ollama:
         """Kontext fuer diesen Aufruf (E79): Ein Modell faellt nicht unter eine Stufe zurueck, die es schon
         einmal gebraucht hat – sonst laedt Ollama es bei jedem Wechsel zwischen kleinen und mittleren
         Dokumenten neu. Gemerkt wird nur bis 16.384; ein einzelnes sehr langes Dokument soll nicht dauerhaft
-        den grossen Kontext (und damit den Grafikspeicher) belegen."""
+        den grossen Kontext (und damit den Grafikspeicher) belegen.
+        E86: Modelle aus modelle.kontext_fest bekommen immer genau ihren festen Wert."""
+        if model in self.fest:
+            return self.fest[model]
         ctx = max(int(verlangt), self._stufe.get(model, 0))
         if ctx <= 16384:
             self._stufe[model] = ctx
