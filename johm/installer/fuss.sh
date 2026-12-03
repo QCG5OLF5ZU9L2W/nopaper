@@ -2,6 +2,7 @@
 if ! /usr/bin/python3 -c 'import icalendar' 2>/dev/null; then apt-get install -y python3-icalendar; fi
 # Johp-Testseite: liest PDFs mit poppler-utils und, bei Scans, Tesseract. Nichts wird nachinstalliert (neue Abhängigkeit nur nach Rücksprache).
 for prog in pdftotext pdftoppm pdfinfo tesseract; do command -v "$prog" >/dev/null || echo "Hinweis Johp: $prog fehlt (Paket poppler-utils bzw. tesseract-ocr-deu); die Testseite liest dann eingeschränkt."; done
+/usr/bin/python3 -c 'import zxingcpp, PIL' 2>/dev/null || echo "Hinweis Johp: python3-zxing-cpp oder python3-pil fehlt; Barcodes der Formulare (P11) werden nicht gelesen."
 if [[ ! -e "$conf/lesehilfe.json" ]]; then install -m 0600 "$tmp/lesehilfe.json" "$conf/lesehilfe.json"; fi
 ln -s "$conf/lesehilfe.json" "$tmp/reading-rules"
 (cd / && CREDENTIALS_DIRECTORY="$tmp" PYTHONPATH="$tmp:$base" /usr/bin/python3 -B -c 'import reading;reading.rules()')
