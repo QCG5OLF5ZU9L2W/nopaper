@@ -43,7 +43,7 @@ function summe(docs) {
     }
   }
   const box = $("summe");
-  const stat = statistikTabelle(S.liste && S.liste.statistik);
+  const stat = el("div", {}, [statistikTabelle(S.liste && S.liste.statistik), leserTabelle(S.liste && S.liste.statistik_leser)]);
   if (!fertig) { box.replaceChildren(el("span", {text: "Noch nichts gelesen."})); return; }
   const spalten = [["belegt", "belegt"], ["leer", "leer"], ["verworfen", "verw."], ["modellangabe", "Modell"]];
   if (Object.values(z).some(w => w.bildlesung)) spalten.splice(1, 0, ["bildlesung", "Bild"]);
@@ -62,15 +62,26 @@ function statistikTabelle(st) {
   const pz = x => x == null ? "–" : (Math.round(x * 1000) / 10).toLocaleString("de-DE") + " %";
   const zeilen = Object.entries(st).filter(([, w]) => w.geprueft).map(([k, w]) => el("tr", {}, [
     el("td", {}, el("span", {class: "marke p-" + k, text: PERSON[k].replace("Person: ", "")})),
-    el("td", {text: `${w.richtig}/${w.geprueft}`}), el("td", {text: pz(w.quote)}), el("td", {text: w.unten == null ? "–" : `${Math.floor(w.unten * 100)}–${Math.ceil(w.oben * 100)} %`})]));
+    el("td", {text: `${w.richtig}/${w.geprueft}`}), el("td", {text: pz(w.quote)}), el("td", {class: "bereich", text: w.unten == null ? "–" : `${Math.floor(w.unten * 100)}–${Math.ceil(w.oben * 100)} %`})]));
   if (!zeilen.length) return el("div", {class: "statistik"}, "Erfolgsquote: noch keine Zuordnung bewertet.");
   return el("div", {class: "statistik"}, [el("div", {text: "Erfolgsquote der Zuordnung (95-%-Bereich):"}),
     el("table", {}, [el("thead", {}, el("tr", {}, ["Stufe", "richtig", "Quote", "Bereich"].map(t => el("th", {text: t})))), el("tbody", {}, zeilen)])]);
 }
 
-async function bewerten(id, urteil) {
+// P10a: Lesung je Modell bewerten, für jedes gelesene Dokument (auch Fehler, Widerspruch, keine Person).
+function leserTabelle(st) {
+  if (!st || !Object.keys(st).length) return null;
+  const pz = x => (Math.round(x * 1000) / 10).toLocaleString("de-DE") + " %";
+  return el("div", {class: "statistik"}, [el("div", {text: "Lesung je Modell (95-%-Bereich):"}),
+    el("table", {}, [el("thead", {}, el("tr", {}, ["Modell", "richtig", "Quote", "Bereich"].map(t => el("th", {text: t})))),
+      el("tbody", {}, Object.entries(st).map(([k, w]) => el("tr", {}, [el("td", {text: LESER[k] || k}),
+        el("td", {text: `${w.richtig}/${w.geprueft}`}), el("td", {text: pz(w.quote)}),
+        el("td", {class: "bereich", text: `${Math.floor(w.unten * 100)}–${Math.ceil(w.oben * 100)} %`})]))) ])]);
+}
+
+async function bewerten(id, urteil, leser) {
   try {
-    await api("bewerten/" + id, {urteil});
+    await api("bewerten/" + id, leser ? {urteil, leser} : {urteil});
     await laden();
     oeffnen(id, true);
   } catch (e) { note(e.message, "error"); }
@@ -85,7 +96,7 @@ async function laden() {
   const docs = S.liste.dokumente;
   $("liste").replaceChildren(...docs.map(d => el("li", {"aria-current": String(d.id === S.offen), "data-id": d.id, on: {click: () => oeffnen(d.id)}}, [
     el("span", {class: "name", text: d.name}),
-    d.person ? el("span", {class: "marke p-" + d.person, text: PERSON[d.person] + (d.urteil === "richtig" ? " ✓" : d.urteil === "falsch" ? " ✗ falsch" : "")}) : null,
+    d.person ? el("span", {class: "marke p-" + d.person, text: PERSON[d.person] + urteilKurz(d.urteile || {})}) : null,
     el("span", {class: "info", text: [zeit(d.hochgeladen), S.liste.schemata[d.schema] || d.schema, STATUS[d.status] || d.status,
       d.abweichungen ? d.abweichungen + " abweichend" : null, d.codes.length ? d.codes.join(", ") : null].filter(Boolean).join(" · ")})])));
   if (!docs.length) $("liste").append(el("li", {class: "leer", text: "Noch keine Dokumente."}));
@@ -179,6 +190,30 @@ function vergleich(car, abweichend) {
 }
 
 // P8: die Werte, wie sie im Sidecar stehen (je Leser `werte`), zusätzlich zum Feldvergleich.
+function urteilKurz(u) {
+  const w = Object.entries(u);
+  if (!w.length) return "";
+  const falsch = w.filter(([, v]) => v === "falsch").map(([k]) => LESER[k] || k);
+  return falsch.length ? " ✗ " + falsch.join(", ") : " ✓";
+}
+
+// Knöpfe ✓/✗ je Modell; nochmal klicken nimmt das Urteil zurück.
+function urteilZeile(d) {
+  const u = d.meta.urteile || {};
+  const leser = Object.keys(d.sidecar.leser || {});
+  const alleRichtig = leser.length && leser.every(k => u[k] === "richtig");
+  return el("div", {class: "row urteil"}, [
+    el("span", {text: "Lesung geprüft:"}),
+    ...leser.flatMap(k => [el("strong", {text: LESER[k] || k}),
+      el("button", {type: "button", class: u[k] === "richtig" ? "gewaehlt" : "quiet", text: "✓", title: "stimmt",
+        on: {click: () => bewerten(d.id, u[k] === "richtig" ? null : "richtig", k)}}),
+      el("button", {type: "button", class: u[k] === "falsch" ? "gewaehlt falsch" : "quiet", text: "✗", title: "falsch",
+        on: {click: () => bewerten(d.id, u[k] === "falsch" ? null : "falsch", k)}})]),
+    el("button", {type: "button", class: alleRichtig ? "gewaehlt" : "quiet", text: "beide ✓",
+      on: {click: () => bewerten(d.id, alleRichtig ? null : "richtig")}}),
+    el("span", {class: "codes", text: "Tasten: S beide stimmen · N NuExtract falsch · Q Qwen falsch"})]);
+}
+
 // P11: Barcode der Blankoformularbedruckung, mit Abgleich je Modell.
 function barcodeBlock(car, abgleich) {
   const b = car.barcode;
@@ -272,11 +307,7 @@ async function oeffnen(id, still) {
   else inhalt = el("div", {}, [
     el("p", {class: "codes", text: `Schema ${S.liste.schemata[car.schema] || car.schema} · Text: ${car.textquelle} · ${car.seiten} Seite(n) · ${car.dauer_s} s` +
       (car.hinweise && car.hinweise.length ? " · " + car.hinweise.join(", ") : "")}),
-    ["barcode", "sicher", "bild", "ein_modell"].includes(d.person) ? el("div", {class: "row urteil"}, [
-      el("span", {text: "Zuordnung geprüft:"}),
-      el("button", {type: "button", class: d.meta.urteil === "richtig" ? "gewaehlt" : "quiet", text: "✓ stimmt", on: {click: () => bewerten(d.id, d.meta.urteil === "richtig" ? null : "richtig")}}),
-      el("button", {type: "button", class: d.meta.urteil === "falsch" ? "gewaehlt falsch" : "quiet", text: "✗ falsch", on: {click: () => bewerten(d.id, d.meta.urteil === "falsch" ? null : "falsch")}}),
-      el("span", {class: "codes", text: d.meta.urteil ? "(nochmal klicken nimmt das Urteil zurück)" : "Taste S = stimmt, F = falsch"})]) : null,
+    urteilZeile(d),
     d.person ? el("p", {}, el("span", {class: "marke gross p-" + d.person, text: PERSON[d.person] +
       ({barcode: " – aus dem Barcode des Formulars (Muster " + ((car.barcode || {}).muster || "?") + ")", sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – nicht im Text, beide Modelle lesen gleich, bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
@@ -285,6 +316,12 @@ async function oeffnen(id, still) {
     sidecarWerte(car)]);
   $("felder").replaceChildren(aktionen, inhalt);
   if (wechsel) $("felder").scrollTop = 0;
+}
+
+function umschalten(id, leser) {
+  const d = (S.liste ? S.liste.dokumente : []).find(x => x.id === id);
+  const jetzt = d && d.urteile ? d.urteile[leser] : null;
+  bewerten(id, jetzt === "falsch" ? null : "falsch", leser);
 }
 
 function naechstes(schritt) {
@@ -301,7 +338,8 @@ document.addEventListener("keydown", e => {
   if (k === "ArrowDown" || k === "j" || k === "J") { e.preventDefault(); naechstes(1); }
   else if (k === "ArrowUp" || k === "k" || k === "K") { e.preventDefault(); naechstes(-1); }
   else if ((k === "s" || k === "S") && S.offen) { e.preventDefault(); bewerten(S.offen, "richtig"); }
-  else if ((k === "f" || k === "F") && S.offen) { e.preventDefault(); bewerten(S.offen, "falsch"); }
+  else if ((k === "n" || k === "N") && S.offen) { e.preventDefault(); umschalten(S.offen, "nuextract"); }
+  else if ((k === "q" || k === "Q") && S.offen) { e.preventDefault(); umschalten(S.offen, "qwen"); }
   else if (k === "ArrowRight") { e.preventDefault(); blaettern(1); }
   else if (k === "ArrowLeft") { e.preventDefault(); blaettern(-1); }
 });

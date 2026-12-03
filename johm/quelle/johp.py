@@ -779,27 +779,70 @@ def statistik():
     return out
 
 
-def bewerten(doc_id, urteil):
-    """Urteil des Verantwortlichen zur Zuordnung: richtig, falsch oder None (zurücknehmen).
-    Gespeichert werden nur Prüfsumme des PDF, Stufe, Urteil und Zeit, keine Inhalte."""
+def statistik_leser():
+    """P10a: je Modell, wie oft seine Lesung der Person stimmte (auch: keine Person, wo keine ist)."""
+    out = {}
+    for b in bewertungen().values():
+        for k, u in (b.get("leser") or {}).items():
+            if u in ("richtig", "falsch"):
+                z = out.setdefault(k, [0, 0])
+                z[0] += 1
+                z[1] += u == "richtig"
+    erg = {}
+    for k, (n, r) in out.items():
+        unten, oben = vertrauensbereich(r, n)
+        erg[k] = {"geprueft": n, "richtig": r, "quote": r / n, "unten": unten, "oben": oben}
+    return erg
+
+
+def urteil_der_zuordnung(car, urteile):
+    """Urteil zur übernommenen Person, abgeleitet aus den Urteilen je Modell: zählt nur bei Modellen, deren
+    Person übernommen wurde (beim Barcode: die mit derselben Person wie der Barcode); falsch geht vor."""
+    stufe = einigkeit(car)
+    if stufe == "barcode":
+        relevant = [k for k, v in barcode_abgleich(car).items() if v is True]
+    elif stufe in BEWERTBAR:
+        relevant = [k for k, e in car.get("leser", {}).items() if person_von(e.get("werte"))]
+    else:
+        relevant = []
+    us = [urteile[k] for k in relevant if k in urteile]
+    return None if not us else "falsch" if "falsch" in us else "richtig"
+
+
+def bewerten(doc_id, urteil, leser=None):
+    """Urteil des Verantwortlichen: richtig, falsch oder None (zurücknehmen), für ein Modell (`leser`) oder
+    alle (P10a, 2026-12-03: „günstiger ist Qwen, NuExtract einzeln zu bewerten“; „die Fehler sollten
+    bewertbar werden“, deshalb für jedes gelesene Dokument, auch ohne übernommene Person). Gespeichert
+    werden nur Prüfsumme des PDF, Stufe, Urteile und Zeit, keine Inhalte."""
     if urteil not in ("richtig", "falsch", None):
         raise ValueError("Unbekanntes Urteil.")
     meta_path = pfad(doc_id, ".meta.json")
     meta = json_lesen(meta_path)
     car = json_lesen(pfad(doc_id, ".johp.json"))
-    if meta is None or car is None:
+    if meta is None or car is None or not car.get("leser"):
         raise ValueError("Dokument noch nicht gelesen.")
-    stufe = einigkeit(car)
-    if stufe not in BEWERTBAR:
-        raise ValueError("Ohne übernommene Person gibt es nichts zu bewerten.")
+    if leser is not None and leser not in car["leser"]:
+        raise ValueError("Unbekannter Leser.")
     alle = bewertungen()
     schluessel = meta.get("sha256") or doc_id
-    if urteil is None:
-        alle.pop(schluessel, None)
-        meta.pop("urteil", None)
+    alt = alle.get(schluessel) or {}
+    urteile = dict(alt.get("leser") or {})
+    if not urteile and alt.get("urteil"):  # Urteil aus johm 0.10.63–0.10.71: galt für die übernommene Person
+        urteile = {k: alt["urteil"] for k, e in car["leser"].items() if person_von(e.get("werte"))}
+    for k in ([leser] if leser else list(car["leser"])):
+        if urteil is None:
+            urteile.pop(k, None)
+        else:
+            urteile[k] = urteil
+    abgeleitet = urteil_der_zuordnung(car, urteile)
+    if urteile:
+        alle[schluessel] = {"stufe": einigkeit(car), "schema": car.get("schema"), "urteil": abgeleitet,
+                            "leser": urteile, "zeit": int(time.time())}
     else:
-        alle[schluessel] = {"stufe": stufe, "schema": car.get("schema"), "urteil": urteil, "zeit": int(time.time())}
-        meta["urteil"] = urteil
+        alle.pop(schluessel, None)
+    meta["urteile"], meta["urteil"] = urteile, abgeleitet
+    if not urteile:
+        meta.pop("urteile"), meta.pop("urteil")
     atomar(bewertungen_pfad(), json.dumps(alle, ensure_ascii=False).encode())
     atomar(meta_path, json.dumps(meta, ensure_ascii=False).encode())
     return statistik()
@@ -839,9 +882,10 @@ def liste():
                      "hochgeladen": meta.get("hochgeladen"), "loeschen_ab": (meta.get("hochgeladen") or 0) + FRIST_S,
                      "status": status, "codes": sorted(set(codes)),
                      "zaehlung": zaehlung(car) if fertig else {}, "abweichungen": len(abweichungen(car)) if fertig else 0,
-                     "person": einigkeit(car) if fertig else None, "urteil": meta.get("urteil")})
+                     "person": einigkeit(car) if fertig else None, "urteil": meta.get("urteil"),
+                     "urteile": meta.get("urteile") or {}})
     rows.sort(key=lambda r: r["hochgeladen"] or 0, reverse=True)
-    return {"dokumente": rows, "ordner": str(ordner()), "frist_stunden": FRIST_S // 3600, "statistik": statistik(),
+    return {"dokumente": rows, "ordner": str(ordner()), "frist_stunden": FRIST_S // 3600, "statistik": statistik(), "statistik_leser": statistik_leser(),
             "schemata": {k: v["titel"] for k, v in SCHEMATA.items()}}
 
 
@@ -862,6 +906,7 @@ def neu_lesen(doc_id, schema):
     if meta is None:
         raise ValueError("Dokument nicht gefunden.")
     meta["schema"] = schema
+    meta.pop("urteile", None)
     meta.pop("urteil", None)  # P10: die Seite fragt nach dem Neu-Lesen erneut; die Statistik behält das alte Urteil, bis ein neues kommt
     atomar(meta_path, json.dumps(meta, ensure_ascii=False).encode())
     car = pfad(doc_id, ".johp.json")

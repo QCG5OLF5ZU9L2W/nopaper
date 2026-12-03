@@ -307,3 +307,14 @@ Dr., Prof. …); Vorname und Geburtsdatum müssen weiter gleich sein. Übernomme
 Der Abgleich zweier Bildlesungen (P9) bleibt streng. Im Barcode von Muster 6 und 10 werden
 Namenszusatz und Vorsatzwort (eigene Felder) vor den Nachnamen gesetzt. Für die Suche im AIS
 (P13, P14) gilt dasselbe: siehe dort.
+
+**Nachtrag 2026-12-03 (johm 0.10.72, P10a Bewertung je Modell):** Vorgabe des Verantwortlichen:
+„die bewertung macht so wenig sinn“, „günstiger ist Qwen, NuExtract einzeln zu bewerten“, „die
+Fehler sollten bewertbar werden“. Bewertet wird jetzt die Lesung **je Modell** (✓/✗ neben dem
+Modellnamen, „beide ✓“; Tasten S beide stimmen, N NuExtract falsch, Q Qwen falsch), und zwar bei
+**jedem** gelesenen Dokument, auch bei Widerspruch und ohne Person (✗ = Person übersehen oder falsch
+gelesen, ✓ = richtig, auch „keine Person, wo keine ist“). Die Seite zeigt eine zweite Tabelle
+„Lesung je Modell“ mit Quote und 95-%-Bereich. Die Quote je Stufe (P10) wird daraus abgeleitet: Es
+zählen die Modelle, deren Person übernommen wurde (beim Barcode die mit derselben Person); „falsch“
+geht vor. `bewertungen.json` speichert je Dokument zusätzlich `leser` (Urteil je Modell), weiter
+ohne Inhalte; alte Urteile gelten für die Modelle mit übernommener Person.

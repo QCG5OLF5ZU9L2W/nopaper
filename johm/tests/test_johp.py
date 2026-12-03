@@ -350,12 +350,34 @@ class Ordner(unittest.TestCase):
         self.assertEqual(st["sicher"], {**st["sicher"], "geprueft": 1, "richtig": 1, "quote": 1.0})
         self.assertEqual(johp.liste()["dokumente"][0]["urteil"], "richtig")
         gespeichert = json.loads((johp.ordner() / "bewertungen.json").read_text())
-        self.assertEqual(set(next(iter(gespeichert.values()))), {"stufe", "schema", "urteil", "zeit"})  # keine Inhalte
+        self.assertEqual(set(next(iter(gespeichert.values()))), {"stufe", "schema", "urteil", "leser", "zeit"})  # keine Inhalte
         self.assertNotIn("Musterfrau", json.dumps(gespeichert))
         johp.leeren()
         self.assertEqual(johp.statistik()["sicher"]["geprueft"], 1)  # bleibt nach dem Löschen
         with self.assertRaisesRegex(ValueError, "Urteil"):
             johp.bewerten(doc, "vielleicht")
+
+    def test_bewerten_je_modell_auch_bei_fehlern(self):
+        # P10a: je Modell bewerten, auch ohne übernommene Person (Widerspruch, keine Person).
+        person = {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12",
+                  "versichertennummer": None, "patientennummer": None}
+        ANTWORTEN["nuextract-test"] = {"patienten": []}
+        ANTWORTEN["qwen-test"] = {"patienten": [person]}
+        doc = johp.ablegen("labor.pdf", pdf_mit_text(TEXT.splitlines()), "ablage")
+        johp.schritt()
+        self.assertEqual(johp.liste()["dokumente"][0]["person"], "ein_modell")
+        johp.bewerten(doc, "falsch", "nuextract")   # hat die Person übersehen
+        self.assertIsNone(johp.liste()["dokumente"][0]["urteil"])  # Zuordnung kommt von Qwen, noch unbewertet
+        johp.bewerten(doc, "richtig", "qwen")
+        zeile = johp.liste()["dokumente"][0]
+        self.assertEqual((zeile["urteil"], zeile["urteile"]), ("richtig", {"nuextract": "falsch", "qwen": "richtig"}))
+        st = johp.statistik_leser()
+        self.assertEqual((st["nuextract"]["richtig"], st["nuextract"]["geprueft"], st["qwen"]["richtig"]), (0, 1, 1))
+        self.assertEqual(johp.statistik()["ein_modell"]["richtig"], 1)
+        johp.bewerten(doc, None, "qwen")
+        self.assertEqual(johp.liste()["dokumente"][0]["urteile"], {"nuextract": "falsch"})
+        with self.assertRaisesRegex(ValueError, "Leser"):
+            johp.bewerten(doc, "richtig", "gpt")
 
     @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext fehlt")
     def test_modell_fehlt(self):
