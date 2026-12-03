@@ -3315,7 +3315,7 @@ class ChatWerkzeug(unittest.TestCase):
         self.assertEqual(self.W.linked("08:30", "https://x.example.org/a)(b"), "08:30")
 
     def test_tabelle_mit_links_fuer_open_webui(self):
-        # J95: Open WebUI zeigt die Tabelle selbst an (Rich UI); jede Uhrzeit ist ein Link, Text wird maskiert.
+        # J95: Open WebUI zeigt die Tabelle selbst an (Rich UI); Text wird maskiert.
         class Antwort:
             def __init__(self, content, headers):
                 self.content, self.headers = content, headers
@@ -3331,7 +3331,13 @@ class ChatWerkzeug(unittest.TestCase):
             gruppen = self.W.grouped(zeilen, True)
             seite = self.W.table_page("Kopf <b>", gruppen, True)
             self.assertEqual(seite.headers, {"Content-Disposition": "inline"})
-            self.assertIn('<a href="https://nc.example.org/x/edit/full/QUJD/next" target="_blank" rel="noopener noreferrer">08:15</a>', seite.content)
+            # J100: keine Links in der Tabelle (ein Fenster aus der Sandbox hat keine Nextcloud-Sitzung); Links stehen im Chattext.
+            self.assertNotIn("<a ", seite.content)
+            self.assertNotIn("edit/full", seite.content)
+            self.assertEqual(self.W.day_links(gruppen),
+                             "Nextcloud öffnen: [Mo 04.01.2027](https://nc.example.org/index.php/apps/calendar/timeGridDay/2027-01-04)")
+            self.assertEqual(self.W.day_links(self.W.grouped([zeilen[1]], True)), "")       # ohne sicheren Link keine Zeile
+            self.assertNotIn("edit/full", "\n".join(self.W.linked_lines(gruppen, True)))
             self.assertNotIn("javascript", seite.content)
             self.assertIn("08:30", seite.content)
             self.assertIn("Kopf &lt;b&gt;", seite.content)
