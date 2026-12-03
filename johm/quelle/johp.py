@@ -507,8 +507,13 @@ def barcode_zerlegen(inhalt, heute=None):
         aus = barcode_datum(t[14])
     elif start == 4 and t[0] == "06" and len(t) > 17:
         aus = barcode_datum(t[17])
+    nachname = t[start]
+    zusatz = {"06": (20, 21), "10": (22, 23)}.get(t[0]) if start == 4 else None  # Handbuch BFB 3.4.1, 3.8.1
+    if zusatz and len(t) > zusatz[1]:
+        teile = [x for x in (t[zusatz[0]], t[zusatz[1]]) if x and buchstaben(x)]
+        nachname = " ".join(teile + [nachname])
     return {"muster": t[0] + (t[1] if len(t) > 1 else ""), "version": t[2] if len(t) > 2 else "",
-            "nachname": t[start], "vorname": t[start + 1], "geburtsdatum": geb.isoformat() if geb else None,
+            "nachname": nachname, "vorname": t[start + 1], "geburtsdatum": geb.isoformat() if geb else None,
             "versichertennummer": vnr, "vnr_gueltig": bool(vnr and vnr_gueltig(vnr)),
             "kostentraegerkennung": ik, "ausstellungsdatum": aus.isoformat() if aus else None,
             "aufbau": "standard" if start == 3 else f"name_ab_feld_{start + 1:02d}"}
@@ -524,35 +529,46 @@ def barcode_modul():
     return zxingcpp, Image
 
 
+BARCODE_STUFEN = (300, 400, 600)  # Befund 2026-12-03: 5 von 214 Barcodes erst mit 400/600 dpi oder anderer Binarisierung
+
+
 def barcode_lesen(pdf, arbeit, seiten, heute=None):
-    """P11: sucht PDF417 auf den ersten zwei Seiten. (Angaben oder None, Hinweis oder None)."""
+    """P11: sucht PDF417 auf den ersten zwei Seiten, in Stufen: 300, 400, 600 dpi, je mit lokaler und
+    globaler Binarisierung von zxing; Schluss beim ersten lesbaren Code. (Angaben oder None, Hinweis oder None)."""
     modul = barcode_modul()
     if not modul or not programm("pdftoppm"):
         return None, "BARCODE_NICHT_PRUEFBAR"
     zx, image = modul
-    hinweis = None
-    for n in range(1, min(seiten, 2) + 1):
-        ziel = arbeit / f"barcode{n}"
-        subprocess.run(["pdftoppm", "-gray", "-r", str(BARCODE_DPI), "-f", str(n), "-l", str(n), "-singlefile",
-                        str(pdf), str(ziel)], capture_output=True, timeout=120, check=True)
-        with image.open(arbeit / f"barcode{n}.pgm") as bild:
-            treffer = zx.read_barcodes(bild, formats=zx.BarcodeFormat.PDF417)
-        for b in treffer:
-            roh = getattr(b, "bytes", None)
-            inhalt = bytes(roh).decode("iso8859_15") if roh else str(b.text)
-            angaben = barcode_zerlegen(inhalt, heute)
-            if angaben:
-                angaben["seite"] = n
-                return angaben, None
-            hinweis = "BARCODE_OHNE_PERSON"
-    return None, hinweis
+    binarisierung = [getattr(getattr(zx, "Binarizer", None), n, None) for n in ("LocalAverage", "GlobalHistogram")]
+    binarisierung = [x for x in binarisierung if x is not None] or [None]
+    for dpi in BARCODE_STUFEN:
+        hinweis = None
+        for n in range(1, min(seiten, 2) + 1):
+            ziel = arbeit / f"barcode{n}"
+            subprocess.run(["pdftoppm", "-gray", "-r", str(dpi), "-f", str(n), "-l", str(n), "-singlefile",
+                            str(pdf), str(ziel)], capture_output=True, timeout=180, check=True)
+            with image.open(arbeit / f"barcode{n}.pgm") as bild:
+                for verfahren in binarisierung:
+                    extra = {"binarizer": verfahren} if verfahren is not None else {}
+                    treffer = zx.read_barcodes(bild, formats=zx.BarcodeFormat.PDF417, **extra)
+                    for b in treffer:
+                        roh = getattr(b, "bytes", None)
+                        inhalt = bytes(roh).decode("iso8859_15") if roh else str(b.text)
+                        angaben = barcode_zerlegen(inhalt, heute)
+                        if angaben:
+                            angaben["seite"], angaben["dpi"] = n, dpi
+                            return angaben, None
+                        hinweis = "BARCODE_OHNE_PERSON"
+        if hinweis:
+            return None, hinweis  # Code gelesen, aber ohne Namen: höhere Auflösung ändert daran nichts
+    return None, None
 
 
 def barcode_person(car):
     b = (car or {}).get("barcode")
     if not b or not (b.get("nachname") and b.get("vorname") and b.get("geburtsdatum")):
         return None
-    return (woerter(b["nachname"]).strip(), woerter(b["vorname"]).strip(), b["geburtsdatum"])
+    return (namenskern(b["nachname"]), namenskern(b["vorname"]), b["geburtsdatum"])
 
 
 def barcode_abgleich(car):
@@ -682,13 +698,28 @@ def abweichungen(car):
     return sorted(p for p in set(werte[0]) & set(werte[1]) if vergleichswert(werte[0][p]) != vergleichswert(werte[1][p]))
 
 
+# Namensvorsätze, Namenszusätze und Titel: beim Vergleich zweier Personen zählt der Kern des Namens
+# („von Muster“ = „Muster“), denn ein Modell lässt den Vorsatz oft weg (Befund 2026-12-03, Widerspruch
+# wegen „von“). Vorname und Geburtsdatum müssen trotzdem gleich sein. Übernommen wird die volle Form.
+VORSATZ = {"von", "vom", "zu", "zum", "zur", "und", "van", "de", "den", "der", "di", "da", "du", "del", "della",
+           "le", "la", "ten", "ter", "freiherr", "freifrau", "freiin", "graf", "graefin", "baron", "baronin",
+           "dr", "prof", "med", "dipl"}
+
+
+def namenskern(wert):
+    t = woerter(wert).split()
+    while len(t) > 1 and t[0] in VORSATZ:
+        t.pop(0)
+    return " ".join(t)
+
+
 def person_von(werte):
     """Name, Vorname, Geburtsdatum der übernommenen Person (P6), sonst None."""
     w = werte or {}
     p = w.get("patient") if "patient" in w else w
     if not p or not (p.get("nachname") and p.get("vorname") and p.get("geburtsdatum")):
         return None
-    return (woerter(p["nachname"]).strip(), woerter(p["vorname"]).strip(), p["geburtsdatum"])
+    return (namenskern(p["nachname"]), namenskern(p["vorname"]), p["geburtsdatum"])
 
 
 def aus_bild(werte):
@@ -759,27 +790,70 @@ def statistik():
     return out
 
 
-def bewerten(doc_id, urteil):
-    """Urteil des Verantwortlichen zur Zuordnung: richtig, falsch oder None (zurücknehmen).
-    Gespeichert werden nur Prüfsumme des PDF, Stufe, Urteil und Zeit, keine Inhalte."""
+def statistik_leser():
+    """P10a: je Modell, wie oft seine Lesung der Person stimmte (auch: keine Person, wo keine ist)."""
+    out = {}
+    for b in bewertungen().values():
+        for k, u in (b.get("leser") or {}).items():
+            if u in ("richtig", "falsch"):
+                z = out.setdefault(k, [0, 0])
+                z[0] += 1
+                z[1] += u == "richtig"
+    erg = {}
+    for k, (n, r) in out.items():
+        unten, oben = vertrauensbereich(r, n)
+        erg[k] = {"geprueft": n, "richtig": r, "quote": r / n, "unten": unten, "oben": oben}
+    return erg
+
+
+def urteil_der_zuordnung(car, urteile):
+    """Urteil zur übernommenen Person, abgeleitet aus den Urteilen je Modell: zählt nur bei Modellen, deren
+    Person übernommen wurde (beim Barcode: die mit derselben Person wie der Barcode); falsch geht vor."""
+    stufe = einigkeit(car)
+    if stufe == "barcode":
+        relevant = [k for k, v in barcode_abgleich(car).items() if v is True]
+    elif stufe in BEWERTBAR:
+        relevant = [k for k, e in car.get("leser", {}).items() if person_von(e.get("werte"))]
+    else:
+        relevant = []
+    us = [urteile[k] for k in relevant if k in urteile]
+    return None if not us else "falsch" if "falsch" in us else "richtig"
+
+
+def bewerten(doc_id, urteil, leser=None):
+    """Urteil des Verantwortlichen: richtig, falsch oder None (zurücknehmen), für ein Modell (`leser`) oder
+    alle (P10a, 2026-12-03: „günstiger ist Qwen, NuExtract einzeln zu bewerten“; „die Fehler sollten
+    bewertbar werden“, deshalb für jedes gelesene Dokument, auch ohne übernommene Person). Gespeichert
+    werden nur Prüfsumme des PDF, Stufe, Urteile und Zeit, keine Inhalte."""
     if urteil not in ("richtig", "falsch", None):
         raise ValueError("Unbekanntes Urteil.")
     meta_path = pfad(doc_id, ".meta.json")
     meta = json_lesen(meta_path)
     car = json_lesen(pfad(doc_id, ".johp.json"))
-    if meta is None or car is None:
+    if meta is None or car is None or not car.get("leser"):
         raise ValueError("Dokument noch nicht gelesen.")
-    stufe = einigkeit(car)
-    if stufe not in BEWERTBAR:
-        raise ValueError("Ohne übernommene Person gibt es nichts zu bewerten.")
+    if leser is not None and leser not in car["leser"]:
+        raise ValueError("Unbekannter Leser.")
     alle = bewertungen()
     schluessel = meta.get("sha256") or doc_id
-    if urteil is None:
-        alle.pop(schluessel, None)
-        meta.pop("urteil", None)
+    alt = alle.get(schluessel) or {}
+    urteile = dict(alt.get("leser") or {})
+    if not urteile and alt.get("urteil"):  # Urteil aus johm 0.10.63–0.10.71: galt für die übernommene Person
+        urteile = {k: alt["urteil"] for k, e in car["leser"].items() if person_von(e.get("werte"))}
+    for k in ([leser] if leser else list(car["leser"])):
+        if urteil is None:
+            urteile.pop(k, None)
+        else:
+            urteile[k] = urteil
+    abgeleitet = urteil_der_zuordnung(car, urteile)
+    if urteile:
+        alle[schluessel] = {"stufe": einigkeit(car), "schema": car.get("schema"), "urteil": abgeleitet,
+                            "leser": urteile, "zeit": int(time.time())}
     else:
-        alle[schluessel] = {"stufe": stufe, "schema": car.get("schema"), "urteil": urteil, "zeit": int(time.time())}
-        meta["urteil"] = urteil
+        alle.pop(schluessel, None)
+    meta["urteile"], meta["urteil"] = urteile, abgeleitet
+    if not urteile:
+        meta.pop("urteile"), meta.pop("urteil")
     atomar(bewertungen_pfad(), json.dumps(alle, ensure_ascii=False).encode())
     atomar(meta_path, json.dumps(meta, ensure_ascii=False).encode())
     return statistik()
@@ -819,9 +893,10 @@ def liste():
                      "hochgeladen": meta.get("hochgeladen"), "loeschen_ab": (meta.get("hochgeladen") or 0) + FRIST_S,
                      "status": status, "codes": sorted(set(codes)),
                      "zaehlung": zaehlung(car) if fertig else {}, "abweichungen": len(abweichungen(car)) if fertig else 0,
-                     "person": einigkeit(car) if fertig else None, "urteil": meta.get("urteil")})
+                     "person": einigkeit(car) if fertig else None, "urteil": meta.get("urteil"),
+                     "urteile": meta.get("urteile") or {}})
     rows.sort(key=lambda r: r["hochgeladen"] or 0, reverse=True)
-    return {"dokumente": rows, "ordner": str(ordner()), "frist_stunden": FRIST_S // 3600, "statistik": statistik(),
+    return {"dokumente": rows, "ordner": str(ordner()), "frist_stunden": FRIST_S // 3600, "statistik": statistik(), "statistik_leser": statistik_leser(),
             "schemata": {k: v["titel"] for k, v in SCHEMATA.items()}}
 
 
@@ -842,6 +917,7 @@ def neu_lesen(doc_id, schema):
     if meta is None:
         raise ValueError("Dokument nicht gefunden.")
     meta["schema"] = schema
+    meta.pop("urteile", None)
     meta.pop("urteil", None)  # P10: die Seite fragt nach dem Neu-Lesen erneut; die Statistik behält das alte Urteil, bis ein neues kommt
     atomar(meta_path, json.dumps(meta, ensure_ascii=False).encode())
     car = pfad(doc_id, ".johp.json")

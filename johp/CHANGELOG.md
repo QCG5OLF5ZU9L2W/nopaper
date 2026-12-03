@@ -47,3 +47,16 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 ## 0.5.3 – mit johm 0.10.69 (2026-12-03)
 
 - **Barcode von Muster 6 und 10 gelesen**: dort steht vor dem Namen die Anforderungs-Ident; bisher wurde der Barcode deshalb als „ohne Person“ verworfen.
+
+## 0.5.4 – mit johm 0.10.71 (2026-12-03)
+
+- **Namensvorsatz kein Widerspruch mehr**: „von Muster“ und „Muster“ mit gleichem Vorname und Geburtsdatum sind dieselbe Person; übernommen wird die volle Form. Barcode von Muster 6/10 mit Vorsatzwort.
+
+## 0.5.5 – mit johm 0.10.72 (2026-12-03)
+
+- **Bewertung je Modell** (P10a): ✓/✗ für NuExtract und Qwen einzeln, bei jedem gelesenen Dokument, auch bei Fehlern; Tabelle „Lesung je Modell“; Tasten S, N, Q.
+- Kleinigkeiten: Bereich in der Statistik bricht nicht mehr um, weniger Leerraum im Barcode-Block.
+
+## 0.5.6 – mit johm 0.10.73 (2026-12-03)
+
+- **Barcode in Stufen**: 300, 400, 600 dpi, je mit lokaler und globaler Binarisierung; findet Codes, die bei 300 dpi verloren gingen.

@@ -298,3 +298,30 @@ Befund des Verantwortlichen: zwei Muster 06 mit Barcode, beide `BARCODE_OHNE_PER
 Namen jetzt dort, wo zwei Buchstabenfelder direkt vor einem achtstelligen Datum stehen (nur ab Feld
 04, 05 oder 06); Kostenträgerkennung und Versicherten-ID werden in den folgenden Feldern an ihrer
 Form erkannt. Im Sidecar zeigt `aufbau`, welcher Aufbau gefunden wurde.
+
+**Nachtrag 2026-12-03 (johm 0.10.71, Namensvorsatz):** Befund des Verantwortlichen: Widerspruch,
+weil NuExtract „von“ wegließ und Qwen es mitlas („Qwen hat recht“). Beim Vergleich zweier Personen
+(P7, Barcode-Abgleich P11) zählt jetzt der Kern des Nachnamens und Vornamens ohne führende
+Namensvorsätze, Namenszusätze und Titel (`VORSATZ`: von, vom, zu, van, de, der, ten, Freiherr, Graf,
+Dr., Prof. …); Vorname und Geburtsdatum müssen weiter gleich sein. Übernommen wird die volle Form.
+Der Abgleich zweier Bildlesungen (P9) bleibt streng. Im Barcode von Muster 6 und 10 werden
+Namenszusatz und Vorsatzwort (eigene Felder) vor den Nachnamen gesetzt. Für die Suche im AIS
+(P13, P14) gilt dasselbe: siehe dort.
+
+**Nachtrag 2026-12-03 (johm 0.10.72, P10a Bewertung je Modell):** Vorgabe des Verantwortlichen:
+„die bewertung macht so wenig sinn“, „günstiger ist Qwen, NuExtract einzeln zu bewerten“, „die
+Fehler sollten bewertbar werden“. Bewertet wird jetzt die Lesung **je Modell** (✓/✗ neben dem
+Modellnamen, „beide ✓“; Tasten S beide stimmen, N NuExtract falsch, Q Qwen falsch), und zwar bei
+**jedem** gelesenen Dokument, auch bei Widerspruch und ohne Person (✗ = Person übersehen oder falsch
+gelesen, ✓ = richtig, auch „keine Person, wo keine ist“). Die Seite zeigt eine zweite Tabelle
+„Lesung je Modell“ mit Quote und 95-%-Bereich. Die Quote je Stufe (P10) wird daraus abgeleitet: Es
+zählen die Modelle, deren Person übernommen wurde (beim Barcode die mit derselben Person); „falsch“
+geht vor. `bewertungen.json` speichert je Dokument zusätzlich `leser` (Urteil je Modell), weiter
+ohne Inhalte; alte Urteile gelten für die Modelle mit übernommener Person.
+
+**Nachtrag 2026-12-03 (johm 0.10.73, Barcode in Stufen):** Befund des Verantwortlichen: Barcode auf
+Seite 2 sichtbar, nicht erkannt. Suchlauf auf `llm` über 214 Dokumente ohne erkannten Barcode
+(`bc-suche.py`): 7 hatten doch einen; 2 davon waren die Muster 06 vor 0.10.69 (Zerlegung), 5 wurden
+erst mit 400 oder 600 dpi bzw. mit globaler statt lokaler Binarisierung von zxing gelesen. Johp sucht
+jetzt in Stufen: 300, 400, 600 dpi, je mit beiden Binarisierungen, Schluss beim ersten lesbaren Code;
+etwa 2 s je Dokument ohne Barcode. Im Sidecar zusätzlich `dpi`.

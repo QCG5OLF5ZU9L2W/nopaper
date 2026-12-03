@@ -350,12 +350,34 @@ class Ordner(unittest.TestCase):
         self.assertEqual(st["sicher"], {**st["sicher"], "geprueft": 1, "richtig": 1, "quote": 1.0})
         self.assertEqual(johp.liste()["dokumente"][0]["urteil"], "richtig")
         gespeichert = json.loads((johp.ordner() / "bewertungen.json").read_text())
-        self.assertEqual(set(next(iter(gespeichert.values()))), {"stufe", "schema", "urteil", "zeit"})  # keine Inhalte
+        self.assertEqual(set(next(iter(gespeichert.values()))), {"stufe", "schema", "urteil", "leser", "zeit"})  # keine Inhalte
         self.assertNotIn("Musterfrau", json.dumps(gespeichert))
         johp.leeren()
         self.assertEqual(johp.statistik()["sicher"]["geprueft"], 1)  # bleibt nach dem Löschen
         with self.assertRaisesRegex(ValueError, "Urteil"):
             johp.bewerten(doc, "vielleicht")
+
+    def test_bewerten_je_modell_auch_bei_fehlern(self):
+        # P10a: je Modell bewerten, auch ohne übernommene Person (Widerspruch, keine Person).
+        person = {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12",
+                  "versichertennummer": None, "patientennummer": None}
+        ANTWORTEN["nuextract-test"] = {"patienten": []}
+        ANTWORTEN["qwen-test"] = {"patienten": [person]}
+        doc = johp.ablegen("labor.pdf", pdf_mit_text(TEXT.splitlines()), "ablage")
+        johp.schritt()
+        self.assertEqual(johp.liste()["dokumente"][0]["person"], "ein_modell")
+        johp.bewerten(doc, "falsch", "nuextract")   # hat die Person übersehen
+        self.assertIsNone(johp.liste()["dokumente"][0]["urteil"])  # Zuordnung kommt von Qwen, noch unbewertet
+        johp.bewerten(doc, "richtig", "qwen")
+        zeile = johp.liste()["dokumente"][0]
+        self.assertEqual((zeile["urteil"], zeile["urteile"]), ("richtig", {"nuextract": "falsch", "qwen": "richtig"}))
+        st = johp.statistik_leser()
+        self.assertEqual((st["nuextract"]["richtig"], st["nuextract"]["geprueft"], st["qwen"]["richtig"]), (0, 1, 1))
+        self.assertEqual(johp.statistik()["ein_modell"]["richtig"], 1)
+        johp.bewerten(doc, None, "qwen")
+        self.assertEqual(johp.liste()["dokumente"][0]["urteile"], {"nuextract": "falsch"})
+        with self.assertRaisesRegex(ValueError, "Leser"):
+            johp.bewerten(doc, "richtig", "gpt")
 
     @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext fehlt")
     def test_modell_fehlt(self):
@@ -393,6 +415,19 @@ class Barcode(unittest.TestCase):
         self.assertEqual((b["versichertennummer"], b["kostentraegerkennung"], b["ausstellungsdatum"]), ("A123456780", "101575519", "2026-12-01"))
         self.assertTrue(b["vnr_gueltig"])
 
+    def test_namensvorsatz(self):
+        # Befund 2026-12-03: NuExtract ohne „von“, Qwen mit „von“ – dieselbe Person, kein Widerspruch.
+        p = {"werte": {"patient": {"nachname": "Muster", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
+        q = {"werte": {"patient": {"nachname": "von Muster", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": p, "qwen": q}}), "sicher")
+        r = {"werte": {"patient": {"nachname": "von Muster", "vorname": "Erik", "geburtsdatum": "1980-04-12"}}}
+        self.assertEqual(johp.einigkeit({"leser": {"nuextract": p, "qwen": r}}), "widerspruch")
+        self.assertEqual(johp.namenskern("Dr. von der Muster"), "muster")
+        self.assertEqual(johp.namenskern("von"), "von")  # nie leer
+        m6 = ["06", "", "05", "", "Muster", "Erika", "19800412", "", "101575519", "Kasse", "38", "A123456780",
+              "1", "00", "00", "123456789", "987654321", "20261201", "W", "", "", "von"] + [""] * 19
+        self.assertEqual(johp.barcode_zerlegen("\t".join(m6), HEUTE)["nachname"], "von Muster")
+
     def test_stufe_barcode_geht_vor(self):
         p = {"werte": {"patient": {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
         q = {"werte": {"patient": {"nachname": "Mustermann", "vorname": "Erika", "geburtsdatum": "1980-04-12"}}}
@@ -410,7 +445,7 @@ class Barcode(unittest.TestCase):
             text = ""
 
         zx = types.SimpleNamespace(BarcodeFormat=types.SimpleNamespace(PDF417="PDF417"),
-                                   read_barcodes=lambda bild, formats=None: [Treffer()])
+                                   read_barcodes=lambda bild, formats=None, **kw: [Treffer()])
         try:
             from PIL import Image
         except ImportError:
@@ -436,6 +471,36 @@ class Barcode(unittest.TestCase):
         finally:
             johp.barcode_modul = alt
             del johp.mail.SITE["johp_qwen_bild"]
+
+    def test_stufen_bis_600_dpi(self):
+        # Befund 2026-12-03: manche Codes erst mit 600 dpi bzw. globaler Binarisierung lesbar.
+        if not shutil.which("pdftoppm"):
+            self.skipTest("pdftoppm fehlt")
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow fehlt")
+        versuche = []
+
+        class Treffer:
+            bytes = self.INHALT.encode("iso8859_15")
+
+        def lesen(bild, formats=None, binarizer=None):
+            versuche.append((bild.size[0], binarizer))
+            return [Treffer()] if len(versuche) == 6 else []
+        zx = types.SimpleNamespace(BarcodeFormat=types.SimpleNamespace(PDF417="PDF417"),
+                                   Binarizer=types.SimpleNamespace(LocalAverage="lokal", GlobalHistogram="global"),
+                                   read_barcodes=lesen)
+        alt = johp.barcode_modul
+        johp.barcode_modul = lambda: (zx, Image)
+        try:
+            pdf = TMP / "stufen.pdf"
+            pdf.write_bytes(pdf_mit_text(["Seite eins"]))
+            b, hinweis = johp.barcode_lesen(pdf, TMP, 1, HEUTE)
+        finally:
+            johp.barcode_modul = alt
+        self.assertEqual((b["dpi"], hinweis), (600, None))
+        self.assertEqual([v[1] for v in versuche], ["lokal", "global"] * 3)
 
     def test_ohne_zxing(self):
         alt = johp.barcode_modul
