@@ -3341,6 +3341,8 @@ class ChatWerkzeug(unittest.TestCase):
             self.assertNotIn("<form", seite.content)                                # ohne allow-forms würde ein Formular nie absenden
             self.assertIn("input:prompt:submit", seite.content)
             self.assertIn("iframe:height", seite.content)                           # Höhe selbst melden, sonst Bildlaufleiste
+            self.assertNotIn("Bitte die Telefonnummer eingeben", seite.content)    # J99: Telefon und SMS sind keine Pflicht
+            self.assertIn("(p||'keine')", seite.content)
             belegt = self.W.table_page("Kopf", self.W.grouped([dict(zeilen[0], free=False, title="sKV: Erika Beispiel")], False), False)
             self.assertNotIn("class=f", belegt.content)
             self.assertEqual(self.W.plain_lines(gruppen, True), ["Mo 04.01.2027 · Dr. Muster · sKV: 08:15, 08:30"])
@@ -3386,6 +3388,23 @@ class ChatWerkzeug(unittest.TestCase):
             self.W.urllib.request.build_opener = alt
         self.assertEqual(dialoge, ["Termin eintragen?"])
         self.assertEqual(gesendet[-1]["email"], "erika@example.org")
+        # J99: nichts davon ist Pflicht. Aus der Tabelle kommen „keine“/„offen“: keine Rückfrage, leer an johm.
+        dialoge.clear()
+        self.W.urllib.request.build_opener = lambda *a: Opener()
+        try:
+            asyncio.run(werkzeug.termin_eintragen("Erika Beispiel", "04.01.2027", "08:15", telefon="keine", sms="offen",
+                                                  email="keine", __user__={}, __event_call__=dialog))
+        finally:
+            self.W.urllib.request.build_opener = alt
+        self.assertEqual(dialoge, ["Termin eintragen?"])
+        self.assertEqual({k: gesendet[-1][k] for k in ("telefon", "sms", "email")}, {"telefon": "", "sms": "", "email": ""})
+        self.W.urllib.request.build_opener = lambda *a: Opener()
+        try:
+            asyncio.run(werkzeug.termin_eintragen("Erika Beispiel", "04.01.2027", "08:15", telefon="0151 2345678", sms="keine",
+                                                  email="", __user__={}, __event_call__=dialog))
+        finally:
+            self.W.urllib.request.build_opener = alt
+        self.assertEqual(gesendet[-1]["sms"], "nein")                              # „keine SMS“ heißt nein, nicht offen
 
     def test_eintrag_tag_und_uhrzeit(self):
         heute = dt.date(2026, 11, 27)
