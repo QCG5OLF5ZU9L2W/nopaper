@@ -56,3 +56,7 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 
 - **Bewertung je Modell** (P10a): ✓/✗ für NuExtract und Qwen einzeln, bei jedem gelesenen Dokument, auch bei Fehlern; Tabelle „Lesung je Modell“; Tasten S, N, Q.
 - Kleinigkeiten: Bereich in der Statistik bricht nicht mehr um, weniger Leerraum im Barcode-Block.
+
+## 0.5.6 – mit johm 0.10.73 (2026-12-03)
+
+- **Barcode in Stufen**: 300, 400, 600 dpi, je mit lokaler und globaler Binarisierung; findet Codes, die bei 300 dpi verloren gingen.

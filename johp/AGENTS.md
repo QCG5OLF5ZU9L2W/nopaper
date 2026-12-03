@@ -318,3 +318,10 @@ gelesen, ✓ = richtig, auch „keine Person, wo keine ist“). Die Seite zeigt 
 zählen die Modelle, deren Person übernommen wurde (beim Barcode die mit derselben Person); „falsch“
 geht vor. `bewertungen.json` speichert je Dokument zusätzlich `leser` (Urteil je Modell), weiter
 ohne Inhalte; alte Urteile gelten für die Modelle mit übernommener Person.
+
+**Nachtrag 2026-12-03 (johm 0.10.73, Barcode in Stufen):** Befund des Verantwortlichen: Barcode auf
+Seite 2 sichtbar, nicht erkannt. Suchlauf auf `llm` über 214 Dokumente ohne erkannten Barcode
+(`bc-suche.py`): 7 hatten doch einen; 2 davon waren die Muster 06 vor 0.10.69 (Zerlegung), 5 wurden
+erst mit 400 oder 600 dpi bzw. mit globaler statt lokaler Binarisierung von zxing gelesen. Johp sucht
+jetzt in Stufen: 300, 400, 600 dpi, je mit beiden Binarisierungen, Schluss beim ersten lesbaren Code;
+etwa 2 s je Dokument ohne Barcode. Im Sidecar zusätzlich `dpi`.

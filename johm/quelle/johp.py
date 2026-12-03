@@ -529,28 +529,39 @@ def barcode_modul():
     return zxingcpp, Image
 
 
+BARCODE_STUFEN = (300, 400, 600)  # Befund 2026-12-03: 5 von 214 Barcodes erst mit 400/600 dpi oder anderer Binarisierung
+
+
 def barcode_lesen(pdf, arbeit, seiten, heute=None):
-    """P11: sucht PDF417 auf den ersten zwei Seiten. (Angaben oder None, Hinweis oder None)."""
+    """P11: sucht PDF417 auf den ersten zwei Seiten, in Stufen: 300, 400, 600 dpi, je mit lokaler und
+    globaler Binarisierung von zxing; Schluss beim ersten lesbaren Code. (Angaben oder None, Hinweis oder None)."""
     modul = barcode_modul()
     if not modul or not programm("pdftoppm"):
         return None, "BARCODE_NICHT_PRUEFBAR"
     zx, image = modul
-    hinweis = None
-    for n in range(1, min(seiten, 2) + 1):
-        ziel = arbeit / f"barcode{n}"
-        subprocess.run(["pdftoppm", "-gray", "-r", str(BARCODE_DPI), "-f", str(n), "-l", str(n), "-singlefile",
-                        str(pdf), str(ziel)], capture_output=True, timeout=120, check=True)
-        with image.open(arbeit / f"barcode{n}.pgm") as bild:
-            treffer = zx.read_barcodes(bild, formats=zx.BarcodeFormat.PDF417)
-        for b in treffer:
-            roh = getattr(b, "bytes", None)
-            inhalt = bytes(roh).decode("iso8859_15") if roh else str(b.text)
-            angaben = barcode_zerlegen(inhalt, heute)
-            if angaben:
-                angaben["seite"] = n
-                return angaben, None
-            hinweis = "BARCODE_OHNE_PERSON"
-    return None, hinweis
+    binarisierung = [getattr(getattr(zx, "Binarizer", None), n, None) for n in ("LocalAverage", "GlobalHistogram")]
+    binarisierung = [x for x in binarisierung if x is not None] or [None]
+    for dpi in BARCODE_STUFEN:
+        hinweis = None
+        for n in range(1, min(seiten, 2) + 1):
+            ziel = arbeit / f"barcode{n}"
+            subprocess.run(["pdftoppm", "-gray", "-r", str(dpi), "-f", str(n), "-l", str(n), "-singlefile",
+                            str(pdf), str(ziel)], capture_output=True, timeout=180, check=True)
+            with image.open(arbeit / f"barcode{n}.pgm") as bild:
+                for verfahren in binarisierung:
+                    extra = {"binarizer": verfahren} if verfahren is not None else {}
+                    treffer = zx.read_barcodes(bild, formats=zx.BarcodeFormat.PDF417, **extra)
+                    for b in treffer:
+                        roh = getattr(b, "bytes", None)
+                        inhalt = bytes(roh).decode("iso8859_15") if roh else str(b.text)
+                        angaben = barcode_zerlegen(inhalt, heute)
+                        if angaben:
+                            angaben["seite"], angaben["dpi"] = n, dpi
+                            return angaben, None
+                        hinweis = "BARCODE_OHNE_PERSON"
+        if hinweis:
+            return None, hinweis  # Code gelesen, aber ohne Namen: höhere Auflösung ändert daran nichts
+    return None, None
 
 
 def barcode_person(car):

@@ -445,7 +445,7 @@ class Barcode(unittest.TestCase):
             text = ""
 
         zx = types.SimpleNamespace(BarcodeFormat=types.SimpleNamespace(PDF417="PDF417"),
-                                   read_barcodes=lambda bild, formats=None: [Treffer()])
+                                   read_barcodes=lambda bild, formats=None, **kw: [Treffer()])
         try:
             from PIL import Image
         except ImportError:
@@ -471,6 +471,36 @@ class Barcode(unittest.TestCase):
         finally:
             johp.barcode_modul = alt
             del johp.mail.SITE["johp_qwen_bild"]
+
+    def test_stufen_bis_600_dpi(self):
+        # Befund 2026-12-03: manche Codes erst mit 600 dpi bzw. globaler Binarisierung lesbar.
+        if not shutil.which("pdftoppm"):
+            self.skipTest("pdftoppm fehlt")
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow fehlt")
+        versuche = []
+
+        class Treffer:
+            bytes = self.INHALT.encode("iso8859_15")
+
+        def lesen(bild, formats=None, binarizer=None):
+            versuche.append((bild.size[0], binarizer))
+            return [Treffer()] if len(versuche) == 6 else []
+        zx = types.SimpleNamespace(BarcodeFormat=types.SimpleNamespace(PDF417="PDF417"),
+                                   Binarizer=types.SimpleNamespace(LocalAverage="lokal", GlobalHistogram="global"),
+                                   read_barcodes=lesen)
+        alt = johp.barcode_modul
+        johp.barcode_modul = lambda: (zx, Image)
+        try:
+            pdf = TMP / "stufen.pdf"
+            pdf.write_bytes(pdf_mit_text(["Seite eins"]))
+            b, hinweis = johp.barcode_lesen(pdf, TMP, 1, HEUTE)
+        finally:
+            johp.barcode_modul = alt
+        self.assertEqual((b["dpi"], hinweis), (600, None))
+        self.assertEqual([v[1] for v in versuche], ["lokal", "global"] * 3)
 
     def test_ohne_zxing(self):
         alt = johp.barcode_modul
