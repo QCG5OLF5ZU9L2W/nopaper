@@ -27,6 +27,8 @@ ein Dokument bei der falschen Person.** Ein leeres Feld ist immer besser als ein
 |---|---|
 | P1 | **Johp ist das dritte Vorhaben der John-Familie** (entschieden 2026-12-02): John am Papier, neben John am Mail (`johm`) und am Telefon (`johv`). Eigenes Verzeichnis `johp/`, eigene Entscheidungen (P1 ff.), eigene Tests. |
 | P2 | **Erste Aufgabe: Patientendaten mit NuExtract aus dem Dokument lesen** (entschieden 2026-12-02: „via nuextract die Patientendaten auf dem Dokumenten [auslesen], damit diese dann zur Ablage in einem Archiv verwendet werden können“). Gelesen wird mit `numind/nuextract3` über das lokale Ollama, wie im Rechnungsweg von nopaper (E28). Die Ablage selbst ist ein späterer Schritt (3.7). |
+| P3 | **Erste Ausbaustufe: Testseite `johp`** (entschieden 2026-12-03: „wir bauen eine unterseite johp – in der seite lesen wir die Dokumente ein und bauen eine Sidecar der die Daten enthält. es gibt temp eine Dokumenten liste mit einen lokalen Ordner in dem ich testen kann. Ich kann dann ein oder mehr dokumente hochladen und ich bekomme die exfiltration angezeigt, sodass ich das kontrollieren kann“). (1) Eine eigene Unterseite `johp` im Browser. (2) Ein oder mehrere Dokumente hochladen; sie liegen vorübergehend in einem lokalen Testordner und erscheinen in einer Dokumentenliste. (3) Johp liest jedes Dokument und schreibt einen **Sidecar mit den gelesenen Daten** daneben. (4) Die Seite zeigt die gelesenen Daten je Dokument an, damit der Verantwortliche sie gegen das Papier kontrollieren kann. Die Testseite ist ein Werkzeug zum Prüfen und Messen (3.8); sie schreibt nichts nach paperless und legt nichts ab. Einzelheiten und offene Fragen: 3.9. **Nicht gebaut.** |
+| P4 | **Rahmen der Testseite** (entschieden 2026-12-03 auf die Fragen in 3.9): (1) **Ort:** Unterseite neben `/johm` im Mailarbeitsplatz auf `llm`, Anmeldung über Open WebUI wie `/johm/admin` (J35). (2) **Felder:** beide Schemata, auf der Seite umschaltbar – „Ablage“ (Kern nach 3.2) und „Aufnahmebogen“ (erweitertes Schema vom 2026-12-03). (3) **Modelle:** NuExtract und Qwen lesen dasselbe Dokument, die Werte stehen nebeneinander. (4) **Testordner:** Dokument und Sidecar werden **nach 72 Stunden** automatisch gelöscht. **Nicht gebaut.** |
 
 ## 3. Entwurf (noch nicht entschieden)
 
@@ -155,6 +157,47 @@ Testsatz aus 30–50 **erfundenen** Schreiben der wichtigsten Dokumentarten, mit
 wird je Feld: richtig, leer, falsch. **Ziel für „falsch“ beim Kern ist null**; die Quote „leer“
 sagt, wie viel Handarbeit bleibt. Werkzeug nach dem Vorbild von `nopaper test`.
 
+### 3.9 Testseite `johp` (P3, Entwurf)
+
+**Ablauf.** Hochladen (ein oder mehrere PDF) → Datei kommt in den Testordner → Johp liest sie
+(Texterkennung, Modellaufruf, Prüfung nach 3.4) → Sidecar neben der Datei → die Liste zeigt je
+Dokument Status und gelesene Werte. Ein Dokument nach dem anderen, wie bei nopaper; die Seite zeigt,
+was noch wartet.
+
+**Anzeige je Dokument (Vorschlag):** links das Seitenbild, rechts jedes Feld mit Wert und Ergebnis
+der Prüfung (im Text belegt / nicht belegt / verworfen mit Code). Dazu Modell, Lesart (Text oder
+Bild) und Dauer. Leere Felder werden als leer gezeigt, nicht ausgeblendet, damit sichtbar ist, was
+fehlt.
+
+**Sidecar (Vorschlag):** JSON-Datei `<name>.johp.json` neben dem Dokument im Testordner, Kennung
+`johp-sidecar/1`: `datei`, `sha256`, `seiten`, `zeit`, `modell`, `extraktor` (`nuextract3` oder
+`qwen`), `lesart` (`text`|`bild`), `werte` (wie gelesen, nach der Prüfung), `pruefung` (je Feld
+Ergebnis und Code), `hinweise`. Kein CII; der Sidecar von nopaper ist eine Buchungshilfe, dieser
+hier nicht.
+
+**Testordner.** Nur für die Testseite, mit Rechten nur für den Dienst. Liegen dort echte Schreiben,
+gelten sie als Gesundheitsdaten: Vorschlag ist ein Knopf „Liste leeren“ und automatisches Löschen
+von Dokument und Sidecar nach einer festen Frist (z. B. 24 Stunden). Protokolle wie in 3.6, nur
+Dateiname, Codes und Dauer.
+
+**Vergleich der Modelle (Vorschlag).** Weil der Verantwortliche NuExtract und Qwen gegenüberstellen
+will (Frage vom 2026-12-03), kann die Seite dasselbe Dokument wahlweise mit beiden lesen und die
+Werte nebeneinander zeigen. Für Qwen geht das Schema über `format` an Ollama; Pflichtfelder dürfen
+dort leer sein (`null`), sonst erfindet das Modell Werte.
+
+**Offen vor dem Bau:**
+1. **Wo die Seite läuft:** als Unterseite des Mailarbeitsplatzes neben `/johm` (Anmeldung über
+   Open WebUI wie `/johm/admin`, J35; Rechner `llm` mit Grafikkarte) oder als eigener kleiner
+   Dienst. Der Mailarbeitsplatz selbst liegt nicht im Repository (johm Abschnitt 7, Punkt 1).
+2. **Welche Felder:** nur der Kern nach 3.2 oder das erweiterte Schema vom 2026-12-03 (Anschrift,
+   Kontakt, Krankenkasse, Schwangerschaft, Allergien, Medikamente, Notfallkontakt). Das erweiterte
+   Schema passt zu einem Aufnahmebogen, nicht zur Ablage, und enthält Angaben, die 3.2 ausschließt.
+3. **Testordner:** Pfad, Löschfrist, ob echte Schreiben hinein dürfen.
+
+**Beantwortet am 2026-12-03 (P4):** Ort neben `/johm`; beide Schemata umschaltbar; NuExtract und
+Qwen nebeneinander; Löschung nach 72 Stunden. Für das Schema „Aufnahmebogen“ gilt der Ausschluss in
+3.2 nicht; es bleibt auf die Testseite beschränkt, bis über seinen Einsatz entschieden ist.
+
 ## 4. Offene Punkte
 
 1. **Umfang der Angaben (3.2):** Reichen Name und Geburtsdatum, oder gehören Versichertennummer und Patientennummer dazu? Steht auf Rückläufern (z. B. Laborbefunden) eine Patientennummer aus VisitPlan?
@@ -166,3 +209,45 @@ sagt, wie viel Handarbeit bleibt. Werkzeug nach dem Vorbild von `nopaper test`.
 7. **Rechnungen mit Patientenbezug** (z. B. Laborrechnungen je Patientin): Läuft Johp auch auf Dokumenten, die nopaper als Rechnung verarbeitet? Vorschlag: zuerst nicht.
 8. **Namen der Tags und Felder** in paperless.
 9. **Später:** Fax- und PDF-Anhänge aus johm (johm Abschnitt 7, Punkt 7) über denselben Leser.
+
+## 5. Stand des Baus
+
+**Testseite gebaut mit johm 0.10.58** (Freigabe vom 2026-12-03: „dann bau mal was“), nach P3 und P4.
+Nur offline geprüft (`python3 johm/tests/test_johp.py`, 17 Tests); die Seite lief noch nicht im
+echten Mailarbeitsplatz.
+
+- **Dateien:** `johm/quelle/johp.py` (Lesen, Prüfen, Sidecar, Testordner), `johp_web.py` (Seite und
+  Schnittstelle), `johp.html`, `johp.js`, `johp.css`; eingebunden in `desk.py` mit drei Zeilen,
+  ausgeliefert mit dem Installer von johm.
+- **Aufruf:** `https://<Host des Mailarbeitsplatzes>/johp/`. Zugang wie `/johm/admin` (J35).
+- **Testordner:** `johp/` im Zustandsordner des Mailarbeitsplatzes (Rechte 0700). Je Dokument
+  `<id>.pdf`, `<id>.meta.json` (Dateiname, Zeit, Schema, Größe, SHA-256), `<id>.johp.json`
+  (Sidecar). PDFs, die root direkt in den Ordner legt, werden übernommen (Schema Ablage). Nach
+  72 Stunden gelöscht; „Liste leeren“ löscht sofort.
+- **Lesen:** Text der PDF mit `pdftotext`; bei Scans Texterkennung mit `pdftoppm` und `tesseract -l deu`,
+  falls vorhanden, sonst Hinweis `KEIN_TEXT_ZUR_PRUEFUNG`. Seitenbilder (170 dpi, erste Seiten plus
+  letzte, höchstens drei) für NuExtract. Qwen liest den Text mit dem Schema in `format`, Felder
+  dürfen `null` sein. Ein Dokument nach dem anderen.
+- **Modelle** (optional in `kalender.json`, sonst Vorgabe): `johp_nuextract` (Vorgabe
+  `numind/nuextract3`), `johp_nuextract_eingabe` (`bild` oder `text`, Vorgabe `bild`), `johp_qwen`
+  (Vorgabe: das Modell des Mailarbeitsplatzes), `johp_qwen_bild` (leer; gesetzt liest Qwen die
+  Seitenbilder mit diesem Modell). Beide gehen an `model_api` des Mailarbeitsplatzes, oder an
+  `johp_api`, wenn gesetzt (nur `http://127.0.0.1:<Port>` oder `localhost`). Anlass (2026-12-03): Der
+  Modellzugang auf Port 11435 antwortet auf NuExtract mit „Unbekanntes Chatmodell“; Ollama selbst
+  läuft auf 11434. Kontext für jeden Aufruf 32768 wie im Mailarbeitsplatz (J19), damit Ollama das
+  Modell nicht neu lädt.
+- **Prüfung** nach 3.4: Namen und Wörter wörtlich (ganze Wörter, Umlaut-Schreibweisen gleich, nicht
+  unscharf), Daten in üblicher Schreibweise im Text, Geburtsdatum plausibel und nicht nur als Datum
+  des Schreibens bezeichnet, Versichertennummer mit Prüfziffer, Telefon/PLZ als Ziffernfolge,
+  E-Mail wörtlich. Auswahlfelder und Allergien/Medikamente sind „nur Modell, nicht geprüft“.
+  Ablage: genau eine Person mit Name, Vorname und Geburtsdatum, sonst `KEIN_PATIENT` bzw.
+  `MEHRERE_PATIENTEN`. Aufnahmebogen: `PFLICHTANGABE_FEHLT_…`.
+- **Sidecar `johp-sidecar/1`:** Datei, SHA-256, Seiten, Zeit, Schema, Textquelle, Hinweise, je Leser
+  Modell, Lesart, Dauer, Fehler, Rohantwort, übernommene Werte, Felder mit Status und Code.
+- **Protokoll:** nur Kennung, Codes und Dauer.
+
+**Vor dem ersten Lauf zu prüfen:** ob NuExtract unter dem eingestellten Namen im Ollama von `llm`
+geladen ist und ob das Gateway an `model_api` die Rollen `template` und `instructions` durchreicht;
+ob `pdftotext`, `pdftoppm`, `pdfinfo` und `tesseract` auf `llm` vorhanden sind (der Installer meldet
+fehlende); ob der Reverse-Proxy `/johp/` an den Mailarbeitsplatz weitergibt wie `/johm/`.
+**Prüfziffer der Versichertennummer** nur an erfundenen Beispielen geprüft.
