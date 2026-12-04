@@ -4,6 +4,12 @@ Neueste Fassung zuerst. Die Nummern P1 ff. verweisen auf die Entscheidungen in `
 
 ## Entschieden, nicht gebaut
 
+- **Abgleich mit dem Spiegel auf der Testseite** (P18, 2026-12-04): Suche nach Name und Geburtsdatum im gemeinsamen Spiegel (E87); Stufen „Stamm bestätigt“, „mehrere im Stamm“, „nicht im Stamm“; Werte aus dem Stamm nur in der Anzeige, im Sidecar nur Stufe und Zahl. Speicherung noch zu bestätigen (4.16).
+- **Ablage ins Praxisarchiv als Versuch** (P17, 2026-12-04): Übergabeordner mit Begleitdatei, Ablage-Skript auf einem Windows-Rechner der Praxis, Quittung und Rückprüfung; zuerst mit Testdokument und Testpatient (4.14–4.16).
+- **Dokumentarten der Praxis** (P16, 2026-12-03): `ctg` und `intern` neu, weitere vorgeschlagen; Stichworte und Barcode machen die Dokumentart sicher; interne Dokumente (QM) werden als „kein Patientendokument“ aussortiert.
+- **Bestätigung über zwei Seiten** (P15, 2026-12-03): ein Wert, der auf zwei verschiedenen Seiten gleich gelesen wird, zählt wie im Text belegt; zuerst über seitenweise Texterkennung. Trennen zusammengehöriger Dokumente offen (4.11).
+- **Name ohne Geburtsdatum** (P14, 2026-12-03): steht kein Geburtsdatum auf dem Dokument, sucht Johp im AIS nach Nachname und Vorname; genau ein Treffer führt zur automatischen Ablage, mehrere oder keiner zur manuellen. Bis dahin eigene Stufe „Name ohne Geburtsdatum“.
+- **Abgleich mit dem Patientenstamm im AIS** (P13, 2026-12-03): auch verworfene Lesungen dienen als Suchbegriff; genau ein passender Patient ergibt die Stufe „Stamm bestätigt“ mit den Werten aus dem Stamm, Ähnliches nur als Vorschlag. Zugang zum AIS noch offen (4.10).
 - **Sichere Identifikation = Name, Vorname, Geburtsdatum** (P6, 2026-12-03); alles andere ist Zusatz.
 - **Rahmen der Testseite** (P4, 2026-12-03): neben `/johm`, Schemata „Ablage“ und „Aufnahmebogen“ umschaltbar, NuExtract und Qwen nebeneinander, Testordner wird nach 72 Stunden geleert.
 - **Testseite `johp`** (P3, 2026-12-03): Dokumente hochladen, in einem Testordner lesen, Sidecar mit den gelesenen Daten schreiben, Werte zur Kontrolle anzeigen. Entwurf in Abschnitt 3.9; drei Fragen vor dem Bau offen.
@@ -60,3 +66,15 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 ## 0.5.6 – mit johm 0.10.73 (2026-12-03)
 
 - **Barcode in Stufen**: 300, 400, 600 dpi, je mit lokaler und globaler Binarisierung; findet Codes, die bei 300 dpi verloren gingen.
+
+## 0.6.0 – mit johm 0.10.80 (2026-12-04)
+
+Freigabe „bau mal so um, dass man die Daten aus dem Spiegel erkennt“. Nur offline geprüft.
+
+- **Abgleich mit dem Spiegel auf der Testseite** (P18): Für jede übernommene Person (Barcode, beide sicher, am Bild gelesen, nur ein Modell) sucht Johp im gemeinsamen Spiegel genau nach Geburtsdatum, Kern des Nachnamens und Vorname. Stufen „Stamm bestätigt“, „Stamm: ähnlich“ (nur der erste Vorname stimmt), „Stamm: mehrere“, „nicht im Stamm“, „Stamm nicht erreichbar“.
+- **Anzeige:** eigener, farbig abgesetzter Block „Daten aus dem Spiegel“ mit Stand des Spiegels; bei genau einem Treffer die gelesenen Werte neben denen aus dem Stamm, dazu Ablageschlüssel, zuletzt da und Behandler. Stufe als Marke in der Liste und als Zahl in der Zählung.
+- **Knopf „Stamm abgleichen“:** gleicht alle gelesenen Dokumente ab, ohne sie neu zu lesen.
+- **Sidecar:** nur der Block `stamm` mit Stufe, Zahl der Treffer, Suchweg und Stand – keine Werte aus dem Spiegel (E87 Punkt 5).
+- **Einrichtung:** Kennwort des Benutzers `spiegel_johp` in `/etc/nopaper-mail/spiegel-johp.pw` (root, 0600); Abschnitt `spiegel` in `kalender.json` wie bei johm. Fehlt eines davon, bleibt die Seite wie bisher.
+- **Zugang:** Ohne eigene Kennwortdatei liest Johp den Spiegel mit dem Zugang von johm (gleicher Dienst, gleicher Rechner). Fehlende Spaltenrechte und eine abgelehnte Anmeldung werden auf der Seite benannt.
+

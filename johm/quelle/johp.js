@@ -27,15 +27,18 @@ const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "sh
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
 const MARKE = {belegt: "im Text belegt", bildlesung: "am Bild gelesen, beide gleich", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
+const STAMM = {bestaetigt: "Stamm bestätigt", aehnlich: "Stamm: ähnlich", mehrere: "Stamm: mehrere", keiner: "nicht im Stamm", fehler: "Stamm nicht erreichbar", keine_person: "Stamm: nicht gesucht"};
 const PERSON = {barcode: "Person: Barcode", sicher: "Person: beide sicher", bild: "Person: am Bild gelesen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
 
 // ---------------------------------------------------------------- Liste und Zählung
 function summe(docs) {
   const z = {}, pers = {barcode: 0, sicher: 0, bild: 0, ein_modell: 0, widerspruch: 0, keine: 0};
-  let abw = 0, fertig = 0;
+  const st = {bestaetigt: 0, aehnlich: 0, mehrere: 0, keiner: 0};
+  let abw = 0, fertig = 0, abgeglichen = 0;
   for (const d of docs) {
     if (d.status !== "fertig") continue;
     fertig++; abw += d.abweichungen || 0;
+    if (d.stamm in st) { st[d.stamm]++; abgeglichen++; }
     if (d.person in pers) pers[d.person]++;
     for (const [k, w] of Object.entries(d.zaehlung || {})) {
       z[k] = z[k] || {belegt: 0, bildlesung: 0, leer: 0, verworfen: 0, modellangabe: 0, fehler: 0};
@@ -53,6 +56,7 @@ function summe(docs) {
     ...spalten.map(([s]) => el("td", {text: String(w[s] || 0)}))]));
   box.replaceChildren(el("div", {text: `${fertig} gelesen · ${abw} Feld(er) mit abweichender Lesung`}),
     el("div", {class: "personen"}, Object.entries(pers).map(([k, n]) => el("span", {class: "marke p-" + k, text: `${PERSON[k].replace("Person: ", "")} ${n}`}))),
+    abgeglichen ? el("div", {class: "personen", title: "Abgleich mit dem Spiegel der Stammdaten"}, Object.entries(st).map(([k, n]) => el("span", {class: "marke s-" + k, text: `${STAMM[k]} ${n}`}))) : null,
     el("table", {}, [el("thead", {}, kopf), el("tbody", {}, zeilen)]), stat);
 }
 
@@ -97,6 +101,7 @@ async function laden() {
   $("liste").replaceChildren(...docs.map(d => el("li", {"aria-current": String(d.id === S.offen), "data-id": d.id, on: {click: () => oeffnen(d.id)}}, [
     el("span", {class: "name", text: d.name}),
     d.person ? el("span", {class: "marke p-" + d.person, text: PERSON[d.person] + urteilKurz(d.urteile || {})}) : null,
+    d.stamm && d.stamm !== "keine_person" ? el("span", {class: "marke s-" + d.stamm, text: STAMM[d.stamm] || d.stamm}) : null,
     el("span", {class: "info", text: [zeit(d.hochgeladen), S.liste.schemata[d.schema] || d.schema, STATUS[d.status] || d.status,
       d.abweichungen ? d.abweichungen + " abweichend" : null, d.codes.length ? d.codes.join(", ") : null].filter(Boolean).join(" · ")})])));
   if (!docs.length) $("liste").append(el("li", {class: "leer", text: "Noch keine Dokumente."}));
@@ -143,6 +148,18 @@ async function alleNeu() {
   try { const r = await api("alle_neu", {}); note(`${r.neu} Dokument(e) werden neu gelesen.`, "info"); } catch (e) { note(e.message, "error"); }
   await laden();
   if (S.offen) oeffnen(S.offen);
+}
+
+async function stammAlle() {
+  const b = $("stammalle");
+  b.disabled = true; note("Gleiche mit dem Spiegel ab …", "info");
+  try {
+    const r = await api("stamm_alle", {});
+    note("Stamm abgeglichen: " + (Object.entries(r.stufen).map(([k, n]) => `${STAMM[k] || k} ${n}`).join(" · ") || "nichts zu tun"), "info");
+  } catch (e) { note(e.message, "error"); }
+  b.disabled = false;
+  await laden();
+  if (S.offen) oeffnen(S.offen, true);
 }
 
 async function leeren() {
@@ -229,6 +246,42 @@ function barcodeBlock(car, abgleich) {
     el("p", {class: "codes", text: Object.entries(abgleich).map(([k, v]) => `${LESER[k] || k}: ${urteil(v)}`).join(" · ")})]);
 }
 
+// P18: Abgleich mit dem Spiegel. Die Werte in der Spalte „Spiegel“ kommen aus dem Stamm, nicht vom Dokument,
+// und stehen nicht im Sidecar.
+function stammBlock(st) {
+  if (!st || !st.stufe || st.stufe === "aus") return null;
+  const tag = t => t ? t.split("-").reverse().join(".") : "";
+  const stand = st.stand ? " · Stand " + new Date(st.stand).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short"}) : "";
+  const kopf = el("h3", {}, [el("span", {class: "marke gross s-" + st.stufe, text: STAMM[st.stufe] || st.stufe}), el("span", {class: "quelle", text: " Daten aus dem Spiegel" + stand})]);
+  const g = st.gelesen || {};
+  let inhalt;
+  if (st.person) {
+    const p = st.person;
+    const zeile = (name, gel, sp) => el("tr", {}, [el("td", {text: name}), el("td", {}, el("code", {text: gel == null ? "–" : gel})),
+      el("td", {class: "aus-spiegel"}, el("code", {text: sp == null || sp === "" ? "–" : sp}))]);
+    inhalt = [el("table", {class: "grid"}, [
+      el("thead", {}, el("tr", {}, [el("th", {text: ""}), el("th", {text: "gelesen (Dokument)"}), el("th", {text: "Spiegel (Stamm)"})])),
+      el("tbody", {}, [zeile("Nachname", g.nachname, p.nachname), zeile("Vorname", g.vorname, p.vorname),
+        zeile("Geburtsdatum", tag(g.geburtsdatum), tag(p.geburtsdatum)),
+        zeile("Ablageschlüssel", null, p.patid_ext), zeile("zuletzt da", null, p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
+        zeile("Behandler", null, p.behandler)])]),
+      st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur der erste Vorname stimmt überein – bitte prüfen."}) : null,
+      st.vnr_gleich === true ? el("p", {class: "gleich", text: "Versichertennummer aus dem Barcode stimmt mit dem Stamm überein."}) : null,
+      st.vnr_gleich === false ? el("p", {class: "anders", text: "Versichertennummer aus dem Barcode weicht vom Stamm ab – bitte prüfen."}) : null];
+  } else if (st.stufe === "mehrere") {
+    inhalt = el("p", {class: "anders", text: `${st.treffer} Personen im Stamm mit diesem Namen und Geburtsdatum. ` +
+      (st.vnr_verschieden ? "Die Versichertennummern unterscheiden sich: verschiedene Personen, Handarbeit." : "Vermutlich doppelt angelegt.")});
+  } else if (st.stufe === "keiner") {
+    inhalt = el("p", {text: "Kein Treffer mit diesem Namen und Geburtsdatum. Das heißt nicht „unbekannte Person“: Der Spiegel hat den Stand der letzten Befüllung."});
+  } else if (st.stufe === "fehler") {
+    inhalt = el("p", {class: "fehler", text: {rechte: "Der Benutzer darf im Spiegel nicht alle nötigen Spalten lesen (Ablageschlüssel, Namensvorsatz, Versichertennummer).",
+      anmeldung: "Der Spiegel lehnt die Anmeldung ab (Benutzer oder Kennwort)."}[st.grund] || "Der Spiegel war nicht erreichbar."});
+  } else {
+    inhalt = el("p", {class: "codes", text: "Nicht gesucht: keine übernommene Person oder Widerspruch zwischen den Modellen."});
+  }
+  return el("div", {class: "spiegel"}, [kopf].concat(inhalt));
+}
+
 function sidecarWerte(car) {
   const leser = Object.keys(car.leser || {});
   const flach = w => {
@@ -312,6 +365,7 @@ async function oeffnen(id, still) {
       ({barcode: " – aus dem Barcode des Formulars (Muster " + ((car.barcode || {}).muster || "?") + ")", sicher: " – beide Modelle übernehmen dieselbe Person", bild: " – nicht im Text, beide Modelle lesen gleich, bitte prüfen", ein_modell: " – bitte prüfen", widerspruch: " – die Modelle lesen verschiedene Personen", keine: ""}[d.person] || "")})) : null,
     car.hinweise && car.hinweise.includes("KEIN_TEXT_ZUR_PRUEFUNG") ? el("p", {class: "fehler", text: "Kein Text zur Prüfung: Werte konnten nicht gegen das Dokument geprüft werden."}) : null,
     barcodeBlock(car, d.barcode_abgleich || {}),
+    stammBlock(d.stamm),
     vergleich(car, d.abweichungen || []),
     sidecarWerte(car)]);
   $("felder").replaceChildren(aktionen, inhalt);
@@ -347,4 +401,5 @@ $("hoch").addEventListener("click", () => $("dateien").click());
 $("dateien").addEventListener("change", hochladen);
 $("leeren").addEventListener("click", leeren);
 $("alleneu").addEventListener("click", alleNeu);
+$("stammalle").addEventListener("click", stammAlle);
 laden();

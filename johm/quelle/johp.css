@@ -38,3 +38,10 @@ main.johp{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(0,1.15fr
 .johp .statistik .bereich{white-space:nowrap}
 .johp .barcode h3{margin-top:0}
 .johp .urteil strong{margin-left:.6em}
+.johp .spiegel{margin:.6rem 0;padding:.45rem .7rem;border:2px solid #b08900;border-radius:6px;background:#fffaf0}
+.johp .spiegel h3{margin:0 0 .2em;font-size:15px;color:#6b4e00}.johp .spiegel .quelle{font-size:12px;color:#6b4e00}
+.johp .spiegel th{font-size:12px;color:#5b726c;font-weight:600}.johp .spiegel td.aus-spiegel{background:#fff3cf}
+.johp .spiegel .gleich{color:#14532d}.johp .spiegel .anders{color:#7f1d1d;font-weight:600}
+.johp .s-bestaetigt{background:#ffe9a8;color:#4a3600;font-weight:600}.johp .s-aehnlich{background:#fff0cc;color:#523000}
+.johp .s-mehrere{background:#fde2e1;color:#7f1d1d;font-weight:600}.johp .s-keiner{background:#eef1f0;color:#5b726c}
+.johp .s-fehler{background:#fde2e1;color:#7f1d1d}.johp .s-keine_person{display:none}

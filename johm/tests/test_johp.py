@@ -45,7 +45,10 @@ def modell(request, timeout=0):
 sys.path[:0] = [str(ROOT / "quelle")]
 sys.modules["mail"] = types.SimpleNamespace(HTTP=types.SimpleNamespace(open=modell), API="http://127.0.0.1:11435",
                                             MODEL="qwen-test", SITE={"johp_nuextract": "nuextract-test"})
+STAMM_CFG = {}  # leer = Spiegel nicht eingerichtet (P18)
+sys.modules["appointments"] = types.SimpleNamespace(settings=lambda: {"spiegel": dict(STAMM_CFG)} if STAMM_CFG else {})
 import johp  # noqa: E402
+import johp_stamm  # noqa: E402
 
 HEUTE = dt.date(2026, 12, 3)
 TEXT = """Labor Beispielstadt GmbH                       Datum: 01.12.2026
@@ -511,6 +514,180 @@ class Barcode(unittest.TestCase):
             johp.barcode_modul = alt
 
 
+class Spiegel:
+    """Stellvertreter für die Verbindung zum Spiegel: erfundene Zeilen, zählt die Abfragen."""
+    def __init__(self, zeilen, stand=dt.datetime(2026, 12, 4, 14, 44)):
+        self.zeilen, self.stand, self.abfragen, self.letzte = zeilen, stand, 0, None
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def execute(self, sql, args=()):
+        self.abfragen += 1
+        self.letzte = "stand" if "MAX(stand)" in sql else "suche"
+        self.geb = args[0] if args else None
+        assert "geloescht = 0" in sql or self.letzte == "stand"
+
+    def fetchall(self):
+        return [z for z in self.zeilen if z[4].isoformat() == self.geb]
+
+    def fetchone(self):
+        return (self.stand,)
+
+    def close(self):
+        pass
+
+
+def stammzeile(patid, nachname, vorname, geb, vorsatz=None, vnr="A123456780", behandler="Beispiel, Anna", besuch=dt.date(2026, 11, 13)):
+    return (patid, nachname, vorname, vorsatz, dt.date.fromisoformat(geb), vnr, behandler, besuch)
+
+
+def gelesen(nachname="Musterfrau", vorname="Erika", geb="1980-04-12", zweiter=True, zeit="2026-12-04T10:00:00+01:00"):
+    p = {"nachname": nachname, "vorname": vorname, "geburtsdatum": geb}
+    leser = {"nuextract": {"werte": {"patient": dict(p)}, "felder": [], "codes": []}}
+    leser["qwen"] = {"werte": {"patient": dict(p) if zweiter else None}, "felder": [], "codes": []}
+    return {"kennung": johp.SIDECAR, "schema": "ablage", "zeit": zeit, "leser": leser}
+
+
+class Stammabgleich(unittest.TestCase):
+    """P18: Abgleich mit dem Spiegel. Nur erfundene Personen."""
+    def setUp(self):
+        STAMM_CFG.clear()
+        STAMM_CFG.update(host="spiegel.invalid")
+        johp_stamm._merk.clear()
+        self.alt = johp_stamm.verbinden
+        shutil.rmtree(johp.ordner(), ignore_errors=True)
+
+    def tearDown(self):
+        johp_stamm.verbinden = self.alt
+        STAMM_CFG.clear()
+
+    def mit(self, zeilen):
+        self.conn = Spiegel(zeilen)
+        johp_stamm.verbinden = lambda cfg: self.conn
+
+    def test_genau_ein_treffer_ist_bestaetigt(self):
+        self.mit([stammzeile("4711", "Musterfrau", "Erika", "1980-04-12"), stammzeile("4712", "Anders", "Erika", "1980-04-12")])
+        erg = johp_stamm.abgleichen("a" * 32, gelesen())
+        self.assertEqual(erg["stufe"], "bestaetigt")
+        self.assertEqual(erg["person"]["patid_ext"], "4711")
+        self.assertEqual(erg["person"]["letzter_besuch"], "2026-11-13")
+        self.assertEqual(erg["stand"], "2026-12-04T14:44")
+
+    def test_namensvorsatz_und_umlaut(self):
+        self.mit([stammzeile("1", "Müller", "Erika", "1980-04-12", vorsatz="von")])
+        self.assertEqual(johp_stamm.abgleichen("b" * 32, gelesen("Mueller"))["stufe"], "bestaetigt")
+        johp_stamm._merk.clear()
+        erg = johp_stamm.abgleichen("b" * 32, gelesen("von Müller"))
+        self.assertEqual(erg["person"]["nachname"], "von Müller")
+
+    def test_nur_erster_vorname_ist_aehnlich(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika Maria", "1980-04-12")])
+        self.assertEqual(johp_stamm.abgleichen("c" * 32, gelesen())["stufe"], "aehnlich")
+
+    def test_anderes_geburtsdatum_ist_kein_treffer(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-13")])
+        erg = johp_stamm.abgleichen("d" * 32, gelesen())
+        self.assertEqual((erg["stufe"], erg["treffer"]), ("keiner", 0))
+        self.assertNotIn("person", erg)
+
+    def test_mehrere_treffer_ohne_werte(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12", vnr="A123456780"),
+                  stammzeile("2", "Musterfrau", "Erika", "1980-04-12", vnr="B987654321")])
+        erg = johp_stamm.abgleichen("e" * 32, gelesen())
+        self.assertEqual((erg["stufe"], erg["treffer"], erg["vnr_verschieden"]), ("mehrere", 2, True))
+        self.assertNotIn("person", erg)
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12"), stammzeile("2", "Musterfrau", "Erika", "1980-04-12", vnr=None)])
+        johp_stamm._merk.clear()
+        self.assertFalse(johp_stamm.abgleichen("e" * 32, gelesen())["vnr_verschieden"])
+
+    def test_widerspruch_und_keine_person_werden_nicht_gesucht(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12")])
+        car = gelesen()
+        car["leser"]["qwen"]["werte"]["patient"]["nachname"] = "Anders"
+        self.assertEqual(johp_stamm.abgleichen("f" * 32, car)["stufe"], "keine_person")
+        self.assertEqual(self.conn.abfragen, 0)
+
+    def test_barcode_geht_vor_und_vergleicht_versichertennummer(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12", vnr="A123456780")])
+        car = gelesen("Falsch", "Gelesen", "1970-01-01")
+        car["barcode"] = {"nachname": "Musterfrau", "vorname": "Erika", "geburtsdatum": "1980-04-12",
+                          "versichertennummer": "A123456780", "vnr_gueltig": True}
+        erg = johp_stamm.abgleichen("9" * 32, car)
+        self.assertEqual((erg["stufe"], erg["vnr_gleich"]), ("bestaetigt", True))
+
+    def test_nicht_erreichbar_ist_nie_kein_treffer(self):
+        def kaputt(cfg):
+            raise OSError("zu")
+        johp_stamm.verbinden = kaputt
+        self.assertEqual(johp_stamm.abgleichen("8" * 32, gelesen())["stufe"], "fehler")
+
+    def test_zugang_eigener_benutzer_sonst_der_von_johm(self):
+        ordner = Path(tempfile.mkdtemp(prefix="cred-", dir=TMP))
+        alt = os.environ.get("CREDENTIALS_DIRECTORY")
+        os.environ["CREDENTIALS_DIRECTORY"] = str(ordner)
+        try:
+            (ordner / "spiegel-johm").write_text("mail-geheim\n")
+            self.assertEqual(johp_stamm.zugang({}), ("spiegel_johm", "mail-geheim"))
+            self.assertEqual(johp_stamm.zugang({"benutzer": "leser"}), ("leser", "mail-geheim"))
+            (ordner / "spiegel-johp").write_text("papier-geheim\n")
+            self.assertEqual(johp_stamm.zugang({}), ("spiegel_johp", "papier-geheim"))
+        finally:
+            os.environ.pop("CREDENTIALS_DIRECTORY") if alt is None else os.environ.update(CREDENTIALS_DIRECTORY=alt)
+
+    def test_fehlende_rechte_werden_benannt(self):
+        class Abgelehnt(Exception):
+            pass
+
+        def kaputt(cfg):
+            raise Abgelehnt(1143, "SELECT command denied")
+        johp_stamm.verbinden = kaputt
+        erg = johp_stamm.abgleichen("5" * 32, gelesen())
+        self.assertEqual((erg["stufe"], erg["grund"]), ("fehler", "rechte"))
+        self.assertEqual(johp_stamm.grund(OSError("zu")), "verbindung")
+        self.assertEqual(johp_stamm.grund(Abgelehnt(1045, "Access denied")), "anmeldung")
+
+    def test_ohne_einstellung_aus(self):
+        STAMM_CFG.clear()
+        self.assertEqual(johp_stamm.abgleichen("7" * 32, gelesen()), {"stufe": "aus"})
+        self.assertIsNone(johp_stamm.block({"stufe": "aus"}))
+
+    def test_ergebnis_wird_gemerkt(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12")])
+        johp_stamm.abgleichen("6" * 32, gelesen())
+        n = self.conn.abfragen
+        johp_stamm.abgleichen("6" * 32, gelesen())
+        self.assertEqual(self.conn.abfragen, n)
+
+    def test_sidecar_ohne_werte_aus_dem_spiegel(self):
+        self.mit([stammzeile("4711", "Musterfrau", "Erika", "1980-04-12", behandler="Beispiel, Anna")])
+        doc_id = johp.ablegen("befund.pdf", pdf_mit_text(["Befund"]), "ablage")
+        car = gelesen()
+        johp.atomar(johp.pfad(doc_id, ".johp.json"), json.dumps(car).encode())
+        d = johp.dokument(doc_id)
+        self.assertEqual(d["stamm"]["person"]["patid_ext"], "4711")
+        roh = johp.pfad(doc_id, ".johp.json").read_text(encoding="utf-8")
+        auf_platte = json.loads(roh)
+        self.assertEqual(auf_platte["stamm"], {"stufe": "bestaetigt", "treffer": 1, "weg": "name+geburtsdatum", "stand": "2026-12-04T14:44"})
+        for wert in ("4711", "Beispiel, Anna", "2026-11-13"):
+            self.assertNotIn(wert, roh)
+        zeile = [r for r in johp.liste()["dokumente"] if r["id"] == doc_id][0]
+        self.assertEqual(zeile["stamm"], "bestaetigt")
+
+    def test_alle_abgleichen_zaehlt_je_stufe(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12")])
+        for i, car in enumerate((gelesen(), gelesen("Niemand", "Nora", "1990-01-01"))):
+            doc_id = johp.ablegen(f"d{i}.pdf", pdf_mit_text([f"Dokument {i}"]), "ablage")
+            johp.atomar(johp.pfad(doc_id, ".johp.json"), json.dumps(car).encode())
+        self.assertEqual(johp_stamm.alle_abgleichen(), {"bestaetigt": 1, "keiner": 1})
+
+
 class Einbindung(unittest.TestCase):
     def test_desk_bindet_johp_ein(self):
         quelle = (ROOT / "quelle" / "desk.py").read_text(encoding="utf-8")
@@ -523,15 +700,20 @@ class Einbindung(unittest.TestCase):
     def test_installer_liefert_dateien(self):
         dateien = (ROOT / "installer" / "dateien.txt").read_text().split()
         fuss = (ROOT / "installer" / "fuss.sh").read_text()
-        for name in ("johp.py", "johp_web.py", "johp.html", "johp.js", "johp.css"):
+        for name in ("johp.py", "johp_web.py", "johp_stamm.py", "johp.html", "johp.js", "johp.css"):
             self.assertIn(name, dateien)
-            self.assertIn(name, fuss)
+            self.assertEqual(fuss.count(name), 2, name)  # kopieren und vor dem Umschalten prüfen
+        self.assertIn("LoadCredential=spiegel-johp:", fuss)
 
     def test_kein_wert_im_protokoll(self):
         quelle = (ROOT / "quelle" / "johp.py").read_text(encoding="utf-8")
         for zeile in [z for z in quelle.splitlines() if "print(" in z]:
             self.assertNotIn("werte", zeile)
             self.assertNotIn("text", zeile.replace("johp:", ""))
+        stamm = (ROOT / "quelle" / "johp_stamm.py").read_text(encoding="utf-8")
+        for zeile in [z for z in stamm.splitlines() if "print(" in z]:
+            for wort in ("person", "zeile", "nachname", "patid", "gelesen"):
+                self.assertNotIn(wort, zeile)
 
 
 if __name__ == "__main__":

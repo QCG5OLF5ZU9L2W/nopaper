@@ -12,6 +12,7 @@ from pathlib import Path
 from aiohttp import web
 
 import johp
+import johp_stamm
 
 ROOT = Path(__file__).parent
 PREFIX = "/johp"
@@ -114,6 +115,8 @@ async def api(req):
             n = await asyncio.to_thread(johp.alle_neu_lesen)
             wecken()
             return web.json_response({"neu": n})
+        if action == "stamm_alle":
+            return web.json_response({"stufen": await asyncio.to_thread(johp_stamm.alle_abgleichen)})
         if action == "leeren":
             return web.json_response({"geloescht": await asyncio.to_thread(johp.leeren)})
     raise web.HTTPNotFound()
