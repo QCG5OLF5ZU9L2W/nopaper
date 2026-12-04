@@ -7,6 +7,13 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.77 (2026-12-04)
+
+Fehler bei der Installation von 0.10.76 behoben (Befund vom selben Tag: „ModuleNotFoundError: No module named 'stamm'“, Prüfung als Dienstbenutzer fehlgeschlagen, laufender Dienst nicht umgeschaltet).
+
+- **`stamm.py` wird installiert** (J110): Die Datei stand nur in `installer/dateien.txt`, nicht in den beiden Listen von `installer/fuss.sh`, die die Dateien ins Release-Verzeichnis kopieren und vor dem Umschalten prüfen.
+- **Neuer Test:** Jedes Modul aus `quelle/`, das `desk.py` importiert, muss in allen drei Listen stehen.
+
 ## 0.10.76 (2026-12-04)
 
 Wunsch „dass bei einem mailkontakt in Johm angezeigt wird, wann der pat das letzte mal da war und wer sein behandler ist“, Freigabe „dann bau“. Nur offline geprüft.
