@@ -118,7 +118,7 @@ spiegel_cred=""
 if [[ -f "$conf/spiegel-johm.pw" ]]; then spiegel_cred="LoadCredential=spiegel-johm:$conf/spiegel-johm.pw"; fi
 # Johp P18: eigener lesender Benutzer für den Abgleich auf der Testseite, ebenfalls nur wenn die Datei existiert.
 spiegel_johp_cred=""
-if [[ -f "$conf/spiegel-johp.pw" ]]; then spiegel_johp_cred="LoadCredential=spiegel-johp:$conf/spiegel-johp.pw"; else echo "Hinweis P18: $conf/spiegel-johp.pw fehlt; die Testseite Johp gleicht nicht mit dem Spiegel ab."; fi
+if [[ -f "$conf/spiegel-johp.pw" ]]; then spiegel_johp_cred="LoadCredential=spiegel-johp:$conf/spiegel-johp.pw"; elif [[ -f "$conf/spiegel-johm.pw" ]]; then echo "Hinweis P18: $conf/spiegel-johp.pw fehlt; die Testseite Johp liest den Spiegel mit dem Zugang von johm."; else echo "Hinweis P18: kein Kennwort für den Spiegel hinterlegt; die Testseite Johp gleicht nicht ab."; fi
 if [[ -f "$drop" ]]; then cp "$drop" "$tmp/previous"; fi
 cat >"$tmp/drop" <<EOF
 # managed by johm-kalender

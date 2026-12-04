@@ -274,7 +274,8 @@ function stammBlock(st) {
   } else if (st.stufe === "keiner") {
     inhalt = el("p", {text: "Kein Treffer mit diesem Namen und Geburtsdatum. Das heißt nicht „unbekannte Person“: Der Spiegel hat den Stand der letzten Befüllung."});
   } else if (st.stufe === "fehler") {
-    inhalt = el("p", {class: "fehler", text: "Der Spiegel war nicht erreichbar."});
+    inhalt = el("p", {class: "fehler", text: {rechte: "Der Benutzer darf im Spiegel nicht alle nötigen Spalten lesen (Ablageschlüssel, Namensvorsatz, Versichertennummer).",
+      anmeldung: "Der Spiegel lehnt die Anmeldung ab (Benutzer oder Kennwort)."}[st.grund] || "Der Spiegel war nicht erreichbar."});
   } else {
     inhalt = el("p", {class: "codes", text: "Nicht gesucht: keine übernommene Person oder Widerspruch zwischen den Modellen."});
   }

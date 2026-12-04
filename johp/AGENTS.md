@@ -362,3 +362,14 @@ Ablage (P17). **Vor dem ersten Lauf:** Kennwort für `spiegel_johp` setzen und i
 und die Spalten lesen darf, die die Abfrage nennt (`patid_ext`, `nachname`, `vorname`, `namensvorsatz`,
 `geburtsdatum`, `versichertennummer`, `behandler`, `letzter_besuch`, `geloescht`, `stand`).
 
+**Nachtrag 2026-12-04, 22:40 (johm 0.10.80, Zugang zum Spiegel):** Hinweis des Verantwortlichen zu den
+Einrichtungsschritten für einen eigenen Benutzer: „Das hat Johm schon erledigt. guck mal da nach.“ johm liest
+den Spiegel auf demselben Rechner und im selben Dienst mit dem Benutzer aus `spiegel.benutzer` (Vorgabe
+`spiegel_johm`) und dem Credential `spiegel-johm` (J110). Johp nimmt deshalb den eigenen Benutzer
+`spiegel_johp` nur, wenn `/etc/nopaper-mail/spiegel-johp.pw` vorhanden ist, und sonst den Zugang von johm.
+Das ergänzt P18 Punkt 5; ob es bei einem gemeinsamen Zugang bleibt oder johp nach E87 Punkt 4 einen eigenen
+bekommt, entscheidet der Verantwortliche. Für die Abfrage braucht der Benutzer in `patient` zusätzlich zu den
+Spalten, die johm liest, `patid_ext`, `namensvorsatz` und `versichertennummer`. Fehlen sie, zeigt die Seite
+„Der Benutzer darf im Spiegel nicht alle nötigen Spalten lesen“ statt „nicht erreichbar“; eine abgelehnte
+Anmeldung wird ebenfalls benannt. Tests: 50.
+

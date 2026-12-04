@@ -76,4 +76,5 @@ Freigabe „bau mal so um, dass man die Daten aus dem Spiegel erkennt“. Nur of
 - **Knopf „Stamm abgleichen“:** gleicht alle gelesenen Dokumente ab, ohne sie neu zu lesen.
 - **Sidecar:** nur der Block `stamm` mit Stufe, Zahl der Treffer, Suchweg und Stand – keine Werte aus dem Spiegel (E87 Punkt 5).
 - **Einrichtung:** Kennwort des Benutzers `spiegel_johp` in `/etc/nopaper-mail/spiegel-johp.pw` (root, 0600); Abschnitt `spiegel` in `kalender.json` wie bei johm. Fehlt eines davon, bleibt die Seite wie bisher.
+- **Zugang:** Ohne eigene Kennwortdatei liest Johp den Spiegel mit dem Zugang von johm (gleicher Dienst, gleicher Rechner). Fehlende Spaltenrechte und eine abgelehnte Anmeldung werden auf der Seite benannt.
 

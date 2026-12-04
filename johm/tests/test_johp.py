@@ -628,6 +628,31 @@ class Stammabgleich(unittest.TestCase):
         johp_stamm.verbinden = kaputt
         self.assertEqual(johp_stamm.abgleichen("8" * 32, gelesen())["stufe"], "fehler")
 
+    def test_zugang_eigener_benutzer_sonst_der_von_johm(self):
+        ordner = Path(tempfile.mkdtemp(prefix="cred-", dir=TMP))
+        alt = os.environ.get("CREDENTIALS_DIRECTORY")
+        os.environ["CREDENTIALS_DIRECTORY"] = str(ordner)
+        try:
+            (ordner / "spiegel-johm").write_text("mail-geheim\n")
+            self.assertEqual(johp_stamm.zugang({}), ("spiegel_johm", "mail-geheim"))
+            self.assertEqual(johp_stamm.zugang({"benutzer": "leser"}), ("leser", "mail-geheim"))
+            (ordner / "spiegel-johp").write_text("papier-geheim\n")
+            self.assertEqual(johp_stamm.zugang({}), ("spiegel_johp", "papier-geheim"))
+        finally:
+            os.environ.pop("CREDENTIALS_DIRECTORY") if alt is None else os.environ.update(CREDENTIALS_DIRECTORY=alt)
+
+    def test_fehlende_rechte_werden_benannt(self):
+        class Abgelehnt(Exception):
+            pass
+
+        def kaputt(cfg):
+            raise Abgelehnt(1143, "SELECT command denied")
+        johp_stamm.verbinden = kaputt
+        erg = johp_stamm.abgleichen("5" * 32, gelesen())
+        self.assertEqual((erg["stufe"], erg["grund"]), ("fehler", "rechte"))
+        self.assertEqual(johp_stamm.grund(OSError("zu")), "verbindung")
+        self.assertEqual(johp_stamm.grund(Abgelehnt(1045, "Access denied")), "anmeldung")
+
     def test_ohne_einstellung_aus(self):
         STAMM_CFG.clear()
         self.assertEqual(johp_stamm.abgleichen("7" * 32, gelesen()), {"stufe": "aus"})

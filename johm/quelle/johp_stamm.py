@@ -30,12 +30,17 @@ def einstellung():
     return cfg
 
 
-def kennwort():
-    return (Path(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent")) / "spiegel-johp").read_text().rstrip("\r\n")
+def zugang(cfg):
+    """Benutzer und Kennwort. Eigener Benutzer für johp, wenn sein Credential da ist (E87 Punkt 4); sonst der
+    Zugang, den johm auf diesem Rechner schon hat (J110) – beide laufen im selben Dienst."""
+    ordner = Path(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"))
+    if (ordner / "spiegel-johp").exists():
+        return str(cfg.get("johp_benutzer", "spiegel_johp")), (ordner / "spiegel-johp").read_text().rstrip("\r\n")
+    return str(cfg.get("benutzer", "spiegel_johm")), (ordner / "spiegel-johm").read_text().rstrip("\r\n")
 
 
 def verbinden(cfg):
-    """Eigener nur lesender Benutzer für johp (E87 Punkt 4). TLS wie bei johm: mit ca_datei wird der Server geprüft."""
+    """Nur lesend. TLS wie bei johm: mit ca_datei wird der Server geprüft."""
     import pymysql
     tls = None
     if cfg.get("tls", True) is not False:
@@ -44,9 +49,16 @@ def verbinden(cfg):
             tls.check_hostname = False
         if not cfg.get("ca_datei"):
             tls.verify_mode = ssl.CERT_NONE
-    return pymysql.connect(host=str(cfg["host"]), port=int(cfg.get("port", 3306)), user=str(cfg.get("johp_benutzer", "spiegel_johp")),
-                           password=kennwort(), database=str(cfg.get("datenbank", "spiegel")), ssl=tls,
+    benutzer, kennwort = zugang(cfg)
+    return pymysql.connect(host=str(cfg["host"]), port=int(cfg.get("port", 3306)), user=benutzer,
+                           password=kennwort, database=str(cfg.get("datenbank", "spiegel")), ssl=tls,
                            connect_timeout=3, read_timeout=5, charset="utf8mb4")
+
+
+def grund(fehler):
+    """Warum der Spiegel nicht gelesen wurde: fehlende Rechte (MariaDB 1142/1143/1044/1045) oder die Verbindung."""
+    code = fehler.args[0] if getattr(fehler, "args", None) and isinstance(fehler.args[0], int) else None
+    return {1142: "rechte", 1143: "rechte", 1044: "rechte", 1045: "anmeldung"}.get(code, "verbindung")
 
 
 def gesucht(car):
@@ -149,8 +161,9 @@ def abgleichen(doc_id, car, conn=None):
             if eigene:
                 conn.close()
     except Exception as fehler:  # nie „nicht im Stamm“, wenn der Spiegel nicht gelesen werden kann
-        print(f"johp: Stamm {doc_id} nicht erreichbar ({type(fehler).__name__})", flush=True)
-        return {"stufe": "fehler", "treffer": 0, "weg": None, "stand": None}
+        warum = grund(fehler)
+        print(f"johp: Stamm {doc_id} nicht lesbar ({type(fehler).__name__}, {warum})", flush=True)
+        return {"stufe": "fehler", "grund": warum, "treffer": 0, "weg": None, "stand": None}
     print(f"johp: Stamm {doc_id}: Stufe {erg['stufe']} · Treffer {erg['treffer']} · {int((time.monotonic() - beginn) * 1000)} ms", flush=True)
     with _sperre:
         if len(_merk) >= 600:
@@ -186,8 +199,10 @@ def alle_abgleichen():
     try:
         conn = verbinden(cfg)
     except Exception as fehler:
-        print(f"johp: Stamm nicht erreichbar ({type(fehler).__name__})", flush=True)
-        raise ValueError("Der Spiegel ist nicht erreichbar.") from None
+        warum = grund(fehler)
+        print(f"johp: Stamm nicht erreichbar ({type(fehler).__name__}, {warum})", flush=True)
+        raise ValueError({"anmeldung": "Der Spiegel lehnt die Anmeldung ab (Benutzer oder Kennwort).",
+                          "rechte": "Der Benutzer darf die Datenbank spiegel nicht lesen."}.get(warum, "Der Spiegel ist nicht erreichbar.")) from None
     try:
         for meta_path in sorted(johp.ordner().glob("*.meta.json")):
             doc_id = meta_path.name[:-len(".meta.json")]
