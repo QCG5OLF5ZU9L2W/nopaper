@@ -217,6 +217,7 @@ Qwen nebeneinander; Löschung nach 72 Stunden. Für das Schema „Aufnahmebogen�
 7. **Rechnungen mit Patientenbezug** (z. B. Laborrechnungen je Patientin): Läuft Johp auch auf Dokumenten, die nopaper als Rechnung verarbeitet? Vorschlag: zuerst nicht.
 8. **Namen der Tags und Felder** in paperless.
 9. **Später:** Fax- und PDF-Anhänge aus johm (johm Abschnitt 7, Punkt 7) über denselben Leser.
+10. **Patientenstamm aus dem Spiegel (Nachtrag 2026-12-04, E87):** Stammdaten liest johp nur aus dem gemeinsamen Spiegel (`patient`, Schlüssel `patid_ext` = Ablageschlüssel im Praxisarchiv), nicht live aus dem AIS oder dem Praxisarchiv. Das beantwortet Punkt 3 für das Lesen und ist die Quelle für den Abgleich nach P13/P14 (PR #124). Welche Spalten johp braucht und wie ein Treffer ohne Tagesstand behandelt wird, ist beim Entwurf des Abgleichs zu entscheiden.
 
 ## 5. Stand des Baus
 

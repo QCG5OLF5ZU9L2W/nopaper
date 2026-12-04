@@ -209,6 +209,7 @@ Betrieb (J20), das Chat-Werkzeug (J23), die Migration der Konfiguration (J2).
 9. **Suche über das Postfach für den Chat** (Wortsuche über IMAP, später semantisch): nur entworfen. Ein Index mit Mailinhalten bräche mit dem Grundsatz, nichts davon auf die Platte zu schreiben.
 10. **Chat-Werkzeug bei Open WebUI im Container:** `127.0.0.1` ist dann nicht der Rechner; Adresse und Prüfung wären anzupassen.
 11. **Mehrere Postfächer mit Kalender:** Abgleich der Absagen und Journal sind je Postfach getrennt; ein Angebot aus Postfach A kennt der Abgleich von Postfach B nicht.
+12. **Patientenstammdaten aus dem Spiegel (Nachtrag 2026-12-04, E87):** Liest johm künftig Stammdaten, dann nur aus dem gemeinsamen Spiegel, nicht live aus dem AIS. Naheliegend, aber nicht entschieden: bekannte Telefonnummer (J66) und SMS-Fähigkeit aus `telefon`, Name und Geburtsdatum zur Mailadresse aus `patient`. Jede Nutzung ist eine eigene Entscheidung (J-Nummer) mit eigenem, knapp berechtigtem Benutzer.
 
 ## 8. Für den nächsten Build
 
