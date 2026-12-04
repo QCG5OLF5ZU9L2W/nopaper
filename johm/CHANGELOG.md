@@ -1,13 +1,20 @@
 # Änderungen – Johm Kalender
 
-Neueste Fassung zuerst. Die Nummern J1–J109 verweisen auf die Entscheidungen in `AGENTS.md`.
+Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen in `AGENTS.md`.
 
 ## Entschieden, nicht gebaut
 
-- **Letzter Besuch und Behandler aus dem Spiegel, sonst „Neupatient“** (J110, 2026-12-04): Merkmal Patientenbezug im Leseschritt; Suche über E-Mail, Name, Telefonnummer; Anzeige nur für die MFA in der Kopfzeile; erster Leser des Spiegels (E87).
 - **Kontrolle mit Frist nach einem Eingriff** (J109, 2026-12-03): Eingriff + Frist = letzter Tag, Fenster höchstens 4 Wochen davor (Einstellung in `/admin`), gerechnet im Code; Werkzeug in Open WebUI rechnet Monate und mehrere Abstände.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
+
+## 0.10.76 (2026-12-04)
+
+Wunsch „dass bei einem mailkontakt in Johm angezeigt wird, wann der pat das letzte mal da war und wer sein behandler ist“, Freigabe „dann bau“. Nur offline geprüft.
+
+- **Letzter Besuch und Behandler aus dem Spiegel, sonst „Neupatient“** (J110, erster Leser des Spiegels nach E87): Unter Absender und Datum steht „Stamm: zuletzt da am … · Behandler …“. Gesucht wird über die Absenderadresse, dann Vor- und Nachname, dann eine Telefonnummer aus der Mail. Mehrere Treffer erscheinen mit Vorname und Geburtsjahr. Ohne Treffer steht bei Patientenbezug „Neupatient“, bei Labor, Kasse und Ähnlichem nichts. Ist der Spiegel nicht erreichbar, steht „Stamm nicht erreichbar“. Nichts davon geht an das Modell oder in Mails.
+- **Leseschritt:** neues Merkmal `patient` (eigen, andere, keiner, unklar), im selben Modellaufruf.
+- **Einrichtung:** `python3-pymysql`; Kennwort in `/etc/nopaper-mail/spiegel-johm.pw` (root, 0600); in `kalender.json` Abschnitt `spiegel` mit `host` (leer = aus). Der Installer übergibt das Kennwort als Credential, wenn die Datei existiert, und weist auf ein fehlendes `python3-pymysql` hin.
 
 ## 0.10.74 (2026-12-03)
 

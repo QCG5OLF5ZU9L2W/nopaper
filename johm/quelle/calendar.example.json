@@ -104,5 +104,13 @@
       "name": "Labor",
       "address": "labor@example.net"
     }
-  ]
+  ],
+  "spiegel": {
+    "host": "",
+    "port": 3306,
+    "datenbank": "spiegel",
+    "benutzer": "spiegel_johm",
+    "ca_datei": "",
+    "tls": true
+  }
 }

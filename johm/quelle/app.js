@@ -112,6 +112,7 @@ function bindRow(b,row){
       el("faxpanel").hidden=!(data.fax||(data.pdfs||[]).length);el("faxtext").textContent=(data.fax||"")+(data.fax?.length>22000?"\n\nFür den Chat werden die ersten 22.000 Zeichen verwendet.":"");el("send").hidden=data.faxBlocked;
       el("subject").textContent=data.subject;el("original").textContent=data.original;
       el("address").textContent="Von "+data.sender+(data.received?" · "+data.received:"")+" · Antwort an "+data.to;
+      el("stamm").textContent="";el("stamm").hidden=true;
       el("johnstatus").textContent=data.johnStatus||"";el("johnstatus").hidden=!data.johnStatus;
       el("revise").textContent=row.kind==="review"?"Antwort vorschlagen":"Entwurf überarbeiten";
       el("save").textContent=row.kind==="review"?"Ersten Entwurf speichern":"Entwurf übernehmen";
@@ -154,6 +155,8 @@ async function loadReading(source){
     const info=await api("reading",{id:source.id,revision:source.revision});
     if(item!==source)return;
     output.textContent=info.translation;pane.hidden=!info.translation;
+    // J110: last visit and treating doctor from the mirror, or "Neupatient"; text only, never markup.
+    el("stamm").textContent=info.stamm?.line||"";el("stamm").hidden=!info.stamm?.line;el("stamm").dataset.state=info.stamm?.state||"";
     if(source.original.length>=24000 && info.translation)output.textContent+="\n[Übersetzt wurde der in Johm sichtbare Auszug.]";
     const lines=info.hits.map(h=>{
       const label=h.id==="pregnancy" && h.state==="reported"?"Schwangerschaft oder positiver Test angegeben":h.id==="urgent"?(h.state==="reported"?"Dringendes Anliegen":"Möglicherweise dringend"):h.label+(h.state==="reported"?" angegeben":" · Angabe unklar");

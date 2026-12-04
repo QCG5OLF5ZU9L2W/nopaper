@@ -48,3 +48,7 @@
 .trailrow{display:block;width:100%;text-align:left;background:white;color:#183e38;border:0;border-bottom:1px solid #e3ebe8;border-radius:0;padding:6px 4px;font-size:14px}
 .trailrow:hover{background:#f4f8f6}.trailrow.current{background:#eef6f3}.trailrow small{display:block;color:#5d7a73;font-size:12.5px}
 .trailtext{margin:0 0 .6em 10px;max-height:30vh;font-size:14px}
+/* J110 */
+.stamm{margin:.2em 0 .6em;font-weight:600}
+.stamm[data-state="new"]{color:#8a4b00}
+.stamm[data-state="error"]{color:#666;font-weight:400}

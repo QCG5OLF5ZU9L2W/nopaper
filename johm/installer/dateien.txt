@@ -1,6 +1,7 @@
 original.sha256
 lesehilfe.json
 reading.py
+stamm.py
 wording.py
 mail.py
 desk.py

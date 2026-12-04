@@ -3,6 +3,7 @@ if ! /usr/bin/python3 -c 'import icalendar' 2>/dev/null; then apt-get install -y
 # Johp-Testseite: liest PDFs mit poppler-utils und, bei Scans, Tesseract. Nichts wird nachinstalliert (neue Abhängigkeit nur nach Rücksprache).
 for prog in pdftotext pdftoppm pdfinfo tesseract; do command -v "$prog" >/dev/null || echo "Hinweis Johp: $prog fehlt (Paket poppler-utils bzw. tesseract-ocr-deu); die Testseite liest dann eingeschränkt."; done
 /usr/bin/python3 -c 'import zxingcpp, PIL' 2>/dev/null || echo "Hinweis Johp: python3-zxing-cpp oder python3-pil fehlt; Barcodes der Formulare (P11) werden nicht gelesen."
+/usr/bin/python3 -c 'import pymysql' 2>/dev/null || echo "Hinweis J110: python3-pymysql fehlt; letzter Besuch und Behandler aus dem Spiegel werden nicht angezeigt."
 if [[ ! -e "$conf/lesehilfe.json" ]]; then install -m 0600 "$tmp/lesehilfe.json" "$conf/lesehilfe.json"; fi
 ln -s "$conf/lesehilfe.json" "$tmp/reading-rules"
 (cd / && CREDENTIALS_DIRECTORY="$tmp" PYTHONPATH="$tmp:$base" /usr/bin/python3 -B -c 'import reading;reading.rules()')
@@ -112,6 +113,9 @@ Environment=PYTHONPATH=$base
 ExecStart=
 ExecStart=/usr/bin/python3 $release/run_boxes.py %i
 EOF
+# J110: password of the mirror's read-only user, only when the file exists (E87).
+spiegel_cred=""
+if [[ -f "$conf/spiegel-johm.pw" ]]; then spiegel_cred="LoadCredential=spiegel-johm:$conf/spiegel-johm.pw"; fi
 if [[ -f "$drop" ]]; then cp "$drop" "$tmp/previous"; fi
 cat >"$tmp/drop" <<EOF
 # managed by johm-kalender
@@ -120,6 +124,7 @@ LoadCredential=reading-rules:$conf/lesehilfe.json
 LoadCredential=nc-config:$cfg
 LoadCredential=nc-pass:$pass
 LoadCredential=chat-key:$chatkey
+$spiegel_cred
 Environment=PYTHONPATH=$base
 ExecStart=
 ExecStart=/usr/bin/python3 $release/desk.py
