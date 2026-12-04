@@ -159,6 +159,14 @@ class Suche(unittest.TestCase):
         self.wuensche = [self.wunsch(prefer="Dr. Muster")]
         self.assertEqual([o["doctor"] for o in self.suche()["wishes"][0]["options"]], ["Dr. Muster", "Dr. Beispiel", "Dr. Beispiel"])
 
+    def test_fristende_bindet_auch_die_ausweichtermine(self):
+        # J109: über den letzten Tag einer Frist hinaus wird nie vorgeschlagen, auch nicht als Ausweichtermin.
+        self.plaetze = [platz("termin:", 2026, 12, 1, 8, 0), platz("termin:", 2026, 12, 3, 8, 0)]
+        self.wuensche = [self.wunsch(weekdays=[5], date_from="2026-12-01", date_to="2026-12-02", latest="2026-12-02")]
+        self.assertEqual([o["date"] for o in self.suche()["wishes"][0]["options"]], ["2026-12-01"])
+        self.wuensche = [self.wunsch(weekdays=[5], date_from="2026-12-01", date_to="2026-12-02")]
+        self.assertEqual([o["date"] for o in self.suche()["wishes"][0]["options"]], ["2026-12-01", "2026-12-03"])   # ohne Frist wie bisher
+
     def test_wunschfenster_zuerst_dann_ausweichtermine(self):
         self.wuensche = [self.wunsch(weekdays=[1], **{"from": "08:30", "to": "10:00"})]
         self.plaetze = [platz("termin:", 2026, 11, 30, 9, 0), platz("termin:", 2026, 11, 30, 11, 0), platz("termin:", 2026, 12, 1, 9, 0)]
@@ -1341,6 +1349,30 @@ class Wochen(unittest.TestCase):
         self.assertEqual(ende("ab dem 15.01. nachmittags", "12:00", "18:00"), "18:00")    # „ab“ vor einem Datum zählt nicht
         self.assertEqual(ende("abends bis 19 Uhr", "17:00", "19:00"), "19:00")
 
+    def test_kontrolle_mit_frist_rueckwaerts_vom_fristende(self):
+        # J109: Eingriff + Frist = letzter Tag, Fenster höchstens vier Wochen davor; gerechnet im Code. Heute: Mo 01.03.2027.
+        text = ("Am 13.01. hat Dr. Muster eine Kolposkopie gemacht. Ich soll innerhalb der folgenden 3 Monate einen Termin "
+                "für einen erneuten Abstrich vereinbaren. Es passt eher ab mittags.")
+        frist = dict(kontrolle_datum="2027-01-13", kontrolle_frist=3, kontrolle_einheit="monate", kontrolle_beleg="innerhalb der folgenden 3 Monate")
+        w = self.lesen(text, von="12:00", bis="18:00", datum_von="2027-03-01", datum_bis="2027-04-13", **frist)
+        self.assertEqual((w["date_from"], w["date_to"], w["latest"], w["from"], w["to"]), ("2027-03-16", "2027-04-13", "2027-04-13", "12:00", ""))
+        self.assertIn("Kontrolle: 13.01.2027 + 3 Monate → spätestens 13.04.2027, Fenster ab 16.03.2027", w["hint"])
+        # Ohne Jahr der letzte zurückliegende Tag; Frist vorbei: keine Suche von sich aus, Hinweis für die MFA.
+        vorbei = self.lesen("Am 13.11. war die Kolposkopie, Kontrolle in 2 Wochen.", **dict(frist, kontrolle_datum="2026-11-13", kontrolle_frist=2,
+                            kontrolle_einheit="wochen", kontrolle_beleg="Kontrolle in 2 Wochen"))
+        self.assertEqual((vorbei["kind"], vorbei["latest"]), ("manuell", ""))
+        self.assertIn("Kontrolle: Frist abgelaufen am 27.11.2026 (13.11.2026 + 2 Wochen)", vorbei["hint"])
+        # Fensterbeginn vor heute: ab heute.
+        kurz = self.lesen("Eingriff am 20.02.2027, Kontrolle innerhalb von 4 Wochen.", **dict(frist, kontrolle_datum="2027-02-20", kontrolle_frist=4,
+                          kontrolle_einheit="wochen", kontrolle_beleg="innerhalb von 4 Wochen"))
+        self.assertEqual((kurz["date_from"], kurz["latest"]), ("2027-03-01", "2027-03-20"))
+        # Nur mit Beleg und Datum aus dem eigenen Text; sonst wie bisher.
+        ohne_beleg = self.lesen(text, datum_von="2027-03-01", **dict(frist, kontrolle_beleg="in drei Monaten zur Kontrolle"))
+        ohne_datum = self.lesen(text.replace("13.01.", "letzten Monat"), datum_von="2027-03-01", **frist)
+        self.assertEqual((ohne_beleg["latest"], ohne_beleg["date_from"], ohne_datum["latest"]), ("", "2027-03-01", ""))
+        self.assertEqual(A.add_months(dt.date(2027, 1, 31), 1), dt.date(2027, 2, 28))
+        self.assertEqual(A.control_window(dict(frist), text, self.MONTAG, dict(CFG, control_weeks=2))["from"], "2027-03-30")
+
     def test_anlass_ohne_passende_terminart_und_aerztin_des_eingriffs(self):
         text = ("Am 13.11. hat Dr. Muster eine Kolposkopie gemacht. Ich soll in den nächsten 3 Monaten einen Termin "
                 "für einen erneuten Abstrich vereinbaren.")
@@ -1363,6 +1395,10 @@ class Wochen(unittest.TestCase):
         self.assertEqual(A.kind_texts(CFG)["vorsorge"], "Vorsorge")
         import admin
         self.assertTrue(admin.validate(cfg))
+        self.assertTrue(admin.validate(dict(cfg, control_weeks=4)))
+        for wochen in (0, 13, "4"):
+            with self.assertRaises(ValueError):
+                admin.validate(dict(cfg, control_weeks=wochen))
         for falsch in ("x" * 201, "zwei\nZeilen", 5):
             kaputt = dict(cfg, appointment_types=dict(cfg["appointment_types"], vorsorge=dict(cfg["appointment_types"]["vorsorge"], description=falsch)))
             with self.assertRaises(ValueError):
@@ -3602,7 +3638,16 @@ class ChatWerkzeug(unittest.TestCase):
         self.assertFalse(self.W.computed("KW 2"))
         self.assertFalse(self.W.computed("2026-10-30"))
         with self.assertRaises(ValueError):
-            zeit("30.10.2026 + 6 Monate")
+            zeit("30.10.2026 + 2 Jahre")
+
+    def test_monate_und_mehrere_abstaende(self):
+        # J109: Fristende und Fenster rückwärts, im Werkzeug gerechnet.
+        heute = dt.date(2026, 12, 3)
+        zeit = lambda von, bis="": tuple(d.isoformat() for d in self.W.period(von, bis, heute))
+        self.assertEqual(zeit("13.11.2026 + 3M - 4W", "13.11.2026 + 3M"), ("2027-01-16", "2027-02-13"))
+        self.assertEqual(zeit("13.11. + 3 Monate - 4 Wochen", "13.11. + 3 Monate"), ("2027-01-16", "2027-02-13"))
+        self.assertEqual(zeit("31.01.2027 + 1M"), ("2027-02-28", "2027-03-06"))
+        self.assertTrue(self.W.computed("13.11.2026 + 3M - 4W"))
 
     def test_terminarten_mit_regeln(self):
         arten = [{"bezeichnung": "Vorsorge", "raster": ["Termin", "sTermin"], "akut": False, "regel": ""},

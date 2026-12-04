@@ -119,6 +119,44 @@ def open_end(text,start,end):
     if OPEN_FROM.search(own) and start and end>start:return ""
     return end
 
+def add_months(day,months):
+    """Calendar months; a day the target month does not have becomes its last day (31.01. + 1 month = 28./29.02.)."""
+    total=day.month-1+months
+    year,month=day.year+total//12,total%12+1
+    last=(dt.date(year+month//12,month%12+1,1)-dt.timedelta(days=1)).day
+    return dt.date(year,month,min(day.day,last))
+
+def control_window(row,text,today,cfg):
+    """J109: a check-up with a deadline after an earlier appointment or procedure. Procedure day + deadline is the last
+    day; the window reaches back at most control_weeks weeks (setting, default 4) and never before today. The model only
+    names the parts with a literal quote from the writer's own text; the code does the arithmetic (as with weeks, J5)."""
+    own=own_text(text)
+    flat=lambda s:" ".join(str(s or "").casefold().split())
+    quote,amount,unit=row.get("kontrolle_beleg"),row.get("kontrolle_frist"),row.get("kontrolle_einheit")
+    try:base=dt.date.fromisoformat(row["kontrolle_datum"]) if re.fullmatch(r"\d{4}-\d{2}-\d{2}",str(row.get("kontrolle_datum") or "")) else None
+    except ValueError:base=None
+    if not (isinstance(quote,str) and len(quote.strip())>=4 and flat(quote) in flat(own) and type(amount) is int and base
+            and unit in ("tage","wochen","monate") and 1<=amount<={"tage":365,"wochen":104,"monate":24}[unit]):return None
+    names=MONTHS_DE[base.month-1]
+    said=re.search(rf"(?<!\d)0?{base.day}\.\s*(?:0?{base.month}\.|{names})(?:\s*(\d{{4}}|\d{{2}})(?!\d))?",own,re.I)
+    if not said:return None
+    day=today.date() if hasattr(today,"date") else today
+    if said.group(1):
+        year=int(said.group(1));year+=2000 if year<100 else 0
+    else:
+        # Without a year the last such day up to today: an earlier procedure lies behind.
+        year=max(y for y in (day.year-1,day.year) if dt.date(y,base.month,min(base.day,28 if base.month==2 else base.day))<=day)
+    try:base=dt.date(year,base.month,base.day)
+    except ValueError:return None
+    if base>day:return None
+    latest={"tage":lambda:base+dt.timedelta(days=amount),"wochen":lambda:base+dt.timedelta(weeks=amount),"monate":lambda:add_months(base,amount)}[unit]()
+    weeks=cfg.get("control_weeks",4)
+    begin=max(latest-dt.timedelta(weeks=weeks),day)
+    word={"tage":("Tag","Tage"),"wochen":("Woche","Wochen"),"monate":("Monat","Monate")}[unit][amount!=1]
+    text_=f"Kontrolle: {base:%d.%m.%Y} + {amount} {word} → spätestens {latest:%d.%m.%Y}"
+    if latest<day:return {"expired":True,"latest":latest.isoformat(),"text":f"Kontrolle: Frist abgelaufen am {latest:%d.%m.%Y} ({base:%d.%m.%Y} + {amount} {word})"}
+    return {"expired":False,"from":begin.isoformat(),"latest":latest.isoformat(),"text":text_+f", Fenster ab {begin:%d.%m.%Y}"}
+
 def urgent_kind(cfg):
     """The appointment type for urgent cases, if the practice has set one up."""
     return next((key for key,value in kinds(cfg).items() if value.get("urgent") is True),"")
@@ -302,8 +340,9 @@ def first_wished(w,today):
     return today
 WISH_SCHEMA={"type":"object","required":["termine","weitere_anliegen","nachruecken","name","letzte_periode","periode_beleg","feststellung_beleg","rueckruf_beleg","medizin_beleg"],"properties":{"weitere_anliegen":{"type":"boolean"},"nachruecken":{"type":"string"},"name":{"type":"string"},
     "letzte_periode":{"type":"string"},"periode_beleg":{"type":"string"},"feststellung_beleg":{"type":"string"},"rueckruf_beleg":{"type":"string"},"medizin_beleg":{"type":"string"},"termine":{"type":"array","items":{"type":"object",
-    "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit","anlass_beleg","arzt_bezug"],
+    "required":["person","art","aktion","jahr","schwanger","arzt","wochentage","wochentage_fest","tag","monat","datum_von","datum_bis","von","bis","fenster","ausnahmen","zusatz","zeit_sonstig","alt_datum","alt_uhrzeit","anlass_beleg","arzt_bezug","kontrolle_datum","kontrolle_frist","kontrolle_einheit","kontrolle_beleg"],
     "properties":{"person":{"type":"string"},"art":{"type":"string"},"anlass_beleg":{"type":"string"},"arzt_bezug":{"type":"string"},
+        "kontrolle_datum":{"type":"string"},"kontrolle_frist":{"type":"integer"},"kontrolle_einheit":{"type":"string","enum":["","tage","wochen","monate"]},"kontrolle_beleg":{"type":"string"},
         "aktion":{"type":"string","enum":["neu","verschieben","absagen","verspaetet","auskunft","zusage"]},"jahr":{"type":"integer"},
         "schwanger":{"type":"string","enum":["ja","nein","unklar"]},"arzt":{"type":"array","items":{"type":"string"}},
         "wochentage":{"type":"array","items":{"type":"integer"}},"wochentage_fest":{"type":"boolean"},
@@ -396,6 +435,9 @@ Schwangerschaft positiv oder unklar für die jeweilige Person: manuell. Keine Dr
 Der Zeitwunsch beschreibt den gewünschten neuen Termin und stammt nur aus der aktuellen Nachricht:
 arzt: Namen genau aus dieser Liste, wenn die Person eine Ärztin oder einen Arzt für den Termin nennt, sonst leer: {json.dumps(names,ensure_ascii=False)}.
 arzt_bezug: ein Name aus derselben Liste, wenn die Mail eine Ärztin oder einen Arzt nur als Behandelnde eines früheren Termins oder Eingriffs nennt, ohne sie für den neuen Termin zu wünschen; sonst leer.
+Kontrolle mit Frist: Soll der neue Termin innerhalb einer Frist nach einem früheren Termin oder Eingriff liegen („innerhalb von 3 Monaten nach der Kolposkopie“, „in 6 Wochen zur Kontrolle“),
+dann kontrolle_datum als JJJJ-MM-TT des früheren Termins oder Eingriffs, kontrolle_frist als Zahl, kontrolle_einheit tage, wochen oder monate und kontrolle_beleg die Stelle der Mail, die die Frist nennt, wörtlich.
+Das Datum rechnet die Anwendung; datum_von und datum_bis bleiben dann leer. „Innerhalb von …“ ist dabei eine Frist, kein „ab sofort“. Sonst sind diese Felder leer bzw. 0.
 wochentage als Zahlen 1=Montag bis 7=Sonntag (ohne Wunsch leer). wochentage_fest ist false, wenn der Wochentag nur eine
 Vorliebe ist („am liebsten“, „wäre schön“), und true, wenn nur diese Tage möglich sind.
 tag und monat als Zahlen für genau ein genanntes Kalenderdatum (sonst 0).
@@ -530,6 +572,10 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
         # wurde zu heute+1 bis heute+7).
         weeks=week_window(own_text(text),today)
         if weeks and not month and not other:first,last=weeks
+        # J109: a deadline after a procedure decides the period, backwards from its last day.
+        control=None if action!="neu" else control_window(row,text,today,cfg)
+        if control and control["expired"]:kind="manuell"
+        elif control:first,last,day,month=control["from"],control["latest"],0,0
         days=sorted(set(days))
         soft=bool(days) and row.get("wochentage_fest") is False
         old_date,old_time=iso(row.get("alt_datum")) or "",row.get("alt_uhrzeit") if isinstance(row.get("alt_uhrzeit"),str) and re.fullmatch(clock,row.get("alt_uhrzeit")) else ""
@@ -539,7 +585,8 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
         if calendars:parts.append("/".join(sorted(set(calendars))))
         if days:parts.append(("bevorzugt " if soft else "")+"/".join(WEEKDAYS[d-1] for d in days))
         if month:parts.append(f"{day:02d}.{month:02d}." if day else f"Monat {month}")
-        if first or last:parts.append((short(first) if first else "…")+"–"+(short(last) if last else "…"))
+        if control:parts.append(control["text"])
+        elif first or last:parts.append((short(first) if first else "…")+"–"+(short(last) if last else "…"))
         if start or end:parts.append((start or "…")+"–"+(end or "…"))
         if windows:parts=[x for x in parts if not x.startswith(("bevorzugt ","Mo","Di","Mi","Do","Fr","Sa","So"))]+["; ".join("/".join(WEEKDAYS[d-1] for d in x["weekdays"])+" "+(x["from"] or "…")+"–"+(x["to"] or "…") for x in windows)]
         for date,limit in sorted(exceptions.items()):
@@ -549,7 +596,7 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
         if reason:parts.append(f"Anlass „{reason}“ passt zu keiner Terminart")
         result.append({"person":person,"kind":kind,"year":y,"action":action,"weekdays":days,"weekdays_soft":soft,"day":day,"month":month,
                        "from":start,"to":end,"date_from":first,"date_to":last,"doctors":sorted(set(calendars)),
-                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,"extras":extras,"prefer":prefer,
+                       "old_date":old_date,"old_time":old_time,"hint":" ".join(parts),"pregnant":pregnant,"more":more,"waitlist_quote":waitlist_quote,"windows":windows,"exceptions":exceptions,"extras":extras,"prefer":prefer,"latest":control["latest"] if control and not control["expired"] else "",
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""},
                        **({"confirms":True,"asked_kind":asked_kind} if confirms else {})})
@@ -1509,7 +1556,7 @@ def _search_timed(ctx,days,override,double,dav,watch):
             w["kind"]=override["kind"] or ALL
             # The request of staff replaces every time wish read from the mail, also when it names none.
             w.update({"weekdays":override["weekdays"],"day":0,"month":0,"year":0,"from":override["from"],"to":override["to"],"all":override["all"],"weekdays_soft":False,"staff":True})
-            w.update(doctors=override["doctors"],date_from=override["date_from"],date_to=override["date_to"],hint=staff_hint(override))
+            w.update(doctors=override["doctors"],date_from=override["date_from"],date_to=override["date_to"],latest="",hint=staff_hint(override))
             if w.get("preg"):
                 # J69: the request of staff stays in the raster for pregnant patients, never before the earliest week.
                 w["kind"]=preg_kind or w["kind"]
@@ -1620,6 +1667,8 @@ def _search_timed(ctx,days,override,double,dav,watch):
                 # Doctor and earliest day are binding. A period named by staff is binding as a whole.
                 if w.get("doctors") and s["doctor"] not in w["doctors"]:continue
                 if w.get("date_from") and start.date().isoformat()<w["date_from"]:continue
+                # J109: the last day of a deadline is binding in every round.
+                if w.get("latest") and start.date().isoformat()>w["latest"]:continue
                 if w.get("date_to") and (staff or period) and start.date().isoformat()>w["date_to"]:continue
                 if weekday and w["weekdays"] and start.isoweekday() not in w["weekdays"]:continue
                 if period and w["month"] and (start.month!=w["month"] or (w["day"] and start.day!=w["day"])):continue

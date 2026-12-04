@@ -4,7 +4,6 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 
 ## Entschieden, nicht gebaut
 
-- **Kontrolle mit Frist nach einem Eingriff** (J109, 2026-12-03): Eingriff + Frist = letzter Tag, Fenster höchstens 4 Wochen davor (Einstellung in `/admin`), gerechnet im Code; Werkzeug in Open WebUI rechnet Monate und mehrere Abstände.
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
@@ -15,6 +14,14 @@ Wunsch „dass bei einem mailkontakt in Johm angezeigt wird, wann der pat das le
 - **Letzter Besuch und Behandler aus dem Spiegel, sonst „Neupatient“** (J110, erster Leser des Spiegels nach E87): Unter Absender und Datum steht „Stamm: zuletzt da am … · Behandler …“. Gesucht wird über die Absenderadresse, dann Vor- und Nachname, dann eine Telefonnummer aus der Mail. Mehrere Treffer erscheinen mit Vorname und Geburtsjahr. Ohne Treffer steht bei Patientenbezug „Neupatient“, bei Labor, Kasse und Ähnlichem nichts. Ist der Spiegel nicht erreichbar, steht „Stamm nicht erreichbar“. Nichts davon geht an das Modell oder in Mails.
 - **Leseschritt:** neues Merkmal `patient` (eigen, andere, keiner, unklar), im selben Modellaufruf.
 - **Einrichtung:** `python3-pymysql`; Kennwort in `/etc/nopaper-mail/spiegel-johm.pw` (root, 0600); in `kalender.json` Abschnitt `spiegel` mit `host` (leer = aus). Der Installer übergibt das Kennwort als Credential, wenn die Datei existiert, und weist auf ein fehlendes `python3-pymysql` hin.
+
+## 0.10.75 (2026-12-03)
+
+Freigabe „bau“ zu J109. Nur offline geprüft.
+
+- **Kontrolle mit Frist nach einem Eingriff** (J109): „innerhalb der folgenden 3 Monate“ nach einem Eingriff am 13.11. ergibt jetzt: spätestens 13.02., Fenster ab 16.01., statt „ab sofort“. Das Modell liefert nur Eingriffstag, Frist und Beleg; der Code rechnet. Das Fristende bindet auch die Ausweichtermine. Ist die Frist vorbei, sieht die MFA „Frist abgelaufen am …“.
+- **Einstellung „Kontrollfenster vor Fristende“** in `/admin` (1–12 Wochen, ohne Eintrag 4).
+- **Kalender-Werkzeug 3.10** (Open WebUI): `von`/`bis` rechnen Monate und mehrere Abstände, z. B. `13.11.2026 + 3M - 4W`. Werkzeug in Open WebUI austauschen, neuen Chat öffnen.
 
 ## 0.10.74 (2026-12-03)
 

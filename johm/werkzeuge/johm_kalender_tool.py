@@ -1,7 +1,7 @@
 """
 title: Praxiskalender (Johm)
 author: Praxis
-version: 3.9
+version: 3.10
 description: Liest den Nextcloud-Praxiskalender über Johm, trägt nach Bestätigung im Dialog Patientinnen und Patienten in freie Plätze ein und gibt Termine wieder frei.
 """
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -22,7 +22,10 @@ WEEKDAYS = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"
 SHORT = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 # J104: above this many entries the model gets a summary per day instead of every line (the table still shows all).
 FULL_LIST = 60
-OFFSET = re.compile(r"(.+?)\s*([+-])\s*((?:\d{1,3}\s*(?:wochen|woche|wo|w|tagen|tage|tag|t|d)\s*)+)$")
+UNITS = r"(?:monaten|monate|monat|mon|m|wochen|woche|wo|w|tagen|tage|tag|t|d)"
+# J104, J109: "30.10.2026 + 6W1T", "13.11.2026 + 3M - 4W": a date and one or more distances, each with a sign.
+STEP = re.compile(r"\s*([+-])\s*((?:\d{1,3}\s*" + UNITS + r"\s*)+)")
+OFFSET = re.compile(r"(.+?)((?:\s*[+-]\s*(?:\d{1,3}\s*" + UNITS + r"\s*)+)+)$")
 
 
 def monday(day):
@@ -43,10 +46,16 @@ def period(von, bis, today):
             return None
         m = OFFSET.fullmatch(t)
         if m:
-            # J104: "30.10.2026 + 6W1T": the model says what it needs, the code does the arithmetic.
-            days = sum(int(n) * (7 if unit.startswith("w") else 1)
-                       for n, unit in re.findall(r"(\d{1,3})\s*(wochen|woche|wo|w|tagen|tage|tag|t|d)", m[3]))
-            return base_day(m[1].strip(), today) + dt.timedelta(days=days if m[2] == "+" else -days), None
+            # J104, J109: the model says what it needs, the code does the arithmetic, step by step from left to right.
+            day = base_day(m[1].strip(), today)
+            for sign, amounts in STEP.findall(m[2]):
+                for n, unit in re.findall(r"(\d{1,3})\s*(" + UNITS[3:-1] + r")", amounts):
+                    n = int(n) if sign == "+" else -int(n)
+                    if unit.startswith("m"):
+                        day = add_months(day, n)
+                    else:
+                        day += dt.timedelta(days=n * (7 if unit.startswith("w") else 1))
+            return day, None
         try:
             return dt.date.fromisoformat(t), None
         except ValueError:
@@ -108,6 +117,14 @@ def period(von, bis, today):
     if (end - start).days > 31:
         end = start + dt.timedelta(days=31)
     return start, end
+
+
+def add_months(day, months):
+    """J109: calendar months; a day the target month lacks becomes its last day."""
+    total = day.month - 1 + months
+    year, month = day.year + total // 12, total % 12 + 1
+    last = (dt.date(year + month // 12, month % 12 + 1, 1) - dt.timedelta(days=1)).day
+    return dt.date(year, month, min(day.day, last))
 
 
 def base_day(text, today):
@@ -334,8 +351,8 @@ class Tools:
         dieses Werkzeug verwenden und keinen anderen Kalender. Zeitangaben so übergeben, wie sie gesagt wurden,
         das Werkzeug rechnet sie selbst in Daten um, auch Abstände zu einem Datum. Die Antwort nennt die Terminarten
         der Praxis mit ihren Regeln; welche Art und welcher Zeitraum zur Frage passen, entscheidest du.
-        :param von: Beginn: so wie gesagt, z. B. "übernächste Woche", "nächste Woche", "KW 3", "morgen", "Montag", "15.01." oder JJJJ-MM-TT; oder ein Abstand zu einem Datum, z. B. "30.10.2026 + 6W1T" (6 Wochen und 1 Tag danach), "+ 43 Tage", "- 2W". Leer bedeutet ab heute.
-        :param bis: Ende, nur wenn nötig, sonst leer lassen; auch als Abstand, z. B. "30.10.2026 + 8W". Eine Woche als Beginn umfasst schon die ganze Woche.
+        :param von: Beginn: so wie gesagt, z. B. "übernächste Woche", "nächste Woche", "KW 3", "morgen", "Montag", "15.01." oder JJJJ-MM-TT; oder ein Abstand zu einem Datum, z. B. "30.10.2026 + 6W1T" (6 Wochen und 1 Tag danach), "13.11.2026 + 3M - 4W" (3 Monate danach, dann 4 Wochen zurück), "+ 43 Tage", "- 2W". Leer bedeutet ab heute.
+        :param bis: Ende, nur wenn nötig, sonst leer lassen; auch als Abstand, z. B. "30.10.2026 + 8W" oder "13.11.2026 + 3M". Eine Woche als Beginn umfasst schon die ganze Woche.
         :param arzt: Name der Ärztin oder des Arztes, z. B. "Dr. Beispiel" oder nur der Nachname. Leer für alle.
         :param art: Terminart (Bezeichnung aus der Antwort des Werkzeugs) oder Terminraster, wie es im Kalendertitel vor dem Doppelpunkt steht. Leer lassen für alle Arten.
         :param nur_frei: true zeigt nur freie Plätze. false zeigt auch belegte Termine mit ihren Einträgen.

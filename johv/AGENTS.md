@@ -89,3 +89,4 @@ John braucht die Abschrift, feste Regeln und die Kalenderfunktionen, und Sprache
 5. **Ziel der Weiterleitung:** Rufgruppe oder Nebenstelle der MFA; Sprechzeiten.
 6. **Ansagetext** und Hinweis zur Abschrift: rechtliche Prüfung durch den Verantwortlichen.
 7. **Rückkanal:** Antwort an die Anruferin per Rückruf, SMS (Router, johm Abschnitt 8) oder Mail, wenn bekannt.
+8. **Anruferanzeige aus dem Spiegel (Nachtrag 2026-12-04, E87):** Den Namen zu einer Nummer liest johv nur aus der Sicht `anrufer` des gemeinsamen Spiegels der Patientenstammdaten, mit einem eigenen Benutzer, der nur diese Sicht lesen darf. Die Nummer beweist nicht, wer anruft (Abschnitt 3); der Name ist eine Lesehilfe. Ob und wie johv ihn nutzt, ist noch zu entscheiden.

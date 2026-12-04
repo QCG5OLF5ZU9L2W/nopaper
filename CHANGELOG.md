@@ -4,6 +4,7 @@ Neueste Fassung zuerst. Ältere Fassungen (1.0 bis 1.4.0) sind in `AGENTS.md` un
 
 ## Entschieden, nicht gebaut
 
+- **Gemeinsamer Spiegel der Patientenstammdaten** (E87, 2026-12-04): alle John-Projekte lesen Stammdaten nur lesend aus einem täglich befüllten Spiegel, je Projekt und Rechner ein eigener, knapp berechtigter Benutzer, nichts lokal gespeichert. Der Spiegel selbst ist außerhalb dieses Repositorys eingerichtet.
 - **Wissensdatenbank in Open WebUI aus Nextcloud-Ordnern** (E85, 2026-12-02): Praxisdokumente werden per rclone (nur lesend) und oikb in eine Wissensdatenbank von Open WebUI gespiegelt, das Praxis-Regelwerk vollständig. Umsetzung durch den Betreiber auf dem Rechner von John; kein Code in diesem Repository.
 
 ## 1.10.1
