@@ -3919,8 +3919,8 @@ class StammAnzeige(unittest.TestCase):
         self.spiegel({"adresse": [self.zeile()]})
         r = self.S.lookup(self.ctx(), {"patient": "eigen", "appointment": "new"})
         self.assertEqual((r["state"], r["title"], r["visit"], r["doctor"], r["via"], r["stand"]),
-                         ("found", "Bekannt", "12.10.2026", "Anna Muster", "Mailadresse", "04.12.2026 14:44"))
-        self.assertEqual(r["line"], "Stamm: zuletzt da am 12.10.2026 · Arzt beim letzten Besuch Anna Muster · Stand des Spiegels 04.12.2026 14:44")
+                         ("found", "In der Kartei", "12.10.2026", "Anna Muster", "Mailadresse", "04.12.2026 14:44"))
+        self.assertEqual(r["line"], "Kartei: zuletzt da am 12.10.2026 · Arzt beim letzten Besuch Anna Muster · Stand der Kartei 04.12.2026 14:44")
         self.assertEqual([f[0] for f in self.fragen], ["adresse"])                      # erste Stufe mit Treffer gilt
         self.assertEqual(self.fragen[0][1], ("erika@example.org",))
 
@@ -3935,8 +3935,9 @@ class StammAnzeige(unittest.TestCase):
         self.spiegel({"name": [self.zeile()]})
         text = "Liebes Praxisteam,\nich hatte im November einen Termin und brauche ein Rezept.\n\nViele Grüße\nErika Beispiel"
         r, log = self.protokoll(self.ctx(sender="<e.b.1985@example.org>", text=text), {"patient": "eigen"})
-        self.assertEqual((r["state"], r["title"], r["via"]), ("check", "Bitte prüfen", "Name in Gruß oder Signatur"))
-        self.assertIn("(über Name in Gruß oder Signatur – bitte prüfen)", r["line"])
+        # J112: der volle Name ist grün („sowas ist grün“, 2026-12-04).
+        self.assertEqual((r["state"], r["title"], r["via"]), ("found", "In der Kartei", "Name in Gruß oder Signatur"))
+        self.assertIn("(über Name in Gruß oder Signatur)", r["line"])
         self.assertEqual(self.fragen[1], ("name", ("Beispiel", "Erika", "Erika")))
         self.assertIn("Stamm: adresse 0 · signatur 1 · ", log)             # jede Stufe, nie ein Wert
         self.assertNotIn("Beispiel", log)
@@ -3965,13 +3966,14 @@ class StammAnzeige(unittest.TestCase):
         r = self.S.lookup(self.ctx(sender="<info@example.org>", text="Bitte rufen Sie mich an: 0151 2345678"), {"patient": "eigen"})
         self.assertEqual((r["state"], r["via"]), ("found", "Telefonnummer"))
         self.assertIn("(über Telefonnummer)", r["line"])
+        self.assertIn("Kartei:", r["line"])
         self.assertEqual([f[0] for f in self.fragen], ["adresse", "telefon"])           # ohne Namen keine Namenssuche
         self.assertEqual(self.fragen[-1][1], ("+491512345678",))
 
     def test_mehrere_personen_mit_vorname_und_jahr(self):
         self.spiegel({"adresse": [self.zeile(), self.zeile("Ben", dt.date(2015, 6, 1), "Muster, Anna", None)]})
         r = self.S.lookup(self.ctx(), {"patient": "andere"})
-        self.assertEqual((r["state"], r["title"], r["other"]), ("several", "2 Personen", True))
+        self.assertEqual((r["state"], r["title"], r["other"]), ("several", "2 Personen in der Kartei", True))
         self.assertEqual(r["people"], [{"first": "Erika", "year": 1985, "doctor": "Anna Muster", "visit": "12.10.2026"},
                                        {"first": "Ben", "year": 2015, "doctor": "Anna Muster", "visit": ""}])
         self.assertIn("2 Personen über Mailadresse: Erika, *1985, Arzt Anna Muster, zuletzt da am 12.10.2026; "
@@ -3982,8 +3984,9 @@ class StammAnzeige(unittest.TestCase):
     def test_nicht_gefunden_statt_neupatient(self):
         self.spiegel({})
         r = self.S.lookup(self.ctx(), {"patient": "eigen"})
-        self.assertEqual((r["state"], r["line"]), ("none", "Nicht im Stamm gefunden · Stand des Spiegels 04.12.2026 14:44"))
+        self.assertEqual((r["state"], r["line"]), ("none", "Nicht in der Kartei gefunden · Stand der Kartei 04.12.2026 14:44"))
         self.assertNotIn("Neupatient", str(r))
+        self.assertNotIn("Stamm", str(r))                                                   # J112: für die MFA „Kartei“
         self.S._memo.clear()
         self.assertTrue(self.S.lookup(self.ctx(), {"patient": "andere"})["other"])
         self.S._memo.clear()
@@ -3997,7 +4000,7 @@ class StammAnzeige(unittest.TestCase):
         self.S.connect = kaputt
         r = self.S.lookup(self.ctx(), {"patient": "eigen"})
         self.assertEqual(r["state"], "error")
-        self.assertEqual(r["line"], "Stamm nicht erreichbar")
+        self.assertEqual(r["line"], "Kartei nicht erreichbar")
         self.S.settings = lambda: None
         self.assertEqual(self.S.lookup(self.ctx(), {"patient": "eigen"}), {})
 
@@ -4056,6 +4059,40 @@ class StammAnzeige(unittest.TestCase):
         appointments._wishes[key] = (time.monotonic() + 60, json.dumps({"wishes": [{"person": "absenderin", "signed": "Erika Beispiel"}], "facts": {}}))
         self.addCleanup(appointments._wishes.pop, key, None)
         self.assertEqual(appointments.remembered_name(ctx, info), "Erika Beispiel")
+
+
+class AmpelInDerListe(unittest.TestCase):
+    """J112: Ampel der Kartei in der Postfachliste, nur aus dem Gedächtnis, je Postfach getrennt."""
+
+    def setUp(self):
+        import ast
+        baum = ast.parse((ROOT / "quelle" / "desk.py").read_text(encoding="utf-8"))
+        teile = [k for k in baum.body if isinstance(k, ast.FunctionDef) and k.name in ("light_key", "remember_light", "lights")]
+        self.kasten = {"id": "p"}
+        self.ns = {"time": time, "PREFETCH_HOURS": 8, "LIGHTS": {},
+                   "boxes": types.SimpleNamespace(current=types.SimpleNamespace(get=lambda: self.kasten))}
+        exec(compile(ast.Module(body=teile, type_ignores=[]), "desk.py", "exec"), self.ns)
+
+    def test_bekannt_unbekannt_fehler(self):
+        n = self.ns
+        n["remember_light"]("r-1", {"state": "found", "title": "In der Kartei"})
+        n["remember_light"]("r-2", {"state": "", "line": ""})                              # kein Patientenbezug
+        n["remember_light"]("r-3", {"state": "error", "line": "Kartei nicht erreichbar"})  # nie gemerkt
+        rows = n["lights"]([{"id": "r-1"}, {"id": "r-2"}, {"id": "r-3"}, {"id": "r-4"}])
+        self.assertEqual(rows[0]["ampel"]["state"], "found")
+        self.assertEqual([("ampel" in r) for r in rows], [True, False, False, False])
+        self.kasten = {"id": "q"}                                                           # anderes Postfach
+        self.assertNotIn("ampel", n["lights"]([{"id": "r-1"}])[0])
+        self.kasten = {"id": "p"}
+        n["remember_light"]("r-1", {"state": "error"})                                      # ein Fehler entfernt den alten Stand
+        self.assertNotIn("ampel", n["lights"]([{"id": "r-1"}])[0])
+
+    def test_abgelaufen(self):
+        n = self.ns
+        n["remember_light"]("r-1", {"state": "none"})
+        key = next(iter(n["LIGHTS"]))
+        n["LIGHTS"][key] = (time.monotonic() - 1, n["LIGHTS"][key][1])
+        self.assertNotIn("ampel", n["lights"]([{"id": "r-1"}])[0])
 
 
 class ChatEintragen(unittest.TestCase):

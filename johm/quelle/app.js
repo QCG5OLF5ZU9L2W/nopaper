@@ -133,6 +133,8 @@ async function loadList(){
     const label=document.createElement("h3");label.textContent=group==="review"?"Posteingang":"Mit Entwurf";el("list").append(label);
     for(const row of subset){
     const b=document.createElement("button");b.textContent=(row.subject||"(ohne Betreff)")+" · "+row.to+" · "+row.status+" · UID "+row.uid;
+    // J112: the light only if John already knows it (read ahead or opened); the list never asks for it.
+    const dot=ampel(row.ampel,false);if(dot)b.prepend(dot);
     b.setAttribute("aria-current",String(row.id===item?.id));
     bindRow(b,row);
     el("list").append(b);
@@ -146,30 +148,34 @@ function pregnancy(state,text){
 }
 // Colours come from the calendar and are set as style properties only, never as markup.
 function paint(node,color,width){if(color)node.style.borderLeft=(width||5)+"px solid "+color;}
-// J111: the mirror as a small card: state, last visit and doctor, then how it was found and how old the mirror is.
-// Built from text nodes only, never markup; an older answer without fields falls back to its one line (J110).
-function stammCard(st){
-  const box=el("stamm"),make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
-  box.replaceChildren();box.dataset.state=st.state||"";box.hidden=!st.line;
-  if(!st.line)return;
-  if(!st.title){box.append(make("span","stamm-text",st.line));return;}
-  const top=make("div","stamm-top");top.append(make("span","stamm-badge",st.title));
-  const pair=(label,value)=>{const d=make("span","stamm-pair");d.append(make("span","stamm-label",label),make("strong","",value||"nicht hinterlegt"));return d;};
-  if(st.state==="found"||st.state==="check"){top.append(pair("Zuletzt da",st.visit||"noch kein Besuch erfasst"),pair("Arzt beim letzten Besuch",st.doctor));}
-  box.append(top);
-  if(st.people?.length){
-    const t=make("table","stamm-people"),head=make("tr");
-    for(const h of ["Vorname","Jahrgang","Zuletzt da","Arzt beim letzten Besuch"])head.append(make("th","",h));
-    t.append(head);
-    for(const p of st.people){const r=make("tr");for(const v of [p.first,p.year?String(p.year):"",p.visit||"noch kein Besuch",p.doctor||"nicht hinterlegt"])r.append(make("td","",v));t.append(r);}
-    box.append(t);
+// J112: the patient file (mirror, E87) as a small traffic light; the details appear on hover, on keyboard focus or on
+// a tap. Built from text nodes only, never markup. Green: found; yellow: please check or several people; red: not
+// found although the mail concerns a patient; grey: not reachable. No light without a patient reference.
+function ampel(st,focusable){
+  if(!st?.state)return null;
+  const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+  const dot=make("span","amp");dot.dataset.state=st.state;
+  const tip=make("span","amp-tip");tip.append(make("strong","",st.title||st.line||""));
+  if(st.state==="found"||st.state==="check"){
+    const l=make("span","amp-line");
+    l.append("zuletzt da ",make("strong","",st.visit||"noch kein Besuch erfasst")," · Arzt beim letzten Besuch ",make("strong","",st.doctor||"nicht hinterlegt"));
+    tip.append(l);
   }
+  for(const p of st.people||[])tip.append(make("span","amp-line",p.first+(p.year?", *"+p.year:"")+" · "+(p.visit?"zuletzt da "+p.visit:"noch kein Besuch")+" · "+(p.doctor||"Arzt nicht hinterlegt")));
   const notes=[];
   if(st.via)notes.push("gefunden über "+st.via);
   if(st.state==="none")notes.push("weder Adresse, Name noch Telefonnummer passen · bitte im AIS suchen");
   if(st.other)notes.push("Mail betrifft eine andere Person – der Treffer kann die Absenderin sein");
-  if(st.stand)notes.push("Spiegel "+st.stand);
-  if(notes.length)box.append(make("div","stamm-note",notes.join(" · ")));
+  if(st.stand)notes.push("Stand der Kartei "+st.stand);
+  if(notes.length)tip.append(make("small","",notes.join(" · ")));
+  dot.append(tip);
+  dot.setAttribute("aria-label",(st.title||"")+(st.visit?", zuletzt da "+st.visit:""));
+  if(focusable){dot.tabIndex=0;dot.setAttribute("role","button");dot.addEventListener("click",()=>dot.classList.toggle("open"));}
+  return dot;
+}
+function stammCard(st){
+  const box=el("stamm"),dot=ampel(st,true);
+  box.replaceChildren(...(dot?[dot]:[]));box.hidden=!dot;
 }
 async function loadReading(source){
   const pane=el("translation"), output=el("translated");

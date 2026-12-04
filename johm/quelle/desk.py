@@ -590,7 +590,7 @@ async def _route(req,action):
         name,data=await asyncio.to_thread(pdf_file,str(req.query.get("id","")),str(req.query.get("rev","")),number)
         return web.Response(body=data,content_type="application/pdf",headers={"Content-Disposition":'inline; filename="'+name+'"',
                             "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
-    if action=="list" and req.method=="GET": value=await asyncio.to_thread(list_mail)
+    if action=="list" and req.method=="GET": value=await asyncio.to_thread(lambda:lights(list_mail()))
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
     elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book","history","history-mail") and req.method=="POST":
         p=await req.json()
@@ -612,8 +612,10 @@ async def _route(req,action):
                 if action!="reading":return appointments.search(ctx,p.get("days"),p.get("override"),p.get("double"))
                 info=reading.analyse(ctx)
                 # J110: last visit and treating doctor from the mirror (E87), only for staff; a new dict, the reading
-                # itself is shared from the memo and stays unchanged.
-                return dict(info,stamm=stamm.lookup(ctx,info))
+                # itself is shared from the memo and stays unchanged. J112: the same light for the list.
+                light=stamm.lookup(ctx,info)
+                remember_light(item,light)
+                return dict(info,stamm=light)
             value=await asyncio.to_thread(candidates)
         elif action=="waitlist":
             # J48: what staff confirm before the reply puts the person on VisitPlan's waiting list.
@@ -1026,6 +1028,31 @@ def warm_item(item):
     with mailbox() as (c,cfg,folder):
         ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
     appointments.warm(ctx)
+    # J112: the light of the mirror for the list, from the reading just done (kept in memory, J87).
+    remember_light(item,stamm.lookup(ctx,reading.analyse(ctx)))
+
+# J112: the traffic light of the mirror (E87) per mail, so the list can show it without asking anyone. Only in memory,
+# as long as a reading ahead (eight hours); a mail not yet read ahead or opened has no light.
+LIGHTS={}
+
+def light_key(item):
+    box=boxes.current.get()
+    return (str((box or {}).get("id","")),str(item))
+
+def remember_light(item,light):
+    # An unreachable mirror is not kept: the next opening asks again.
+    if not isinstance(light,dict) or light.get("state") in (None,"","error"):
+        LIGHTS.pop(light_key(item),None);return
+    for key in [k for k,(end,_) in list(LIGHTS.items()) if end<=time.monotonic()]:LIGHTS.pop(key,None)
+    if len(LIGHTS)>=2000:LIGHTS.pop(next(iter(LIGHTS)),None)
+    LIGHTS[light_key(item)]=(time.monotonic()+PREFETCH_HOURS*3600,light)
+
+def lights(rows):
+    """J112: each row with the light already known for it; never a new lookup."""
+    for row in rows:
+        hit=LIGHTS.get(light_key(row.get("id","")))
+        if hit and hit[0]>time.monotonic():row["ampel"]=hit[1]
+    return rows
 
 async def prefetch_round():
     began=time.monotonic();count=0
