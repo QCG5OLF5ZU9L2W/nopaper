@@ -21,6 +21,7 @@ import appointments
 import regelwerk
 import caldav_slots
 import reading
+import stamm
 import wording
 import faxocr
 from mail import FAX_ADDRESS, SITE
@@ -608,7 +609,11 @@ async def _route(req,action):
                 # J77: time log, no content.
                 print(f"Zeit Mail holen: {int((time.monotonic()-began)*1000)} ms",flush=True)
                 if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
-                return reading.analyse(ctx) if action=="reading" else appointments.search(ctx,p.get("days"),p.get("override"),p.get("double"))
+                if action!="reading":return appointments.search(ctx,p.get("days"),p.get("override"),p.get("double"))
+                info=reading.analyse(ctx)
+                # J110: last visit and treating doctor from the mirror (E87), only for staff; a new dict, the reading
+                # itself is shared from the memo and stays unchanged.
+                return dict(info,stamm=stamm.lookup(ctx,info))
             value=await asyncio.to_thread(candidates)
         elif action=="waitlist":
             # J48: what staff confirm before the reply puts the person on VisitPlan's waiting list.
