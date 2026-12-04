@@ -75,7 +75,7 @@ release="$target/$(sha256sum "$0" | cut -c1-24)"
 install -d -o root -g root -m 0755 "$target" "$release" "$(dirname "$drop")"
 for file in lesehilfe.json reading.py wording.py mail.py appointments.py caldav_slots.py desk.py outbound.py admin.py anhaenge.py nachruecker.py regelwerk.py stamm.py app.js index.html admin.html admin.js style.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
 # Johp-Testseite (johp/AGENTS.md P3, P4).
-for file in johp.py johp_web.py johp.html johp.js johp.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
+for file in johp.py johp_web.py johp_stamm.py johp.html johp.js johp.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
 # J40: which commit of main this release comes from.
 printf '%s\n' "$JOHM_COMMIT" > "$release/COMMIT"; chmod 0644 "$release/COMMIT"
 # Check the installed files with the actual service identity before stopping the running desk.
@@ -91,7 +91,7 @@ release, base = sys.argv[1:]
 sys.path[:0] = [release, base]
 for name in ("reading.py","wording.py","mail.py","desk.py", "appointments.py", "caldav_slots.py", "outbound.py", "admin.py", "anhaenge.py", "nachruecker.py", "regelwerk.py", "stamm.py", "index.html", "admin.html", "admin.js", "style.css", "app.js"):
     (Path(release) / name).read_bytes()
-for name in ("johp.py", "johp_web.py", "johp.html", "johp.js", "johp.css"):
+for name in ("johp.py", "johp_web.py", "johp_stamm.py", "johp.html", "johp.js", "johp.css"):
     (Path(release) / name).read_bytes()
 import desk
 desk.make_app()
@@ -116,6 +116,9 @@ EOF
 # J110: password of the mirror's read-only user, only when the file exists (E87).
 spiegel_cred=""
 if [[ -f "$conf/spiegel-johm.pw" ]]; then spiegel_cred="LoadCredential=spiegel-johm:$conf/spiegel-johm.pw"; fi
+# Johp P18: eigener lesender Benutzer für den Abgleich auf der Testseite, ebenfalls nur wenn die Datei existiert.
+spiegel_johp_cred=""
+if [[ -f "$conf/spiegel-johp.pw" ]]; then spiegel_johp_cred="LoadCredential=spiegel-johp:$conf/spiegel-johp.pw"; else echo "Hinweis P18: $conf/spiegel-johp.pw fehlt; die Testseite Johp gleicht nicht mit dem Spiegel ab."; fi
 if [[ -f "$drop" ]]; then cp "$drop" "$tmp/previous"; fi
 cat >"$tmp/drop" <<EOF
 # managed by johm-kalender
@@ -125,6 +128,7 @@ LoadCredential=nc-config:$cfg
 LoadCredential=nc-pass:$pass
 LoadCredential=chat-key:$chatkey
 $spiegel_cred
+$spiegel_johp_cred
 Environment=PYTHONPATH=$base
 ExecStart=
 ExecStart=/usr/bin/python3 $release/desk.py

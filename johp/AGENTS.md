@@ -341,3 +341,24 @@ Seite 2 sichtbar, nicht erkannt. Suchlauf auf `llm` über 214 Dokumente ohne erk
 erst mit 400 oder 600 dpi bzw. mit globaler statt lokaler Binarisierung von zxing gelesen. Johp sucht
 jetzt in Stufen: 300, 400, 600 dpi, je mit beiden Binarisierungen, Schluss beim ersten lesbaren Code;
 etwa 2 s je Dokument ohne Barcode. Im Sidecar zusätzlich `dpi`.
+
+**Nachtrag 2026-12-04 (johm 0.10.80, P18 gebaut):** Freigabe des Verantwortlichen: „bau mal so um, dass man
+die Daten aus dem Spiegel erkennt“. Modul `johm/quelle/johp_stamm.py`. Gesucht wird nach dem Lesen und beim
+Öffnen eines Dokuments, für die Stufen Barcode, beide sicher, am Bild gelesen und nur ein Modell; bei
+Widerspruch und ohne Person nicht. Abfrage im Spiegel nur nach dem Geburtsdatum (ohne gelöschte), der
+Vergleich von Nachname (mit und ohne Namensvorsatz) und Vorname geschieht im Code mit `namenskern`.
+Zusätzliche Stufe **„Stamm: ähnlich“**, wenn nur der erste Vorname übereinstimmt („Erika“ gelesen,
+„Erika Maria“ im Stamm): nie automatisch, bitte prüfen. Bei mehreren Treffern nur die Zahl und ob sich die
+Versichertennummern unterscheiden. Liefert der Barcode eine gültige Versichertennummer, zeigt die Seite,
+ob sie mit dem Stamm übereinstimmt. **Speicherung wie in P18 Punkt 4 vorgeschlagen:** Sidecar-Block
+`stamm` = Stufe, Zahl der Treffer, Suchweg, Stand des Spiegels; die Werte hält das Modul zehn Minuten im
+Arbeitsspeicher. Der Block wird beim Öffnen und über den Knopf „Stamm abgleichen“ nachgetragen, auch für
+Dokumente, die vor dieser Fassung gelesen wurden; „Stamm nicht erreichbar“ überschreibt nie eine frühere
+Stufe. Anzeige: Block „Daten aus dem Spiegel“ mit eigener Farbe, Spalten „gelesen (Dokument)“ und
+„Spiegel (Stamm)“. Protokoll: Kennung, Stufe, Zahl, Dauer. Tests: 48, nur erfundene Personen.
+**Nicht gebaut:** P14 (Name ohne Geburtsdatum), die Suche mit verworfenen Lesungen (P13 Punkt 1), die
+Ablage (P17). **Vor dem ersten Lauf:** Kennwort für `spiegel_johp` setzen und in
+`/etc/nopaper-mail/spiegel-johp.pw` ablegen; prüfen, ob der Benutzer vom Rechner `llm` aus zugelassen ist
+und die Spalten lesen darf, die die Abfrage nennt (`patid_ext`, `nachname`, `vorname`, `namensvorsatz`,
+`geburtsdatum`, `versichertennummer`, `behandler`, `letzter_besuch`, `geloescht`, `stand`).
+

@@ -893,7 +893,8 @@ def liste():
                      "hochgeladen": meta.get("hochgeladen"), "loeschen_ab": (meta.get("hochgeladen") or 0) + FRIST_S,
                      "status": status, "codes": sorted(set(codes)),
                      "zaehlung": zaehlung(car) if fertig else {}, "abweichungen": len(abweichungen(car)) if fertig else 0,
-                     "person": einigkeit(car) if fertig else None, "urteil": meta.get("urteil"),
+                     "person": einigkeit(car) if fertig else None, "stamm": ((car or {}).get("stamm") or {}).get("stufe") if fertig else None,
+                     "urteil": meta.get("urteil"),
                      "urteile": meta.get("urteile") or {}})
     rows.sort(key=lambda r: r["hochgeladen"] or 0, reverse=True)
     return {"dokumente": rows, "ordner": str(ordner()), "frist_stunden": FRIST_S // 3600, "statistik": statistik(), "statistik_leser": statistik_leser(),
@@ -905,8 +906,10 @@ def dokument(doc_id):
     if meta is None or not pfad(doc_id, ".pdf").exists():
         raise ValueError("Dokument nicht gefunden.")
     car = json_lesen(pfad(doc_id, ".johp.json"))
+    import johp_stamm
+    stamm = johp_stamm.anzeige(doc_id, car)  # P18: Werte aus dem Spiegel nur für diese Antwort, nie im Sidecar
     return {"id": doc_id, "meta": meta, "sidecar": car, "abweichungen": abweichungen(car), "person": einigkeit(car) if car else None,
-            "barcode_abgleich": barcode_abgleich(car)}
+            "barcode_abgleich": barcode_abgleich(car), "stamm": stamm}
 
 
 def neu_lesen(doc_id, schema):
@@ -994,6 +997,13 @@ def verarbeiten(doc_id, heute=None):
            "seiten": seiten, "barcode": barcode, "ausschnitt": bool(ausschnitt), "zeit": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
            "schema": schema, "textquelle": quelle, "hinweise": hinweise, "leser": leser,
            "dauer_s": round(time.monotonic() - start, 1)}
+    try:  # P18: Stufe des Abgleichs mit dem Spiegel, ohne Werte (E87 Punkt 5)
+        import johp_stamm
+        stamm = johp_stamm.block(johp_stamm.abgleichen(doc_id, car))
+        if stamm and stamm["stufe"] != "fehler":
+            car["stamm"] = stamm
+    except Exception as e:
+        print(f"johp: {doc_id} Stamm nicht abgeglichen ({type(e).__name__})", flush=True)
     atomar(pfad(doc_id, ".johp.json"), json.dumps(car, ensure_ascii=False, indent=2).encode())
     codes = sorted({c for e in leser.values() for c in e["codes"] + ([e["fehler"]] if e["fehler"] else [])} | set(hinweise))
     print(f"johp: {doc_id} gelesen in {car['dauer_s']} s, Codes: {','.join(codes) or '-'}", flush=True)

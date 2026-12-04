@@ -7,6 +7,13 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.80 (2026-12-04)
+
+Nur Johp (johp 0.6.0, P18), kein Kalenderanteil. Nur offline geprüft.
+
+- **Testseite Johp gleicht mit dem Spiegel ab** (johp P18, zweiter Leser des Spiegels nach E87): neues Modul `johp_stamm.py`, eigener lesender Benutzer `spiegel_johp`, Credential `spiegel-johp` aus `/etc/nopaper-mail/spiegel-johp.pw` (nur wenn die Datei existiert). Der Abschnitt `spiegel` in `kalender.json` gilt für beide; `johp_benutzer` ändert den Benutzernamen.
+- **Installer:** `johp_stamm.py` in allen drei Listen; Hinweis, wenn die Kennwortdatei fehlt.
+
 ## 0.10.79 (2026-12-04)
 
 Wunsch vom selben Tag: die Angaben aus der Kartei dezenter, als Ampel mit Details beim Darüberfahren, schon im Posteingang; „Stamm“ höflicher benennen. Freigabe „bau mal“. Nur offline geprüft.

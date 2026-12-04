@@ -66,3 +66,14 @@ Auf Freigabe des Verantwortlichen („dann bau mal was“). Nur offline geprüft
 ## 0.5.6 – mit johm 0.10.73 (2026-12-03)
 
 - **Barcode in Stufen**: 300, 400, 600 dpi, je mit lokaler und globaler Binarisierung; findet Codes, die bei 300 dpi verloren gingen.
+
+## 0.6.0 – mit johm 0.10.80 (2026-12-04)
+
+Freigabe „bau mal so um, dass man die Daten aus dem Spiegel erkennt“. Nur offline geprüft.
+
+- **Abgleich mit dem Spiegel auf der Testseite** (P18): Für jede übernommene Person (Barcode, beide sicher, am Bild gelesen, nur ein Modell) sucht Johp im gemeinsamen Spiegel genau nach Geburtsdatum, Kern des Nachnamens und Vorname. Stufen „Stamm bestätigt“, „Stamm: ähnlich“ (nur der erste Vorname stimmt), „Stamm: mehrere“, „nicht im Stamm“, „Stamm nicht erreichbar“.
+- **Anzeige:** eigener, farbig abgesetzter Block „Daten aus dem Spiegel“ mit Stand des Spiegels; bei genau einem Treffer die gelesenen Werte neben denen aus dem Stamm, dazu Ablageschlüssel, zuletzt da und Behandler. Stufe als Marke in der Liste und als Zahl in der Zählung.
+- **Knopf „Stamm abgleichen“:** gleicht alle gelesenen Dokumente ab, ohne sie neu zu lesen.
+- **Sidecar:** nur der Block `stamm` mit Stufe, Zahl der Treffer, Suchweg und Stand – keine Werte aus dem Spiegel (E87 Punkt 5).
+- **Einrichtung:** Kennwort des Benutzers `spiegel_johp` in `/etc/nopaper-mail/spiegel-johp.pw` (root, 0600); Abschnitt `spiegel` in `kalender.json` wie bei johm. Fehlt eines davon, bleibt die Seite wie bisher.
+
