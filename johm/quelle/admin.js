@@ -79,7 +79,8 @@ function renderOperation() {
     el("label", {}, ["Farbe für Termine mit gemeldeter Verspätung (J63; #RRGGBB oder Farbname, leer = keine; ohne Eintrag orange) ",
       el("input", {type: "text", maxlength: 20, value: s.late_color ?? "", on: {input: e => { s.late_color = e.target.value.trim(); changed(); }}}), source("late_color")]),
     el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460),
-      numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120)])]);
+      numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120), el("label", {}, ["Kontrollfenster vor Fristende (Wochen, J109; leer = 4) ", el("input", {type: "number", min: 1, max: 12, value: S_().control_weeks ?? "",
+        on: {input: e => { if (e.target.value) S_().control_weeks = Number(e.target.value); else delete S_().control_weeks; changed(); }}}), source("control_weeks")])])]);
 }
 
 function renderCalendars() {
