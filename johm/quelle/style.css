@@ -49,6 +49,12 @@
 .trailrow:hover{background:#f4f8f6}.trailrow.current{background:#eef6f3}.trailrow small{display:block;color:#5d7a73;font-size:12.5px}
 .trailtext{margin:0 0 .6em 10px;max-height:30vh;font-size:14px}
 /* J110 */
-.stamm{margin:.2em 0 .6em;font-weight:600}
-.stamm[data-state="new"]{color:#8a4b00}
-.stamm[data-state="error"]{color:#666;font-weight:400}
+.stamm{margin:.4em 0 .8em;padding:10px 14px;border:1px solid #cddbd7;border-left:5px solid #55998a;border-radius:6px;background:#f6faf8}
+.stamm-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4em 1.6em}
+.stamm-badge{display:inline-block;padding:1px 10px;border-radius:999px;background:#1b6156;color:white;font-weight:600;font-size:.9em}
+.stamm-pair{display:inline-flex;gap:.45em;align-items:baseline}.stamm-label{color:#415c55;font-size:.9em}
+.stamm-note{margin-top:.3em;color:#5b726c;font-size:.85em}
+.stamm-people{border-collapse:collapse;margin-top:.5em;font-size:.95em}.stamm-people th,.stamm-people td{text-align:left;padding:2px 14px 2px 0}.stamm-people th{color:#415c55;font-weight:600;font-size:.85em}
+.stamm[data-state="check"],.stamm[data-state="several"]{border-left-color:#c58a00;background:#fffaf0}.stamm[data-state="check"] .stamm-badge,.stamm[data-state="several"] .stamm-badge{background:#9a6a00}
+.stamm[data-state="none"]{border-left-color:#b35c00;background:#fff4ea}.stamm[data-state="none"] .stamm-badge{background:#a04f00}
+.stamm[data-state="error"]{border-left-color:#999;background:#f4f4f4}.stamm[data-state="error"] .stamm-badge{background:#777}

@@ -367,9 +367,23 @@ def warm(ctx):
     read=ctx["subject"]+"\n"+(info["translation"] or ctx["original"])
     wishes(read,dt.datetime.now(ZoneInfo(cfg["timezone"])),cfg,info.get("appointment")!="none")
 
+def wish_key(text,today,cfg,hinted=False):
+    return hashlib.sha256((text+"\0"+today.date().isoformat()+"\0"+str(hinted)+"\0"+json.dumps(cfg["appointment_types"],sort_keys=True)).encode()).digest()
+
+def remembered_name(ctx,info):
+    """J111: the writer's own name from the appointment wishes, only if this mail was already read today (J87);
+    never starts a reading. Empty otherwise."""
+    if not enabled():return ""
+    from zoneinfo import ZoneInfo
+    cfg=settings()
+    read=ctx["subject"]+"\n"+(info.get("translation") or ctx["original"])
+    hit=_wishes.get(wish_key(read,dt.datetime.now(ZoneInfo(cfg["timezone"])),cfg,info.get("appointment")!="none"))
+    if not hit or hit[0]<=time.monotonic():return ""
+    return next((request_name(w) for w in json.loads(hit[1])["wishes"] if request_name(w)),"")
+
 def wishes(text,today,cfg,hinted=False):
     """Appointment requests in a mail. One mail is read once per eight hours (J73, J87), however many steps ask for it."""
-    key=hashlib.sha256((text+"\0"+today.date().isoformat()+"\0"+str(hinted)+"\0"+json.dumps(cfg["appointment_types"],sort_keys=True)).encode()).digest()
+    key=wish_key(text,today,cfg,hinted)
     for expired in [k for k,(end,_) in list(_wishes.items()) if end<=time.monotonic()]:_wishes.pop(expired,None)
     # J87: reading ahead and staff opening the same mail at once: the model reads it once, the other waits for it.
     with _reading_lock:gate=_reading_gates.setdefault(key,threading.Lock())
@@ -385,7 +399,7 @@ def wishes(text,today,cfg,hinted=False):
 def mail_facts(text,today,cfg,hinted=False):
     """J69: what the same reading found besides the wishes (last period, positive test, call back, medical question)."""
     wishes(text,today,cfg,hinted)
-    key=hashlib.sha256((text+"\0"+today.date().isoformat()+"\0"+str(hinted)+"\0"+json.dumps(cfg["appointment_types"],sort_keys=True)).encode()).digest()
+    key=wish_key(text,today,cfg,hinted)
     return json.loads(_wishes[key][1])["facts"] if key in _wishes else {}
 
 def read_wishes(text,today,cfg,hinted=False,with_facts=False):

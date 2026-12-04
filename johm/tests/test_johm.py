@@ -3850,7 +3850,8 @@ class InstallerListen(unittest.TestCase):
 
 
 class StammAnzeige(unittest.TestCase):
-    """J110: letzter Besuch und Behandler aus dem Spiegel (E87), sonst „Neupatient“; nur erfundene Daten."""
+    """J110/J111: letzter Besuch und Arzt aus dem Spiegel (E87), Name auch aus Gruß oder Signatur, sonst „Nicht im Stamm
+    gefunden“; nur erfundene Daten."""
 
     def setUp(self):
         import stamm
@@ -3863,7 +3864,7 @@ class StammAnzeige(unittest.TestCase):
         self.fragen = []
 
     def spiegel(self, treffer):
-        """Nachgestellter Spiegel: treffer je Stufe ("adresse", "name", "telefon") als Zeilen."""
+        """Nachgestellter Spiegel: treffer je Stufe ("adresse", "name", "weit", "telefon") als Zeilen."""
         test = self
 
         class Cursor:
@@ -3874,7 +3875,8 @@ class StammAnzeige(unittest.TestCase):
                 return False
 
             def execute(self, sql, args=()):
-                stufe = "telefon" if "telefon" in sql else "adresse" if "email" in sql else "name" if "nachname" in sql else "stand"
+                stufe = ("telefon" if "telefon" in sql else "adresse" if "email" in sql else "weit" if "LIKE" in sql
+                         else "name" if "nachname" in sql else "stand")
                 test.fragen.append((stufe, args))
                 self.rows = treffer.get(stufe, [])
 
@@ -3889,7 +3891,14 @@ class StammAnzeige(unittest.TestCase):
         return (vorname, "Beispiel", geb, behandler, besuch, self.stand)
 
     def ctx(self, sender="Erika Beispiel <erika@example.org>", text="Ich hätte gern einen Termin."):
-        return {"sender": sender, "original": text}
+        return {"sender": sender, "original": text, "subject": "Anfrage"}
+
+    def protokoll(self, ctx, info):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            r = self.S.lookup(ctx, info)
+        return r, out.getvalue()
 
     def test_namen_nummern_behandler(self):
         S = self.S
@@ -3904,54 +3913,91 @@ class StammAnzeige(unittest.TestCase):
         self.assertEqual(S.e164(""), "")
         self.assertEqual(S.doctor("Muster, Anna"), "Anna Muster")
         self.assertEqual(S.doctor("Dr. Anna Muster"), "Dr. Anna Muster")
+        self.assertEqual(S.plain("Bei%spiel_\\"), "Beispiel")
 
-    def test_treffer_ueber_die_adresse(self):
+    def test_treffer_ueber_die_adresse_als_karte(self):
         self.spiegel({"adresse": [self.zeile()]})
         r = self.S.lookup(self.ctx(), {"patient": "eigen", "appointment": "new"})
-        self.assertEqual(r["state"], "found")
-        self.assertEqual(r["line"], "Stamm: zuletzt da am 12.10.2026 · Behandler Anna Muster · Stand des Spiegels 04.12.2026 14:44")
+        self.assertEqual((r["state"], r["title"], r["visit"], r["doctor"], r["via"], r["stand"]),
+                         ("found", "Bekannt", "12.10.2026", "Anna Muster", "Mailadresse", "04.12.2026 14:44"))
+        self.assertEqual(r["line"], "Stamm: zuletzt da am 12.10.2026 · Arzt beim letzten Besuch Anna Muster · Stand des Spiegels 04.12.2026 14:44")
         self.assertEqual([f[0] for f in self.fragen], ["adresse"])                      # erste Stufe mit Treffer gilt
         self.assertEqual(self.fragen[0][1], ("erika@example.org",))
 
-    def test_name_dann_telefon_mit_hinweis(self):
-        self.spiegel({"name": [self.zeile(besuch=None)]})
+    def test_arzt_leer_heisst_nicht_hinterlegt(self):
+        self.spiegel({"adresse": [self.zeile(behandler=None)]})
         r = self.S.lookup(self.ctx(), {"patient": "eigen"})
-        self.assertIn("noch kein Besuch erfasst", r["line"])
-        self.assertIn("(über den Namen – bitte prüfen)", r["line"])
-        self.assertEqual(self.fragen[1][1], ("Beispiel", "Erika", "Erika"))
+        self.assertEqual(r["doctor"], "")
+        self.assertIn("Arzt beim letzten Besuch nicht hinterlegt", r["line"])
+
+    def test_name_aus_der_signatur_ohne_anzeigenamen(self):
+        # Befund vom 2026-12-04: Mail ohne Anzeigenamen und ohne Adresse im Stamm, der Name nur in der Signatur.
+        self.spiegel({"name": [self.zeile()]})
+        text = "Liebes Praxisteam,\nich hatte im November einen Termin und brauche ein Rezept.\n\nViele Grüße\nErika Beispiel"
+        r, log = self.protokoll(self.ctx(sender="<e.b.1985@example.org>", text=text), {"patient": "eigen"})
+        self.assertEqual((r["state"], r["title"], r["via"]), ("check", "Bitte prüfen", "Name in Gruß oder Signatur"))
+        self.assertIn("(über Name in Gruß oder Signatur – bitte prüfen)", r["line"])
+        self.assertEqual(self.fragen[1], ("name", ("Beispiel", "Erika", "Erika")))
+        self.assertIn("Stamm: adresse 0 · signatur 1 · ", log)             # jede Stufe, nie ein Wert
+        self.assertNotIn("Beispiel", log)
+
+    def test_anzeigename_zuerst_und_kein_name_doppelt(self):
+        self.spiegel({})
+        text = "Guten Tag\n\nMit freundlichen Grüßen\nErika Beispiel"
+        r, log = self.protokoll(self.ctx(text=text), {"patient": "eigen"})
+        self.assertEqual([f[0] for f in self.fragen], ["adresse", "name", "weit", "stand"])  # gleicher Name nur einmal
+        self.assertIn("anzeigename 0 · anzeigename-weit 0", log)
         self.S._memo.clear(); self.fragen.clear()
+        r, log = self.protokoll(self.ctx(text="Guten Tag\n\nMit freundlichen Grüßen\nMaria Muster"), {"patient": "eigen"})
+        self.assertEqual([f[0] for f in self.fragen], ["adresse", "name", "name", "weit", "weit", "stand"])
+        self.assertIn("anzeigename 0 · signatur 0 · anzeigename-weit 0 · signatur-weit 0", log)
+
+    def test_aehnliche_schreibweise(self):
+        self.spiegel({"weit": [self.zeile("Erika Maria")]})
+        r = self.S.lookup(self.ctx(sender="Erika Beispiel-Muster <x@example.org>"), {"patient": "eigen"})
+        self.assertEqual((r["state"], r["via"]), ("check", "Name im Absender, ähnliche Schreibweise"))
+        weit = [f[1] for f in self.fragen if f[0] == "weit"][0]
+        self.assertEqual(weit, ("Beispiel-Muster", "Beispiel-Muster-%", "%-Beispiel-Muster", "Beispiel-Muster", "Beispiel-Muster",
+                                "Erika", "Erika %", "Erika-%", "Erika"))
+
+    def test_telefon_ist_sicher(self):
         self.spiegel({"telefon": [self.zeile()]})
         r = self.S.lookup(self.ctx(sender="<info@example.org>", text="Bitte rufen Sie mich an: 0151 2345678"), {"patient": "eigen"})
-        self.assertIn("(über die Telefonnummer)", r["line"])
+        self.assertEqual((r["state"], r["via"]), ("found", "Telefonnummer"))
+        self.assertIn("(über Telefonnummer)", r["line"])
         self.assertEqual([f[0] for f in self.fragen], ["adresse", "telefon"])           # ohne Namen keine Namenssuche
         self.assertEqual(self.fragen[-1][1], ("+491512345678",))
 
     def test_mehrere_personen_mit_vorname_und_jahr(self):
         self.spiegel({"adresse": [self.zeile(), self.zeile("Ben", dt.date(2015, 6, 1), "Muster, Anna", None)]})
         r = self.S.lookup(self.ctx(), {"patient": "andere"})
-        self.assertEqual(r["state"], "several")
-        self.assertIn("2 Personen zu dieser Adresse: Erika, *1985, Behandler Anna Muster, zuletzt da am 12.10.2026; "
-                      "Ben, *2015, Behandler Anna Muster, noch kein Besuch erfasst", r["line"])
-        self.assertNotIn("Beispiel", r["line"])                                           # kein Nachname, kein volles Datum
-        self.assertNotIn("02.03.1985", r["line"])
+        self.assertEqual((r["state"], r["title"], r["other"]), ("several", "2 Personen", True))
+        self.assertEqual(r["people"], [{"first": "Erika", "year": 1985, "doctor": "Anna Muster", "visit": "12.10.2026"},
+                                       {"first": "Ben", "year": 2015, "doctor": "Anna Muster", "visit": ""}])
+        self.assertIn("2 Personen über Mailadresse: Erika, *1985, Arzt Anna Muster, zuletzt da am 12.10.2026; "
+                      "Ben, *2015, Arzt Anna Muster, noch kein Besuch erfasst", r["line"])
+        self.assertNotIn("Beispiel", str(r))                                              # kein Nachname, kein volles Datum
+        self.assertNotIn("02.03.1985", str(r))
 
-    def test_neupatient_nur_mit_patientenbezug(self):
+    def test_nicht_gefunden_statt_neupatient(self):
         self.spiegel({})
         r = self.S.lookup(self.ctx(), {"patient": "eigen"})
-        self.assertEqual((r["state"], r["line"]), ("new", "Neupatient · Stand des Spiegels 04.12.2026 14:44"))
+        self.assertEqual((r["state"], r["line"]), ("none", "Nicht im Stamm gefunden · Stand des Spiegels 04.12.2026 14:44"))
+        self.assertNotIn("Neupatient", str(r))
         self.S._memo.clear()
-        self.assertIn("Neupatient (Mail für eine andere Person)", self.S.lookup(self.ctx(), {"patient": "andere"})["line"])
+        self.assertTrue(self.S.lookup(self.ctx(), {"patient": "andere"})["other"])
         self.S._memo.clear()
-        self.assertIn("Neupatient", self.S.lookup(self.ctx(), {"patient": "unklar", "appointment": "cancel"})["line"])   # Terminanliegen zählt
+        self.assertEqual(self.S.lookup(self.ctx(), {"patient": "unklar", "appointment": "cancel"})["state"], "none")   # Terminanliegen zählt
         self.S._memo.clear()
-        self.assertEqual(self.S.lookup(self.ctx(), {"patient": "keiner", "appointment": "none"}), {"state": "none", "line": ""})
+        self.assertEqual(self.S.lookup(self.ctx(), {"patient": "keiner", "appointment": "none"}), {"state": "", "line": ""})
 
-    def test_nicht_erreichbar_nie_neupatient_und_ohne_einrichtung_nichts(self):
+    def test_nicht_erreichbar_und_ohne_einrichtung_nichts(self):
         def kaputt(cfg):
             raise OSError("keine Verbindung")
         self.S.connect = kaputt
         r = self.S.lookup(self.ctx(), {"patient": "eigen"})
-        self.assertEqual(r, {"state": "error", "line": "Stamm nicht erreichbar"})
+        self.assertEqual(r["state"], "error")
+        self.assertEqual(r["line"], "Stamm nicht erreichbar")
         self.S.settings = lambda: None
         self.assertEqual(self.S.lookup(self.ctx(), {"patient": "eigen"}), {})
 
@@ -3960,6 +4006,15 @@ class StammAnzeige(unittest.TestCase):
         self.S.lookup(self.ctx(), {"patient": "eigen"})
         self.S.lookup(self.ctx(), {"patient": "eigen"})
         self.assertEqual(len(self.fragen), 1)
+
+    def test_name_aus_dem_terminwunsch_nur_aus_dem_gedaechtnis(self):
+        import appointments
+        vorher = appointments.remembered_name
+        self.addCleanup(setattr, appointments, "remembered_name", vorher)
+        appointments.remembered_name = lambda ctx, info: "Erika Beispiel"
+        self.spiegel({"name": [self.zeile()]})
+        r = self.S.lookup(self.ctx(sender="<x@example.org>", text="Termin bitte."), {"patient": "eigen"})
+        self.assertEqual(r["via"], "Name aus dem Terminwunsch")
 
     def test_einstellung_und_tls(self):
         alt = self.alt[0]
@@ -3983,6 +4038,24 @@ class StammAnzeige(unittest.TestCase):
         self.assertEqual(R.interpret(ctx)["patient"], "andere")
         antwort["patient"] = "quatsch"
         self.assertEqual(R.interpret(ctx)["patient"], "unklar")
+
+    def test_merker_der_terminwuensche_wird_nur_gelesen(self):
+        import appointments
+        if not hasattr(appointments, "wish_key"):
+            self.skipTest("appointments nachgestellt")
+        cfg = {"timezone": "Europe/Berlin", "appointment_types": []}
+        vorher = (appointments.enabled, appointments.settings)
+        self.addCleanup(lambda: (setattr(appointments, "enabled", vorher[0]), setattr(appointments, "settings", vorher[1])))
+        appointments.enabled = lambda: True
+        appointments.settings = lambda: cfg
+        ctx = {"subject": "Termin", "original": "Bitte einen Termin."}
+        info = {"translation": "", "appointment": "new"}
+        self.assertEqual(appointments.remembered_name(ctx, info), "")                    # nichts gelesen: leer, kein Modell
+        from zoneinfo import ZoneInfo
+        key = appointments.wish_key("Termin\nBitte einen Termin.", dt.datetime.now(ZoneInfo("Europe/Berlin")), cfg, True)
+        appointments._wishes[key] = (time.monotonic() + 60, json.dumps({"wishes": [{"person": "absenderin", "signed": "Erika Beispiel"}], "facts": {}}))
+        self.addCleanup(appointments._wishes.pop, key, None)
+        self.assertEqual(appointments.remembered_name(ctx, info), "Erika Beispiel")
 
 
 class ChatEintragen(unittest.TestCase):

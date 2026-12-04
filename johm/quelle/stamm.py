@@ -1,8 +1,9 @@
-"""J110: last visit and treating doctor from the shared mirror of patient master data (E87), otherwise "Neupatient".
+"""J110: last visit and treating doctor from the shared mirror of patient master data (E87). J111: the name also from
+greeting or signature (J83), "Nicht im Stamm gefunden" instead of "Neupatient", the fields one by one for a card.
 
 Only reads, only for display to staff. Nothing goes to the language model, into drafts, mails, calendar or journal.
-Results stay in memory for ten minutes per mail; nothing is written to disk. The log names stage, number of hits and
-duration, never a value.
+Results stay in memory for ten minutes per mail; nothing is written to disk. The log names every stage with its number
+of hits or why it did not run, and the duration, never a value.
 """
 import datetime as dt
 import hashlib
@@ -95,49 +96,107 @@ def day(value):
     return value.strftime("%d.%m.%Y") if isinstance(value, (dt.date, dt.datetime)) else ""
 
 
-def search(conn, address, name, number):
-    """(a) address, (b) first and last name, (c) one phone number; the first stage with hits counts. Deleted never."""
-    stages = []
+def name_sources(ctx, info):
+    """J111: the names to look for, in this order and each once: display name of the sender, the name from greeting or
+    signature (J83), the name the model read with the appointment wish if it stands in her own text (only from memory,
+    never a new reading). Only names with first and last name count."""
+    out, seen = [], set()
+    display = parseaddr(str(ctx.get("sender", "")))[0]
+    try:
+        signed = appointments.signature_name(ctx.get("original", ""))
+    except Exception:
+        signed = ""
+    try:
+        read = appointments.remembered_name(ctx, info)
+    except Exception:
+        read = ""
+    for source, value in (("anzeigename", display), ("signatur", signed), ("modell", read)):
+        parts = sender_name(value)
+        if parts and (parts[1].casefold(), parts[2].casefold()) not in seen:
+            seen.add((parts[1].casefold(), parts[2].casefold()))
+            out.append((source, parts))
+    return out
+
+
+def plain(value):
+    """A name part for LIKE, without wildcard characters."""
+    return re.sub(r"[%_\\]", "", str(value or ""))
+
+
+def search(conn, address, names, number):
+    """(a) address, (b) each name exactly, then each name wider (first given name, part of a double name), (c) one phone
+    number; the first stage with hits counts, later ones do not run. Deleted never. Returns (via, rows, log) with log
+    entries (stage, hits or "-" when there was nothing to look for)."""
+    stages, log = [], []
     if address:
         stages.append(("adresse", f"SELECT {COLUMNS} FROM patient p WHERE p.geloescht = 0 AND LOWER(p.email) = LOWER(%s) LIMIT 10", (address,)))
-    if name:
-        full, first, last = name
-        stages.append(("name", f"SELECT {COLUMNS} FROM patient p WHERE p.geloescht = 0 AND p.nachname = %s AND (p.vorname = %s OR p.vorname = %s) LIMIT 10",
+    else:
+        stages.append(("adresse", None, None))
+    if not names:
+        stages.append(("name", None, None))
+    for source, (full, first, last) in names:
+        stages.append((source, f"SELECT {COLUMNS} FROM patient p WHERE p.geloescht = 0 AND p.nachname = %s AND (p.vorname = %s OR p.vorname = %s) LIMIT 10",
                        (last, full, first)))
+    for source, (full, first, last) in names:
+        f, l = plain(first), plain(last)
+        stages.append((source + "-weit",
+                       f"SELECT {COLUMNS} FROM patient p WHERE p.geloescht = 0 "
+                       "AND (p.nachname = %s OR p.nachname LIKE %s OR p.nachname LIKE %s OR %s LIKE CONCAT(p.nachname, '-%%') OR %s LIKE CONCAT('%%-', p.nachname)) "
+                       "AND (p.vorname = %s OR p.vorname LIKE %s OR p.vorname LIKE %s OR %s LIKE CONCAT(p.vorname, ' %%')) LIMIT 10",
+                       (l, l + "-%", "%-" + l, l, l, f, f + " %", f + "-%", plain(full))))
+    stages.append(("telefon", None, None))
     if number:
-        stages.append(("telefon", f"SELECT DISTINCT {COLUMNS} FROM telefon t JOIN patient p ON p.patid_ext = t.patid_ext "
-                                  "WHERE t.nummer = %s AND p.geloescht = 0 LIMIT 10", (number,)))
+        stages[-1] = ("telefon", f"SELECT DISTINCT {COLUMNS} FROM telefon t JOIN patient p ON p.patid_ext = t.patid_ext "
+                                  "WHERE t.nummer = %s AND p.geloescht = 0 LIMIT 10", (number,))
     with conn.cursor() as q:
         for via, sql, args in stages:
+            if sql is None:
+                log.append((via, "-"))
+                continue
             q.execute(sql, args)
             rows = q.fetchall()
+            log.append((via, len(rows)))
             if rows:
-                return via, rows
+                return via, rows, log
         q.execute("SELECT MAX(stand) FROM patient")
         latest = q.fetchone()
-    return "", [(None, None, None, None, None, latest[0] if latest else None)]
+    return "", [(None, None, None, None, None, latest[0] if latest else None)], log
 
 
-def line(via, rows, relation, other):
-    """The one line in the header for staff."""
+HOW = {"adresse": "Mailadresse", "anzeigename": "Name im Absender", "signatur": "Name in Gruß oder Signatur",
+       "modell": "Name aus dem Terminwunsch", "telefon": "Telefonnummer"}
+
+
+def card(via, rows, relation, other):
+    """J111: the fields for the card in the header, and the same as one line of text (J110) for older pages."""
     hits = [r for r in rows if r[0] is not None]
     stand = max((r[5] for r in rows if r[5]), default=None)
-    note = f" · Stand des Spiegels {stand:%d.%m.%Y %H:%M}" if isinstance(stand, dt.datetime) else ""
-    how = {"adresse": "", "name": " (über den Namen – bitte prüfen)", "telefon": " (über die Telefonnummer)"}.get(via, "")
+    stand_text = f"{stand:%d.%m.%Y %H:%M}" if isinstance(stand, dt.datetime) else ""
+    note = f" · Stand des Spiegels {stand_text}" if stand_text else ""
+    wide = via.endswith("-weit")
+    how = HOW.get(via.removesuffix("-weit"), "")
+    if how and wide:
+        how += ", ähnliche Schreibweise"
+    base = {"stand": stand_text, "via": how, "other": bool(other)}
     if len(hits) == 1:
         first, last, born, treating, visit, _ = hits[0]
-        seen = f"zuletzt da am {day(visit)}" if visit else "noch kein Besuch erfasst"
-        return "found", "Stamm: " + seen + (f" · Behandler {doctor(treating)}" if treating else "") + how + note
+        state = "found" if via in ("adresse", "telefon") else "check"
+        seen = day(visit) or ""
+        text = ("Stamm: " + (f"zuletzt da am {seen}" if seen else "noch kein Besuch erfasst")
+                + f" · Arzt beim letzten Besuch {doctor(treating) or 'nicht hinterlegt'}"
+                + (f" (über {how} – bitte prüfen)" if state == "check" else f" (über {how})" if via == "telefon" else "") + note)
+        return dict(base, state=state, line=text, title="Bekannt" if state == "found" else "Bitte prüfen",
+                    visit=seen, doctor=doctor(treating))
     if hits:
-        people = "; ".join(f"{first or '?'}" + (f", *{born.year}" if isinstance(born, (dt.date, dt.datetime)) else "")
-                           + (f", Behandler {doctor(treating)}" if treating else "")
-                           + (f", zuletzt da am {day(visit)}" if visit else ", noch kein Besuch erfasst")
-                           for first, last, born, treating, visit, _ in hits)
-        where = {"adresse": "zu dieser Adresse", "name": "mit diesem Namen", "telefon": "mit dieser Telefonnummer"}[via]
-        return "several", f"Stamm: {len(hits)} Personen {where}" + how + ": " + people + note
+        people = [{"first": first or "?", "year": born.year if isinstance(born, (dt.date, dt.datetime)) else "",
+                   "doctor": doctor(treating), "visit": day(visit)} for first, last, born, treating, visit, _ in hits]
+        text = (f"Stamm: {len(hits)} Personen über {how}: "
+                + "; ".join(p["first"] + (f", *{p['year']}" if p["year"] else "") + (f", Arzt {p['doctor']}" if p["doctor"] else "")
+                            + (f", zuletzt da am {p['visit']}" if p["visit"] else ", noch kein Besuch erfasst") for p in people) + note)
+        return dict(base, state="several", line=text, title=f"{len(hits)} Personen", people=people)
     if relation:
-        return "new", "Neupatient" + (" (Mail für eine andere Person)" if other else "") + note
-    return "none", ""
+        return dict(base, state="none", line="Nicht im Stamm gefunden" + note, title="Nicht im Stamm gefunden")
+    return {"state": "", "line": ""}
 
 
 def lookup(ctx, info):
@@ -154,23 +213,23 @@ def lookup(ctx, info):
         if key in _memo:
             return _memo[key][1]
     began = time.monotonic()
-    name, address = parseaddr(str(ctx.get("sender", "")))
+    address = parseaddr(str(ctx.get("sender", "")))[1]
     address = address.strip() if "@" in address else ""
     number = e164(appointments.mail_phone(ctx.get("original", "")))
     try:
+        names = name_sources(ctx, info)
         conn = connect(cfg)
         try:
-            via, rows = search(conn, address, sender_name(name), number)
+            via, rows, log = search(conn, address, names, number)
         finally:
             conn.close()
-        state, text = line(via, rows, relation, patient == "andere")
-        hits = sum(1 for r in rows if r[0] is not None)
-        result = {"state": state, "line": text}
-        print(f"Stamm: Stufe {via or '-'} · Treffer {hits} · {int((time.monotonic()-began)*1000)} ms", flush=True)
+        result = card(via, rows, relation, patient == "andere")
+        # J111: every stage with its hits, "-" when there was nothing to look for; never a value.
+        print("Stamm: " + " · ".join(f"{s} {n}" for s, n in log) + f" · {int((time.monotonic()-began)*1000)} ms", flush=True)
     except Exception as error:
-        # Never "Neupatient" when the mirror cannot be read.
+        # Never "not found" when the mirror cannot be read.
         print(f"Stamm nicht erreichbar: {type(error).__name__}", flush=True)
-        return {"state": "error", "line": "Stamm nicht erreichbar"}
+        return {"state": "error", "line": "Stamm nicht erreichbar", "title": "Stamm nicht erreichbar"}
     with _lock:
         if len(_memo) >= 400:
             del _memo[next(iter(_memo))]
