@@ -112,7 +112,7 @@ function bindRow(b,row){
       el("faxpanel").hidden=!(data.fax||(data.pdfs||[]).length);el("faxtext").textContent=(data.fax||"")+(data.fax?.length>22000?"\n\nFür den Chat werden die ersten 22.000 Zeichen verwendet.":"");el("send").hidden=data.faxBlocked;
       el("subject").textContent=data.subject;el("original").textContent=data.original;
       el("address").textContent="Von "+data.sender+(data.received?" · "+data.received:"")+" · Antwort an "+data.to;
-      el("stamm").textContent="";el("stamm").hidden=true;
+      el("stamm").replaceChildren();el("stamm").hidden=true;
       el("johnstatus").textContent=data.johnStatus||"";el("johnstatus").hidden=!data.johnStatus;
       el("revise").textContent=row.kind==="review"?"Antwort vorschlagen":"Entwurf überarbeiten";
       el("save").textContent=row.kind==="review"?"Ersten Entwurf speichern":"Entwurf übernehmen";
@@ -146,6 +146,31 @@ function pregnancy(state,text){
 }
 // Colours come from the calendar and are set as style properties only, never as markup.
 function paint(node,color,width){if(color)node.style.borderLeft=(width||5)+"px solid "+color;}
+// J111: the mirror as a small card: state, last visit and doctor, then how it was found and how old the mirror is.
+// Built from text nodes only, never markup; an older answer without fields falls back to its one line (J110).
+function stammCard(st){
+  const box=el("stamm"),make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+  box.replaceChildren();box.dataset.state=st.state||"";box.hidden=!st.line;
+  if(!st.line)return;
+  if(!st.title){box.append(make("span","stamm-text",st.line));return;}
+  const top=make("div","stamm-top");top.append(make("span","stamm-badge",st.title));
+  const pair=(label,value)=>{const d=make("span","stamm-pair");d.append(make("span","stamm-label",label),make("strong","",value||"nicht hinterlegt"));return d;};
+  if(st.state==="found"||st.state==="check"){top.append(pair("Zuletzt da",st.visit||"noch kein Besuch erfasst"),pair("Arzt beim letzten Besuch",st.doctor));}
+  box.append(top);
+  if(st.people?.length){
+    const t=make("table","stamm-people"),head=make("tr");
+    for(const h of ["Vorname","Jahrgang","Zuletzt da","Arzt beim letzten Besuch"])head.append(make("th","",h));
+    t.append(head);
+    for(const p of st.people){const r=make("tr");for(const v of [p.first,p.year?String(p.year):"",p.visit||"noch kein Besuch",p.doctor||"nicht hinterlegt"])r.append(make("td","",v));t.append(r);}
+    box.append(t);
+  }
+  const notes=[];
+  if(st.via)notes.push("gefunden über "+st.via);
+  if(st.state==="none")notes.push("weder Adresse, Name noch Telefonnummer passen · bitte im AIS suchen");
+  if(st.other)notes.push("Mail betrifft eine andere Person – der Treffer kann die Absenderin sein");
+  if(st.stand)notes.push("Spiegel "+st.stand);
+  if(notes.length)box.append(make("div","stamm-note",notes.join(" · ")));
+}
 async function loadReading(source){
   const pane=el("translation"), output=el("translated");
   pane.hidden=false;output.textContent="John prüft die Sprache und übersetzt bei Bedarf …";
@@ -156,7 +181,7 @@ async function loadReading(source){
     if(item!==source)return;
     output.textContent=info.translation;pane.hidden=!info.translation;
     // J110: last visit and treating doctor from the mirror, or "Neupatient"; text only, never markup.
-    el("stamm").textContent=info.stamm?.line||"";el("stamm").hidden=!info.stamm?.line;el("stamm").dataset.state=info.stamm?.state||"";
+    stammCard(info.stamm||{});
     if(source.original.length>=24000 && info.translation)output.textContent+="\n[Übersetzt wurde der in Johm sichtbare Auszug.]";
     const lines=info.hits.map(h=>{
       const label=h.id==="pregnancy" && h.state==="reported"?"Schwangerschaft oder positiver Test angegeben":h.id==="urgent"?(h.state==="reported"?"Dringendes Anliegen":"Möglicherweise dringend"):h.label+(h.state==="reported"?" angegeben":" · Angabe unklar");

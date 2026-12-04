@@ -7,6 +7,16 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.78 (2026-12-04)
+
+Befund vom selben Tag an einer echten Mail: eine bekannte Patientin erschien als „Neupatient“, weil johm den Namen nur im Absender suchte; Wunsch nach einer ansprechenderen Anzeige mit Behandler. Freigabe „probieren wir es mal“. Nur offline geprüft.
+
+- **Name auch aus Gruß oder Signatur** (J111): dieselbe Quelle wie Anrede und Terminvormerkung (J83); dazu der vom Modell mit dem Terminwunsch gelesene Name, nur wenn die Mail schon gelesen wurde.
+- **Großzügigere Namenssuche:** erster Vorname, Teil eines Doppelnamens; solche Treffer immer „Bitte prüfen“.
+- **„Nicht im Stamm gefunden“ statt „Neupatient“.**
+- **Karte statt Zeile:** Zustandsschild, „Zuletzt da“ und „Arzt beim letzten Besuch“ (leer: „nicht hinterlegt“), darunter Fundweg und Stand des Spiegels; bei mehreren Personen eine kleine Tabelle.
+- **Protokoll mit allen Stufen**, ohne Werte, z. B. `Stamm: adresse 0 · signatur 1 · 12 ms`.
+
 ## 0.10.77 (2026-12-04)
 
 Fehler bei der Installation von 0.10.76 behoben (Befund vom selben Tag: „ModuleNotFoundError: No module named 'stamm'“, Prüfung als Dienstbenutzer fehlgeschlagen, laufender Dienst nicht umgeschaltet).
