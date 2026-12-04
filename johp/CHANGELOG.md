@@ -4,6 +4,12 @@ Neueste Fassung zuerst. Die Nummern P1 ff. verweisen auf die Entscheidungen in `
 
 ## Entschieden, nicht gebaut
 
+- **Abgleich mit dem Spiegel auf der Testseite** (P18, 2026-12-04): Suche nach Name und Geburtsdatum im gemeinsamen Spiegel (E87); Stufen „Stamm bestätigt“, „mehrere im Stamm“, „nicht im Stamm“; Werte aus dem Stamm nur in der Anzeige, im Sidecar nur Stufe und Zahl. Speicherung noch zu bestätigen (4.16).
+- **Ablage ins Praxisarchiv als Versuch** (P17, 2026-12-04): Übergabeordner mit Begleitdatei, Ablage-Skript auf einem Windows-Rechner der Praxis, Quittung und Rückprüfung; zuerst mit Testdokument und Testpatient (4.14–4.16).
+- **Dokumentarten der Praxis** (P16, 2026-12-03): `ctg` und `intern` neu, weitere vorgeschlagen; Stichworte und Barcode machen die Dokumentart sicher; interne Dokumente (QM) werden als „kein Patientendokument“ aussortiert.
+- **Bestätigung über zwei Seiten** (P15, 2026-12-03): ein Wert, der auf zwei verschiedenen Seiten gleich gelesen wird, zählt wie im Text belegt; zuerst über seitenweise Texterkennung. Trennen zusammengehöriger Dokumente offen (4.11).
+- **Name ohne Geburtsdatum** (P14, 2026-12-03): steht kein Geburtsdatum auf dem Dokument, sucht Johp im AIS nach Nachname und Vorname; genau ein Treffer führt zur automatischen Ablage, mehrere oder keiner zur manuellen. Bis dahin eigene Stufe „Name ohne Geburtsdatum“.
+- **Abgleich mit dem Patientenstamm im AIS** (P13, 2026-12-03): auch verworfene Lesungen dienen als Suchbegriff; genau ein passender Patient ergibt die Stufe „Stamm bestätigt“ mit den Werten aus dem Stamm, Ähnliches nur als Vorschlag. Zugang zum AIS noch offen (4.10).
 - **Sichere Identifikation = Name, Vorname, Geburtsdatum** (P6, 2026-12-03); alles andere ist Zusatz.
 - **Rahmen der Testseite** (P4, 2026-12-03): neben `/johm`, Schemata „Ablage“ und „Aufnahmebogen“ umschaltbar, NuExtract und Qwen nebeneinander, Testordner wird nach 72 Stunden geleert.
 - **Testseite `johp`** (P3, 2026-12-03): Dokumente hochladen, in einem Testordner lesen, Sidecar mit den gelesenen Daten schreiben, Werte zur Kontrolle anzeigen. Entwurf in Abschnitt 3.9; drei Fragen vor dem Bau offen.
