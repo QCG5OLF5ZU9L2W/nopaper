@@ -168,11 +168,14 @@ HOW = {"adresse": "Mailadresse", "anzeigename": "Name im Absender", "signatur": 
 
 
 def card(via, rows, relation, other):
-    """J111: the fields for the card in the header, and the same as one line of text (J110) for older pages."""
+    """J111: the fields for the display, and the same as one line of text (J110). J112: a traffic light - green
+    (`found`) for one person by address, phone number or full name, yellow (`check`) for one person by a similar
+    spelling only, yellow (`several`) for more than one person, red (`none`) for no one although the mail concerns a
+    patient. Staff read "Kartei", never "Stamm"."""
     hits = [r for r in rows if r[0] is not None]
     stand = max((r[5] for r in rows if r[5]), default=None)
     stand_text = f"{stand:%d.%m.%Y %H:%M}" if isinstance(stand, dt.datetime) else ""
-    note = f" · Stand des Spiegels {stand_text}" if stand_text else ""
+    note = f" · Stand der Kartei {stand_text}" if stand_text else ""
     wide = via.endswith("-weit")
     how = HOW.get(via.removesuffix("-weit"), "")
     if how and wide:
@@ -180,22 +183,22 @@ def card(via, rows, relation, other):
     base = {"stand": stand_text, "via": how, "other": bool(other)}
     if len(hits) == 1:
         first, last, born, treating, visit, _ = hits[0]
-        state = "found" if via in ("adresse", "telefon") else "check"
+        state = "check" if wide else "found"
         seen = day(visit) or ""
-        text = ("Stamm: " + (f"zuletzt da am {seen}" if seen else "noch kein Besuch erfasst")
+        text = ("Kartei: " + (f"zuletzt da am {seen}" if seen else "noch kein Besuch erfasst")
                 + f" · Arzt beim letzten Besuch {doctor(treating) or 'nicht hinterlegt'}"
-                + (f" (über {how} – bitte prüfen)" if state == "check" else f" (über {how})" if via == "telefon" else "") + note)
-        return dict(base, state=state, line=text, title="Bekannt" if state == "found" else "Bitte prüfen",
+                + (f" (über {how} – bitte prüfen)" if state == "check" else f" (über {how})" if via != "adresse" else "") + note)
+        return dict(base, state=state, line=text, title="In der Kartei" if state == "found" else "Bitte prüfen",
                     visit=seen, doctor=doctor(treating))
     if hits:
         people = [{"first": first or "?", "year": born.year if isinstance(born, (dt.date, dt.datetime)) else "",
                    "doctor": doctor(treating), "visit": day(visit)} for first, last, born, treating, visit, _ in hits]
-        text = (f"Stamm: {len(hits)} Personen über {how}: "
+        text = (f"Kartei: {len(hits)} Personen über {how}: "
                 + "; ".join(p["first"] + (f", *{p['year']}" if p["year"] else "") + (f", Arzt {p['doctor']}" if p["doctor"] else "")
                             + (f", zuletzt da am {p['visit']}" if p["visit"] else ", noch kein Besuch erfasst") for p in people) + note)
-        return dict(base, state="several", line=text, title=f"{len(hits)} Personen", people=people)
+        return dict(base, state="several", line=text, title=f"{len(hits)} Personen in der Kartei", people=people)
     if relation:
-        return dict(base, state="none", line="Nicht im Stamm gefunden" + note, title="Nicht im Stamm gefunden")
+        return dict(base, state="none", line="Nicht in der Kartei gefunden" + note, title="Nicht in der Kartei gefunden")
     return {"state": "", "line": ""}
 
 
@@ -229,7 +232,7 @@ def lookup(ctx, info):
     except Exception as error:
         # Never "not found" when the mirror cannot be read.
         print(f"Stamm nicht erreichbar: {type(error).__name__}", flush=True)
-        return {"state": "error", "line": "Stamm nicht erreichbar", "title": "Stamm nicht erreichbar"}
+        return {"state": "error", "line": "Kartei nicht erreichbar", "title": "Kartei nicht erreichbar"}
     with _lock:
         if len(_memo) >= 400:
             del _memo[next(iter(_memo))]
