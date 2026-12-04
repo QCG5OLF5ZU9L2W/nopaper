@@ -3828,6 +3828,27 @@ class MailVerlauf(unittest.TestCase):
             self.ns["trail_mail"]("5-1", "r1", "Spam\x007\x006")                          # Ordner nicht im Verlauf
 
 
+class InstallerListen(unittest.TestCase):
+    """Anlass 2026-12-04: stamm.py stand nur in dateien.txt, nicht in den Kopierlisten von fuss.sh; die Prüfung bei der
+    Installation brach mit ModuleNotFoundError ab. Jedes Modul aus quelle/, das desk.py importiert, muss in allen drei Listen stehen."""
+
+    def test_jedes_importierte_modul_wird_installiert(self):
+        quelle = ROOT / "quelle"
+        desk = (quelle / "desk.py").read_text(encoding="utf-8")
+        module = {m + ".py" for m in re.findall(r"^import (\w+)\s*$", desk, re.M) if (quelle / (m + ".py")).exists()}
+        self.assertIn("stamm.py", module)
+        fuss = (ROOT / "installer" / "fuss.sh").read_text(encoding="utf-8")
+        kopie = next(l for l in fuss.splitlines() if l.startswith("for file in lesehilfe.json"))
+        pruefung = next(l for l in fuss.splitlines() if l.startswith('for name in ("reading.py"'))
+        dateien = set((ROOT / "installer" / "dateien.txt").read_text(encoding="utf-8").split())
+        for name in sorted(module):
+            if name.startswith("johp"):
+                continue
+            self.assertIn(" " + name + " ", kopie, name)
+            self.assertIn('"' + name + '"', pruefung, name)
+            self.assertIn(name, dateien, name)
+
+
 class StammAnzeige(unittest.TestCase):
     """J110: letzter Besuch und Behandler aus dem Spiegel (E87), sonst „Neupatient“; nur erfundene Daten."""
 
