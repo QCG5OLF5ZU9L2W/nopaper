@@ -78,3 +78,8 @@ Freigabe „bau mal so um, dass man die Daten aus dem Spiegel erkennt“. Nur of
 - **Einrichtung:** Kennwort des Benutzers `spiegel_johp` in `/etc/nopaper-mail/spiegel-johp.pw` (root, 0600); Abschnitt `spiegel` in `kalender.json` wie bei johm. Fehlt eines davon, bleibt die Seite wie bisher.
 - **Zugang:** Ohne eigene Kennwortdatei liest Johp den Spiegel mit dem Zugang von johm (gleicher Dienst, gleicher Rechner). Fehlende Spaltenrechte und eine abgelehnte Anmeldung werden auf der Seite benannt.
 
+## 0.6.1 – mit johm 0.10.81 (2026-12-05)
+
+- **Anzeige des Spiegel-Blocks:** feste Spaltenbreiten; Angaben, die es nur im Stamm gibt (Ablageschlüssel, zuletzt da, Behandler), über beide Spalten statt mit Strich unter „gelesen“. Überschrift „Stamm: Leserechte fehlen“ bzw. „Stamm: Anmeldung abgelehnt“, wenn der Spiegel erreichbar ist, aber nicht gelesen werden darf.
+- **Erster Lauf gegen den echten Spiegel (2026-12-05):** Abgleich läuft mit dem Zugang von johm, nachdem dessen Benutzer die Spalten `patid_ext`, `namensvorsatz` und `versichertennummer` lesen darf.
+

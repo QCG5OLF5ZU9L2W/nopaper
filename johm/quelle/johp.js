@@ -252,19 +252,23 @@ function stammBlock(st) {
   if (!st || !st.stufe || st.stufe === "aus") return null;
   const tag = t => t ? t.split("-").reverse().join(".") : "";
   const stand = st.stand ? " · Stand " + new Date(st.stand).toLocaleString("de-DE", {dateStyle: "short", timeStyle: "short"}) : "";
-  const kopf = el("h3", {}, [el("span", {class: "marke gross s-" + st.stufe, text: STAMM[st.stufe] || st.stufe}), el("span", {class: "quelle", text: " Daten aus dem Spiegel" + stand})]);
+  const titel = st.stufe === "fehler" && st.grund === "rechte" ? "Stamm: Leserechte fehlen" : st.stufe === "fehler" && st.grund === "anmeldung" ? "Stamm: Anmeldung abgelehnt" : STAMM[st.stufe] || st.stufe;
+  const kopf = el("h3", {}, [el("span", {class: "marke gross s-" + st.stufe, text: titel}), el("span", {class: "quelle", text: " Daten aus dem Spiegel" + stand})]);
   const g = st.gelesen || {};
   let inhalt;
   if (st.person) {
     const p = st.person;
-    const zeile = (name, gel, sp) => el("tr", {}, [el("td", {text: name}), el("td", {}, el("code", {text: gel == null ? "–" : gel})),
-      el("td", {class: "aus-spiegel"}, el("code", {text: sp == null || sp === "" ? "–" : sp}))]);
+    const wert = sp => el("code", {text: sp == null || sp === "" ? "–" : sp});
+    const zeile = (name, gel, sp) => el("tr", {}, [el("td", {text: name}), el("td", {}, el("code", {text: gel == null || gel === "" ? "–" : gel})),
+      el("td", {class: "aus-spiegel"}, wert(sp))]);
+    // Angaben, die es nur im Stamm gibt: ein Feld über beide Spalten statt eines Strichs unter „gelesen“
+    const nurStamm = (name, sp) => el("tr", {}, [el("td", {text: name}), el("td", {class: "aus-spiegel", colspan: "2"}, wert(sp))]);
     inhalt = [el("table", {class: "grid"}, [
       el("thead", {}, el("tr", {}, [el("th", {text: ""}), el("th", {text: "gelesen (Dokument)"}), el("th", {text: "Spiegel (Stamm)"})])),
       el("tbody", {}, [zeile("Nachname", g.nachname, p.nachname), zeile("Vorname", g.vorname, p.vorname),
         zeile("Geburtsdatum", tag(g.geburtsdatum), tag(p.geburtsdatum)),
-        zeile("Ablageschlüssel", null, p.patid_ext), zeile("zuletzt da", null, p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
-        zeile("Behandler", null, p.behandler)])]),
+        nurStamm("Ablageschlüssel", p.patid_ext), nurStamm("zuletzt da", p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
+        nurStamm("Behandler", p.behandler)])]),
       st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur der erste Vorname stimmt überein – bitte prüfen."}) : null,
       st.vnr_gleich === true ? el("p", {class: "gleich", text: "Versichertennummer aus dem Barcode stimmt mit dem Stamm überein."}) : null,
       st.vnr_gleich === false ? el("p", {class: "anders", text: "Versichertennummer aus dem Barcode weicht vom Stamm ab – bitte prüfen."}) : null];

@@ -45,3 +45,5 @@ main.johp{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(0,1.15fr
 .johp .s-bestaetigt{background:#ffe9a8;color:#4a3600;font-weight:600}.johp .s-aehnlich{background:#fff0cc;color:#523000}
 .johp .s-mehrere{background:#fde2e1;color:#7f1d1d;font-weight:600}.johp .s-keiner{background:#eef1f0;color:#5b726c}
 .johp .s-fehler{background:#fde2e1;color:#7f1d1d}.johp .s-keine_person{display:none}
+.johp .spiegel table.grid{table-layout:fixed}.johp .spiegel .grid th:first-child,.johp .spiegel .grid td:first-child{width:9.5em}
+.johp .spiegel .grid tr:last-child td{border-bottom:0}
