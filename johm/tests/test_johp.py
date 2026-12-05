@@ -707,6 +707,23 @@ class Stammabgleich(unittest.TestCase):
         self.mit(zeilen)
         self.assertEqual(johp_stamm.abgleichen("a5" * 16, self.ohne_geb())["stufe"], "vorschlag")
 
+    def test_doppelvorname_zweiter_teil_auf_dem_formular(self):
+        """P22: Im Stamm „Anna-Lena“, auf dem Formular nur „Lena“; die Modelle streiten beim Vornamen."""
+        self.mit([stammzeile("20", "Musterfrau", "Anna-Lena", "1980-04-12"), stammzeile("21", "Anders", "Lena", "1980-04-12")])
+        car = gelesen(vorname="Lena")
+        car["leser"]["qwen"]["werte"]["patient"]["vorname"] = "Lene"
+        erg = johp_stamm.abgleichen("b1" * 16, car)
+        self.assertEqual((erg["stufe"], erg["person"]["patid_ext"], erg["person"]["passt"]["vorname"]), ("aehnlich", "20", "teil"))
+        self.assertTrue(johp_stamm.namensteil("lena", "anna lena"))
+        self.assertTrue(johp_stamm.namensteil("anna lena maria", "lena"))
+        self.assertFalse(johp_stamm.namensteil("len", "anna lena"))
+        self.assertFalse(johp_stamm.namensteil("anna paula", "anna lena"))
+
+    def test_doppelvorname_ohne_geburtsdatum_ist_vorschlag(self):
+        self.mit([stammzeile("20", "Musterfrau", "Anna-Lena", "1980-04-12")])
+        erg = johp_stamm.abgleichen("b2" * 16, self.ohne_geb(vornamen=("Lena", "Lena")))
+        self.assertEqual((erg["stufe"], erg["vorschlaege"][0]["passt"]["vorname"]), ("vorschlag", "teil"))
+
     def test_name_passt_geburtsdatum_weicht_ab(self):
         """Niemand mit dem gelesenen Geburtsdatum: zweite Suche nach dem Nachnamen, nur als Vorschlag."""
         self.mit([stammzeile("9", "Musterfrau", "Erika", "1980-04-21"), stammzeile("10", "Musterfrau", "Paula", "1975-01-01")])

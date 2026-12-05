@@ -103,6 +103,13 @@ def tag(wert):
     return wert.isoformat()[:10] if isinstance(wert, (dt.date, dt.datetime)) else (str(wert)[:10] if wert else None)
 
 
+def namensteil(gelesen, stamm):
+    """P22: Der gelesene Vorname ist ein ganzer Teil des Vornamens im Stamm oder umgekehrt, gleich an welcher Stelle
+    („Lena“ bei „Anna-Lena“); Bruchstücke eines Worts zählen nicht."""
+    a, b = set(gelesen.split()), set(stamm.split())
+    return bool(a and b) and (a <= b or b <= a)
+
+
 def passt(zeile, les):
     """Was an einer Person aus dem Stamm mit den Lesungen übereinstimmt; jede Angabe darf aus einer anderen Lesung stammen."""
     kerne = {johp.namenskern(" ".join(x for x in (zeile["namensvorsatz"], zeile["nachname"]) if x)), johp.namenskern(zeile["nachname"] or "")}
@@ -113,7 +120,7 @@ def passt(zeile, les):
             out["nachname"] = "ja" if johp.namenskern(r["nachname"]) in kerne or out["nachname"] == "ja" else "nein"
         if r.get("vorname"):
             kern = johp.namenskern(r["vorname"])
-            neu = "ja" if kern == v else "teil" if kern and kern.split()[:1] == v.split()[:1] else "nein"
+            neu = "ja" if kern == v else "teil" if namensteil(kern, v) else "nein"
             out["vorname"] = min(out["vorname"], neu, key=("ja", "teil", "nein", "fehlt").index) if out["vorname"] != "fehlt" else neu
         if r.get("geburtsdatum"):
             out["geburtsdatum"] = "ja" if r["geburtsdatum"] == tag(zeile["geburtsdatum"]) or out["geburtsdatum"] == "ja" else "nein"

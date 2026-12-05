@@ -257,11 +257,11 @@ function stammBlock(st) {
   const g = st.gelesen || {};
   const les = k => { const w = [].concat(g[k] || []).map(x => k === "geburtsdatum" ? tag(x) : x); return w.length ? w.join(" / ") : null; };
   const zelle = (wert, urteil) => el("td", {class: "aus-spiegel" + (urteil === "nein" ? " anders" : urteil === "teil" ? " teil" : urteil === "fehlt" ? " neu" : ""),
-    title: {ja: "stimmt mit der Lesung überein", teil: "nur der erste Vorname stimmt überein", nein: "weicht von der Lesung ab", fehlt: "nicht gelesen – aus dem Stamm"}[urteil] || null},
+    title: {ja: "stimmt mit der Lesung überein", teil: "nur ein Teil des Vornamens stimmt überein", nein: "weicht von der Lesung ab", fehlt: "nicht gelesen – aus dem Stamm"}[urteil] || null},
     [el("code", {text: wert == null || wert === "" ? "–" : wert}), urteil === "fehlt" ? el("span", {class: "codes", text: " aus dem Stamm ergänzt"}) : urteil === "nein" ? el("span", {class: "codes", text: " weicht ab"}) : null]);
   const vermerk = st.hinweis === "uneins" ? el("p", {class: "codes", text: "Die Modelle waren sich uneins; der Stamm entscheidet."})
     : st.hinweis === "verworfen" ? el("p", {class: "codes", text: "Gesucht mit Lesungen, die die Prüfung nicht übernommen hat."}) : null;
-  const WORT = {ja: "✓", teil: "nur der erste stimmt", nein: "weicht ab", fehlt: "nicht gelesen"};
+  const WORT = {ja: "✓", teil: "nur ein Teil stimmt", nein: "weicht ab", fehlt: "nicht gelesen"};
   const grund = u => [["Nachname", u.nachname], ["Vorname", u.vorname], ["Geburtsdatum", u.geburtsdatum]].map(([n, w]) => `${n} ${WORT[w] || "–"}`).join(" · ");
   let inhalt;
   if (st.person) {
@@ -274,7 +274,7 @@ function stammBlock(st) {
         zeile("Ablageschlüssel", null, p.patid_ext), zeile("zuletzt da", null, p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
         zeile("Behandler", null, p.behandler)])]),
       vermerk,
-      st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur der erste Vorname stimmt überein – bitte prüfen."}) : null,
+      st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur ein Teil des Vornamens stimmt überein (z. B. Doppelname) – bitte prüfen."}) : null,
       st.stufe === "ergaenzt" ? el("p", {class: "anders", text: "Nicht alles wurde gelesen; genau eine Person im Stamm passt zu Geburtsdatum und einem Namensteil – bitte prüfen."}) : null,
       st.stufe === "name" ? el("p", {class: "anders", text: "Auf dem Dokument wurde kein Geburtsdatum gelesen; genau eine Person im Stamm trägt diesen Namen."}) : null,
       st.vnr_gleich === true ? el("p", {class: "gleich", text: "Versichertennummer aus dem Barcode stimmt mit dem Stamm überein."}) : null,

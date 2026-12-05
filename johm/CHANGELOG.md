@@ -14,6 +14,7 @@ Nur Johp (johp 0.8.0, P21). Nur offline geprüft.
 - **Name ohne Geburtsdatum** (johp P21, setzt P14 um): Hat kein Leser ein Geburtsdatum gelesen und trägt genau eine Person im Stamm den gelesenen Nachnamen und Vornamen, gilt die eigene Stufe „Stamm bestätigt (ohne Geb.-Datum)“.
 - **Spalte „passt“** in der Vorschlagstabelle: der Grund jedes Vorschlags im Klartext.
 - **Namenssuche** fragt den Nachnamen auch in der anderen Umlaut-Schreibweise ab.
+- **Doppelvorname** (johp P22): Ein ganzer Teil des Vornamens genügt für „teilweise passend“.
 
 ## 0.10.82 (2026-12-05)
 
