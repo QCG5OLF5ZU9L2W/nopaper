@@ -113,3 +113,14 @@ Freigabe „1. nehmen wir. bitte dokumentier und wir ändern nur das.“ Nur off
 
 - **Eingang über den Testordner** (P24): beschrieben, was es schon gab – PDFs, die direkt im Testordner liegen, werden übernommen und gelesen.
 - **Sicherer gemacht:** Eine Datei wird erst zehn Sekunden nach der letzten Änderung übernommen. Eine nicht lesbare, falsche oder zu große Datei hält die anderen nicht mehr auf und wird nach 72 Stunden gelöscht. Das Protokoll nennt die Zahl übernommener und liegen gebliebener Dateien.
+
+## 0.9.0 – mit johm 0.10.85 (2026-12-06)
+
+Freigabe „bau mal, mich würden die verbesserung interessieren“. Nur offline geprüft (71 Tests).
+
+- **Genau eine Person im Stamm ist sicher** (P23): gezählt wird von streng nach locker, gelockert um höchstens ein Merkmal. Neue Stufen „ein Merkmal weicht ab“, „nur ein Merkmal“ und „ein Merkmal, eines weicht ab“; „ähnlich“, „ergänzt“ und „ohne Geburtsdatum“ gelten jetzt als sicher, der Hinweis „bitte prüfen“ entfällt dort.
+- **Ähnliche Schreibweise** zählt als passend (ein bis zwei Zeichen), ebenso ein ganzer Teil eines Doppelnamens beim Nachnamen.
+- **Ein Merkmal allein** trägt nur, wenn beide Leser es gleich gelesen haben; sonst Vorschlag.
+- **Stamm im Arbeitsspeicher** (E88): einmal je Abgleich geladen, danach in jedem Fall verworfen; Dienst ohne Auslagerung und ohne Speicherabbild.
+- **Zählung:** „sicher zugeordnet n von m“ und jede Stufe einzeln.
+- Weiterhin nur Anzeige; zugeordnet oder abgelegt wird nichts.
