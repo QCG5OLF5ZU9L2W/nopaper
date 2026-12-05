@@ -670,6 +670,43 @@ class Stammabgleich(unittest.TestCase):
         erg = johp_stamm.abgleichen("3" * 32, car)
         self.assertEqual((erg["stufe"], erg["treffer"], len(erg["vorschlaege"])), ("vorschlag", 7, 5))
 
+    def ohne_geb(self, nachname="Musterfrau", vornamen=("Erika", "Erika")):
+        car = gelesen()
+        for e, v in zip(car["leser"].values(), vornamen):
+            e["werte"] = {"patient": None}
+            e["felder"] = [feld("patient1.nachname", nachname, status="bildlesung"), feld("patient1.vorname", v, status="nicht_belegt")]
+        return car
+
+    def test_name_ohne_geburtsdatum_genau_eine_person(self):
+        """P21: kein Geburtsdatum gelesen, Vorname verworfen und von den Modellen verschieden gelesen; eine Lesung passt."""
+        self.mit([stammzeile("9", "Musterfrau", "Erika", "1980-04-21"), stammzeile("10", "Musterfrau", "Paula", "1975-01-01")])
+        erg = johp_stamm.abgleichen("a1" * 16, self.ohne_geb(vornamen=("Erika", "Erica")))
+        self.assertEqual((erg["stufe"], erg["weg"], erg["person"]["patid_ext"]), ("name", "name", "9"))
+        self.assertEqual(erg["person"]["passt"], {"nachname": "ja", "vorname": "ja", "geburtsdatum": "fehlt"})
+
+    def test_name_ohne_geburtsdatum_zwei_namensgleiche(self):
+        self.mit([stammzeile("9", "Musterfrau", "Erika", "1980-04-21"), stammzeile("11", "Musterfrau", "Erika", "1991-02-03")])
+        erg = johp_stamm.abgleichen("a2" * 16, self.ohne_geb())
+        self.assertEqual((erg["stufe"], len(erg["vorschlaege"])), ("vorschlag", 2))
+
+    def test_name_ohne_geburtsdatum_nur_erster_vorname_bleibt_vorschlag(self):
+        self.mit([stammzeile("9", "Musterfrau", "Erika Maria", "1980-04-21")])
+        self.assertEqual(johp_stamm.abgleichen("a3" * 16, self.ohne_geb())["stufe"], "vorschlag")
+
+    def test_namenssuche_findet_andere_umlautschreibweise(self):
+        self.mit([stammzeile("12", "Müller", "Erika", "1980-04-21")])
+        self.assertEqual(johp_stamm.abgleichen("a4" * 16, self.ohne_geb("Mueller"))["stufe"], "name")
+        self.assertEqual(johp_stamm.schreibweisen("Müller"), ["Müller", "Mueller"])
+        self.assertEqual(johp_stamm.schreibweisen("Strauss"), ["Strauss", "Strauß"])
+        self.mit([stammzeile("12", "Müller", "Erika", "1980-04-21"), stammzeile("13", "Mueller", "Erika", "1970-01-01")])
+        johp_stamm._merk.clear()
+        self.assertEqual(johp_stamm.abgleichen("a4" * 16, self.ohne_geb("Müller"))["stufe"], "vorschlag")
+
+    def test_obergrenze_der_namenssuche_verhindert_die_zuordnung(self):
+        zeilen = [stammzeile("9", "Musterfrau", "Erika", "1980-04-21")] + [stammzeile(str(100 + i), "Musterfrau", f"V{i}", "1970-01-01") for i in range(199)]
+        self.mit(zeilen)
+        self.assertEqual(johp_stamm.abgleichen("a5" * 16, self.ohne_geb())["stufe"], "vorschlag")
+
     def test_name_passt_geburtsdatum_weicht_ab(self):
         """Niemand mit dem gelesenen Geburtsdatum: zweite Suche nach dem Nachnamen, nur als Vorschlag."""
         self.mit([stammzeile("9", "Musterfrau", "Erika", "1980-04-21"), stammzeile("10", "Musterfrau", "Paula", "1975-01-01")])

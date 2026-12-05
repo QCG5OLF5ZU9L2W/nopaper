@@ -122,7 +122,8 @@ def passt(zeile, les):
 
 def suchen(conn, les):
     """Kandidaten aus dem Spiegel: nach jedem gelesenen Geburtsdatum; nur wenn darüber niemand passt und ein Leser
-    Nachname und Vorname hat, nach dem Nachnamen. Rückgabe: (Liste aus (Zeile, passt), Stand des Spiegels)."""
+    Nachname und Vorname hat, nach dem Nachnamen. Rückgabe: (Liste aus (Zeile, passt), Stand des Spiegels, ob die
+    Namenssuche ihre Obergrenze erreicht hat)."""
     spalten = SPALTEN.split(", ")
     funde = {}
     with conn.cursor() as q:
@@ -132,20 +133,35 @@ def suchen(conn, les):
                 funde[row[0]] = dict(zip(spalten, row))
         kandidaten = [(z, passt(z, les)) for z in funde.values()]
         kandidaten = [(z, p) for z, p in kandidaten if p["nachname"] == "ja" or p["vorname"] in ("ja", "teil")]
+        gekuerzt = False
         if not kandidaten:
             for r in [r for r in les if r.get("nachname") and r.get("vorname")][:2]:
                 wort = max(str(r["nachname"]).replace("-", " ").split(), key=len, default="")
                 if len(wort) < 3:
                     continue
-                q.execute(f"SELECT {SPALTEN} FROM patient WHERE geloescht = 0 AND nachname LIKE %s LIMIT 200", (f"%{wort}%",))
-                for row in q.fetchall():
-                    z = dict(zip(spalten, row))
-                    p = passt(z, les)
-                    if p["nachname"] == "ja" and p["vorname"] in ("ja", "teil") and z["patid_ext"] not in {k[0]["patid_ext"] for k in kandidaten}:
-                        kandidaten.append((z, p))
+                for form in schreibweisen(wort):
+                    q.execute(f"SELECT {SPALTEN} FROM patient WHERE geloescht = 0 AND nachname LIKE %s LIMIT 200", (f"%{form}%",))
+                    zeilen = q.fetchall()
+                    gekuerzt = gekuerzt or len(zeilen) >= 200
+                    for row in zeilen:
+                        z = dict(zip(spalten, row))
+                        p = passt(z, les)
+                        if p["nachname"] == "ja" and p["vorname"] in ("ja", "teil") and z["patid_ext"] not in {k[0]["patid_ext"] for k in kandidaten}:
+                            kandidaten.append((z, p))
         q.execute("SELECT MAX(stand) FROM patient")
         stand = (q.fetchone() or [None])[0]
-    return kandidaten, stand
+    return kandidaten, stand, gekuerzt
+
+
+def schreibweisen(wort):
+    """P21: der Nachname, wie gelesen, und in der anderen Umlaut-Schreibweise – höchstens drei Abfragen."""
+    lang = wort
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("Ä", "Ae"), ("Ö", "Oe"), ("Ü", "Ue"), ("ß", "ss")):
+        lang = lang.replace(a, b)
+    kurz = wort
+    for a, b in (("ae", "ä"), ("oe", "ö"), ("ue", "ü"), ("Ae", "Ä"), ("Oe", "Ö"), ("Ue", "Ü"), ("ss", "ß")):
+        kurz = kurz.replace(a, b)
+    return list(dict.fromkeys((wort, lang, kurz)))
 
 
 def anzeige_person(z, p):
@@ -154,7 +170,7 @@ def anzeige_person(z, p):
             "letzter_besuch": tag(z["letzter_besuch"]), "passt": p}
 
 
-def ergebnis(les, vnr, kandidaten, stand, einig=None):
+def ergebnis(les, vnr, kandidaten, stand, gekuerzt=False, einig=None):
     """Stufe (P19) und, was die Seite zeigt. Werte aus dem Stamm bleiben im Arbeitsspeicher."""
     def rang(k):
         p = k[1]
@@ -175,6 +191,8 @@ def ergebnis(les, vnr, kandidaten, stand, einig=None):
         out["stufe"], out["vnr_verschieden"] = "mehrere", len(nummern) > 1
     elif len(teil) == 1 and "nein" not in (teil[0][1]["nachname"], teil[0][1]["vorname"]):
         einer, out["stufe"] = teil[0], "ergaenzt"  # der fehlende Namensteil wurde gar nicht gelesen
+    elif (len(kandidaten) == 1 and not gekuerzt and kandidaten[0][1] == {"nachname": "ja", "vorname": "ja", "geburtsdatum": "fehlt"}):
+        einer, out["stufe"] = kandidaten[0], "name"  # P21: kein Geburtsdatum gelesen, genau eine Person mit diesem Namen
     elif kandidaten:
         out["stufe"] = "vorschlag"
     else:
@@ -200,7 +218,7 @@ def block(erg):
 
 
 def abgleichen(doc_id, car, conn=None):
-    """Ergebnis für ein Dokument; wirft nie. Stufen: bestaetigt, aehnlich, ergaenzt, mehrere, vorschlag, keiner, keine_person, fehler, aus."""
+    """Ergebnis für ein Dokument; wirft nie. Stufen: bestaetigt, aehnlich, ergaenzt, name, mehrere, vorschlag, keiner, keine_person, fehler, aus."""
     cfg = einstellung()
     if not cfg:
         return {"stufe": "aus"}
