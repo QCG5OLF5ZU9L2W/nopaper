@@ -48,3 +48,6 @@ main.johp{display:grid;grid-template-columns:270px minmax(0,1fr) minmax(0,1.15fr
 .johp .grid.spalten{table-layout:fixed}.johp .grid.spalten th:first-child,.johp .grid.spalten td:first-child{width:22%}
 .johp .spiegel{margin:.6rem -2px;padding:.45rem 0}.johp .spiegel h3,.johp .spiegel p{padding:0 6px}
 .johp .spiegel .grid tr:last-child td{border-bottom:0}
+.johp .s-ergaenzt{background:#ffe9a8;color:#4a3600}.johp .s-vorschlag{background:#fff0cc;color:#523000;font-weight:600}
+.johp .spiegel td.anders{background:#fde2e1}.johp .spiegel td.teil{background:#ffe2a8}.johp .spiegel td.neu{background:#ffe9a8;box-shadow:inset 3px 0 #b08900}
+.johp .spiegel td .codes{font-weight:400}.johp .spiegel .vorschlaege th{white-space:nowrap}

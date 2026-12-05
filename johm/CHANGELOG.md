@@ -7,6 +7,13 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.82 (2026-12-05)
+
+Nur Johp (johp 0.7.0, P19). Nur offline geprüft.
+
+- **Der Stamm hilft, wo die Lesung nicht reicht** (johp P19): Suche mit allen Lesungen, auch verworfenen; neue Stufen „Stamm ergänzt“ und „Stamm: Vorschläge“; bei Widerspruch der Modelle entscheidet der Stamm, wenn genau eine Person passt; bis zu fünf Vorschläge aus dem Stamm mit Markierung, was übereinstimmt.
+- **Namensvorsatz auch am Ende** eines Namens ignoriert („Erika von“).
+
 ## 0.10.81 (2026-12-05)
 
 Nur Johp (johp 0.6.1), nur Anzeige.

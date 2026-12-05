@@ -27,13 +27,13 @@ const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "sh
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
 const MARKE = {belegt: "im Text belegt", bildlesung: "am Bild gelesen, beide gleich", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
-const STAMM = {bestaetigt: "Stamm bestätigt", aehnlich: "Stamm: ähnlich", mehrere: "Stamm: mehrere", keiner: "nicht im Stamm", fehler: "Stamm nicht erreichbar", keine_person: "Stamm: nicht gesucht"};
+const STAMM = {bestaetigt: "Stamm bestätigt", aehnlich: "Stamm: ähnlich", ergaenzt: "Stamm ergänzt", mehrere: "Stamm: mehrere", vorschlag: "Stamm: Vorschläge", keiner: "nicht im Stamm", fehler: "Stamm nicht erreichbar", keine_person: "Stamm: nicht gesucht"};
 const PERSON = {barcode: "Person: Barcode", sicher: "Person: beide sicher", bild: "Person: am Bild gelesen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
 
 // ---------------------------------------------------------------- Liste und Zählung
 function summe(docs) {
   const z = {}, pers = {barcode: 0, sicher: 0, bild: 0, ein_modell: 0, widerspruch: 0, keine: 0};
-  const st = {bestaetigt: 0, aehnlich: 0, mehrere: 0, keiner: 0};
+  const st = {bestaetigt: 0, aehnlich: 0, ergaenzt: 0, mehrere: 0, vorschlag: 0, keiner: 0};
   let abw = 0, fertig = 0, abgeglichen = 0;
   for (const d of docs) {
     if (d.status !== "fertig") continue;
@@ -255,30 +255,43 @@ function stammBlock(st) {
   const titel = st.stufe === "fehler" && st.grund === "rechte" ? "Stamm: Leserechte fehlen" : st.stufe === "fehler" && st.grund === "anmeldung" ? "Stamm: Anmeldung abgelehnt" : STAMM[st.stufe] || st.stufe;
   const kopf = el("h3", {}, [el("span", {class: "marke gross s-" + st.stufe, text: titel}), el("span", {class: "quelle", text: " Daten aus dem Spiegel" + stand})]);
   const g = st.gelesen || {};
+  const les = k => { const w = [].concat(g[k] || []).map(x => k === "geburtsdatum" ? tag(x) : x); return w.length ? w.join(" / ") : null; };
+  const zelle = (wert, urteil) => el("td", {class: "aus-spiegel" + (urteil === "nein" ? " anders" : urteil === "teil" ? " teil" : urteil === "fehlt" ? " neu" : ""),
+    title: {ja: "stimmt mit der Lesung überein", teil: "nur der erste Vorname stimmt überein", nein: "weicht von der Lesung ab", fehlt: "nicht gelesen – aus dem Stamm"}[urteil] || null},
+    [el("code", {text: wert == null || wert === "" ? "–" : wert}), urteil === "fehlt" ? el("span", {class: "codes", text: " aus dem Stamm ergänzt"}) : urteil === "nein" ? el("span", {class: "codes", text: " weicht ab"}) : null]);
+  const vermerk = st.hinweis === "uneins" ? el("p", {class: "codes", text: "Die Modelle waren sich uneins; der Stamm entscheidet."})
+    : st.hinweis === "verworfen" ? el("p", {class: "codes", text: "Gesucht mit Lesungen, die die Prüfung nicht übernommen hat."}) : null;
   let inhalt;
   if (st.person) {
-    const p = st.person;
-    const zeile = (name, gel, sp) => el("tr", {}, [el("td", {text: name}), el("td", {}, el("code", {text: gel == null || gel === "" ? "–" : gel})),
-      el("td", {class: "aus-spiegel"}, el("code", {text: sp == null || sp === "" ? "–" : sp}))]);
+    const p = st.person, u = p.passt || {};
+    const zeile = (name, gel, sp, urteil) => el("tr", {}, [el("td", {text: name}), el("td", {}, el("code", {text: gel == null || gel === "" ? "–" : gel})), zelle(sp, urteil)]);
     inhalt = [el("table", {class: "grid spalten"}, [
       el("thead", {}, el("tr", {}, [el("th", {text: ""}), el("th", {text: "gelesen (Dokument)"}), el("th", {text: "Spiegel (Stamm)"})])),
-      el("tbody", {}, [zeile("Nachname", g.nachname, p.nachname), zeile("Vorname", g.vorname, p.vorname),
-        zeile("Geburtsdatum", tag(g.geburtsdatum), tag(p.geburtsdatum)),
+      el("tbody", {}, [zeile("Nachname", les("nachname"), p.nachname, u.nachname), zeile("Vorname", les("vorname"), p.vorname, u.vorname),
+        zeile("Geburtsdatum", les("geburtsdatum"), tag(p.geburtsdatum), u.geburtsdatum),
         zeile("Ablageschlüssel", null, p.patid_ext), zeile("zuletzt da", null, p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
         zeile("Behandler", null, p.behandler)])]),
+      vermerk,
       st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur der erste Vorname stimmt überein – bitte prüfen."}) : null,
+      st.stufe === "ergaenzt" ? el("p", {class: "anders", text: "Nicht alles wurde gelesen; genau eine Person im Stamm passt zu Geburtsdatum und einem Namensteil – bitte prüfen."}) : null,
       st.vnr_gleich === true ? el("p", {class: "gleich", text: "Versichertennummer aus dem Barcode stimmt mit dem Stamm überein."}) : null,
       st.vnr_gleich === false ? el("p", {class: "anders", text: "Versichertennummer aus dem Barcode weicht vom Stamm ab – bitte prüfen."}) : null];
-  } else if (st.stufe === "mehrere") {
-    inhalt = el("p", {class: "anders", text: `${st.treffer} Personen im Stamm mit diesem Namen und Geburtsdatum. ` +
-      (st.vnr_verschieden ? "Die Versichertennummern unterscheiden sich: verschiedene Personen, Handarbeit." : "Vermutlich doppelt angelegt.")});
-  } else if (st.stufe === "keiner") {
-    inhalt = el("p", {text: "Kein Treffer mit diesem Namen und Geburtsdatum. Das heißt nicht „unbekannte Person“: Der Spiegel hat den Stand der letzten Befüllung."});
+  } else if (st.stufe === "mehrere" || st.stufe === "vorschlag" || st.stufe === "keiner") {
+    const v = st.vorschlaege || [];
+    const satz = st.stufe === "mehrere" ? `${st.treffer} Personen im Stamm passen vollständig. ` + (st.vnr_verschieden ? "Die Versichertennummern unterscheiden sich: verschiedene Personen, Handarbeit." : "Vermutlich doppelt angelegt.")
+      : st.stufe === "vorschlag" ? "Keine eindeutige Person. Diese Personen aus dem Stamm passen teilweise:"
+      : "Kein Treffer im Stamm. Das heißt nicht „unbekannte Person“: Der Spiegel hat den Stand der letzten Befüllung.";
+    const gelesenZeile = [les("nachname"), les("vorname"), les("geburtsdatum")].some(Boolean)
+      ? el("p", {}, [el("span", {class: "codes", text: "gelesen: "}), el("code", {text: [les("nachname"), les("vorname"), les("geburtsdatum")].map(x => x || "–").join(" · ")})]) : null;
+    inhalt = [el("p", {class: st.stufe === "keiner" ? null : "anders", text: satz}), gelesenZeile, v.length ? el("table", {class: "grid vorschlaege"}, [
+      el("thead", {}, el("tr", {}, ["Ablageschlüssel", "Nachname", "Vorname", "Geburtsdatum", "zuletzt da", "Behandler"].map(t => el("th", {text: t})))),
+      el("tbody", {}, v.map(p => el("tr", {}, [zelle(p.patid_ext), zelle(p.nachname, p.passt.nachname === "fehlt" ? null : p.passt.nachname), zelle(p.vorname, p.passt.vorname === "fehlt" ? null : p.passt.vorname),
+        zelle(tag(p.geburtsdatum), p.passt.geburtsdatum === "fehlt" ? null : p.passt.geburtsdatum), zelle(p.letzter_besuch ? tag(p.letzter_besuch) : "–"), zelle(p.behandler)])))]) : null, vermerk];
   } else if (st.stufe === "fehler") {
     inhalt = el("p", {class: "fehler", text: {rechte: "Der Benutzer darf im Spiegel nicht alle nötigen Spalten lesen (Ablageschlüssel, Namensvorsatz, Versichertennummer).",
       anmeldung: "Der Spiegel lehnt die Anmeldung ab (Benutzer oder Kennwort)."}[st.grund] || "Der Spiegel war nicht erreichbar."});
   } else {
-    inhalt = el("p", {class: "codes", text: "Nicht gesucht: keine übernommene Person oder Widerspruch zwischen den Modellen."});
+    inhalt = el("p", {class: "codes", text: "Nicht gesucht: Auf dem Dokument wurde weder ein Geburtsdatum noch Nachname und Vorname gelesen."});
   }
   return el("div", {class: "spiegel"}, [kopf].concat(inhalt));
 }

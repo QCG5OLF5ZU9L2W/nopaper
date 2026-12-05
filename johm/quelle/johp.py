@@ -710,6 +710,8 @@ def namenskern(wert):
     t = woerter(wert).split()
     while len(t) > 1 and t[0] in VORSATZ:
         t.pop(0)
+    while len(t) > 1 and t[-1] in VORSATZ:  # P19: „Erika von“ (Schreibweise „Nachname, Vorname von“)
+        t.pop()
     return " ".join(t)
 
 
