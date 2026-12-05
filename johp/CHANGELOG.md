@@ -94,3 +94,14 @@ Freigabe „kann man so machen“ nach dem ersten Lauf gegen den Spiegel. Nur of
 - **Namensvorsatz am Ende** („Erika von“) gilt beim Personenvergleich wie am Anfang.
 - **Entschieden, nicht gebaut:** Zuordnung von Hand und Ablage danach (P20).
 
+## 0.8.0 – mit johm 0.10.83 (2026-12-05)
+
+Freigabe „machen wir so. schreibe fest und bau“. Nur offline geprüft.
+
+- **Erster Lauf mit 0.10.82 am Bestand von 228 Dokumenten** (nur Zahlen): „Stamm bestätigt“ 179 (vorher 159), „ähnlich“ 4, „ergänzt“ 0, „mehrere“ 1, „Vorschläge“ 22, „nicht im Stamm“ 10, nicht gesucht 12. Befund des Verantwortlichen: Die Vorschläge sind praktisch alle derselbe Fall – Name gelesen, kein Geburtsdatum auf dem Dokument.
+- **Name ohne Geburtsdatum** (P21, setzt P14 um): kein Geburtsdatum gelesen, Nachname und Vorname stimmen genau mit einer Lesung überein (auch einer verworfenen), genau eine Person im Stamm trägt diesen Namen → eigene Stufe „Stamm bestätigt (ohne Geb.-Datum)“. Mehrere Namensgleiche, nur der erste Vorname oder ein gelesenes, abweichendes Geburtsdatum bleiben Vorschläge.
+- **Spalte „passt“:** Jeder Vorschlag nennt im Klartext, was übereinstimmt, abweicht oder nicht gelesen wurde.
+- **Umlaute in der Namenssuche:** „Mueller“ und „Müller“ finden einander.
+- **Doppelvorname** (P22): Ein ganzer Teil des Vornamens genügt für „teilweise passend“, gleich an welcher Stelle („Lena“ bei „Anna-Lena“ im Stamm).
+- **Reihenfolge festgelegt:** jetzt nur Anzeige, danach Entscheidungsauswahl, dann halbautomatisch.
+

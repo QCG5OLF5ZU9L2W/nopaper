@@ -27,13 +27,13 @@ const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "sh
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
 const MARKE = {belegt: "im Text belegt", bildlesung: "am Bild gelesen, beide gleich", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
-const STAMM = {bestaetigt: "Stamm bestätigt", aehnlich: "Stamm: ähnlich", ergaenzt: "Stamm ergänzt", mehrere: "Stamm: mehrere", vorschlag: "Stamm: Vorschläge", keiner: "nicht im Stamm", fehler: "Stamm nicht erreichbar", keine_person: "Stamm: nicht gesucht"};
+const STAMM = {bestaetigt: "Stamm bestätigt", aehnlich: "Stamm: ähnlich", ergaenzt: "Stamm ergänzt", name: "Stamm bestätigt (ohne Geb.-Datum)", mehrere: "Stamm: mehrere", vorschlag: "Stamm: Vorschläge", keiner: "nicht im Stamm", fehler: "Stamm nicht erreichbar", keine_person: "Stamm: nicht gesucht"};
 const PERSON = {barcode: "Person: Barcode", sicher: "Person: beide sicher", bild: "Person: am Bild gelesen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
 
 // ---------------------------------------------------------------- Liste und Zählung
 function summe(docs) {
   const z = {}, pers = {barcode: 0, sicher: 0, bild: 0, ein_modell: 0, widerspruch: 0, keine: 0};
-  const st = {bestaetigt: 0, aehnlich: 0, ergaenzt: 0, mehrere: 0, vorschlag: 0, keiner: 0};
+  const st = {bestaetigt: 0, name: 0, aehnlich: 0, ergaenzt: 0, mehrere: 0, vorschlag: 0, keiner: 0};
   let abw = 0, fertig = 0, abgeglichen = 0;
   for (const d of docs) {
     if (d.status !== "fertig") continue;
@@ -257,10 +257,12 @@ function stammBlock(st) {
   const g = st.gelesen || {};
   const les = k => { const w = [].concat(g[k] || []).map(x => k === "geburtsdatum" ? tag(x) : x); return w.length ? w.join(" / ") : null; };
   const zelle = (wert, urteil) => el("td", {class: "aus-spiegel" + (urteil === "nein" ? " anders" : urteil === "teil" ? " teil" : urteil === "fehlt" ? " neu" : ""),
-    title: {ja: "stimmt mit der Lesung überein", teil: "nur der erste Vorname stimmt überein", nein: "weicht von der Lesung ab", fehlt: "nicht gelesen – aus dem Stamm"}[urteil] || null},
+    title: {ja: "stimmt mit der Lesung überein", teil: "nur ein Teil des Vornamens stimmt überein", nein: "weicht von der Lesung ab", fehlt: "nicht gelesen – aus dem Stamm"}[urteil] || null},
     [el("code", {text: wert == null || wert === "" ? "–" : wert}), urteil === "fehlt" ? el("span", {class: "codes", text: " aus dem Stamm ergänzt"}) : urteil === "nein" ? el("span", {class: "codes", text: " weicht ab"}) : null]);
   const vermerk = st.hinweis === "uneins" ? el("p", {class: "codes", text: "Die Modelle waren sich uneins; der Stamm entscheidet."})
     : st.hinweis === "verworfen" ? el("p", {class: "codes", text: "Gesucht mit Lesungen, die die Prüfung nicht übernommen hat."}) : null;
+  const WORT = {ja: "✓", teil: "nur ein Teil stimmt", nein: "weicht ab", fehlt: "nicht gelesen"};
+  const grund = u => [["Nachname", u.nachname], ["Vorname", u.vorname], ["Geburtsdatum", u.geburtsdatum]].map(([n, w]) => `${n} ${WORT[w] || "–"}`).join(" · ");
   let inhalt;
   if (st.person) {
     const p = st.person, u = p.passt || {};
@@ -272,8 +274,9 @@ function stammBlock(st) {
         zeile("Ablageschlüssel", null, p.patid_ext), zeile("zuletzt da", null, p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
         zeile("Behandler", null, p.behandler)])]),
       vermerk,
-      st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur der erste Vorname stimmt überein – bitte prüfen."}) : null,
+      st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur ein Teil des Vornamens stimmt überein (z. B. Doppelname) – bitte prüfen."}) : null,
       st.stufe === "ergaenzt" ? el("p", {class: "anders", text: "Nicht alles wurde gelesen; genau eine Person im Stamm passt zu Geburtsdatum und einem Namensteil – bitte prüfen."}) : null,
+      st.stufe === "name" ? el("p", {class: "anders", text: "Auf dem Dokument wurde kein Geburtsdatum gelesen; genau eine Person im Stamm trägt diesen Namen."}) : null,
       st.vnr_gleich === true ? el("p", {class: "gleich", text: "Versichertennummer aus dem Barcode stimmt mit dem Stamm überein."}) : null,
       st.vnr_gleich === false ? el("p", {class: "anders", text: "Versichertennummer aus dem Barcode weicht vom Stamm ab – bitte prüfen."}) : null];
   } else if (st.stufe === "mehrere" || st.stufe === "vorschlag" || st.stufe === "keiner") {
@@ -284,9 +287,9 @@ function stammBlock(st) {
     const gelesenZeile = [les("nachname"), les("vorname"), les("geburtsdatum")].some(Boolean)
       ? el("p", {}, [el("span", {class: "codes", text: "gelesen: "}), el("code", {text: [les("nachname"), les("vorname"), les("geburtsdatum")].map(x => x || "–").join(" · ")})]) : null;
     inhalt = [el("p", {class: st.stufe === "keiner" ? null : "anders", text: satz}), gelesenZeile, v.length ? el("table", {class: "grid vorschlaege"}, [
-      el("thead", {}, el("tr", {}, ["Ablageschlüssel", "Nachname", "Vorname", "Geburtsdatum", "zuletzt da", "Behandler"].map(t => el("th", {text: t})))),
+      el("thead", {}, el("tr", {}, ["Ablageschlüssel", "Nachname", "Vorname", "Geburtsdatum", "zuletzt da", "Behandler", "passt"].map(t => el("th", {text: t})))),
       el("tbody", {}, v.map(p => el("tr", {}, [zelle(p.patid_ext), zelle(p.nachname, p.passt.nachname === "fehlt" ? null : p.passt.nachname), zelle(p.vorname, p.passt.vorname === "fehlt" ? null : p.passt.vorname),
-        zelle(tag(p.geburtsdatum), p.passt.geburtsdatum === "fehlt" ? null : p.passt.geburtsdatum), zelle(p.letzter_besuch ? tag(p.letzter_besuch) : "–"), zelle(p.behandler)])))]) : null, vermerk];
+        zelle(tag(p.geburtsdatum), p.passt.geburtsdatum === "fehlt" ? null : p.passt.geburtsdatum), zelle(p.letzter_besuch ? tag(p.letzter_besuch) : "–"), zelle(p.behandler), el("td", {class: "codes", text: grund(p.passt || {})})])))]) : null, vermerk];
   } else if (st.stufe === "fehler") {
     inhalt = el("p", {class: "fehler", text: {rechte: "Der Benutzer darf im Spiegel nicht alle nötigen Spalten lesen (Ablageschlüssel, Namensvorsatz, Versichertennummer).",
       anmeldung: "Der Spiegel lehnt die Anmeldung ab (Benutzer oder Kennwort)."}[st.grund] || "Der Spiegel war nicht erreichbar."});
