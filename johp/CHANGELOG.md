@@ -78,3 +78,19 @@ Freigabe „bau mal so um, dass man die Daten aus dem Spiegel erkennt“. Nur of
 - **Einrichtung:** Kennwort des Benutzers `spiegel_johp` in `/etc/nopaper-mail/spiegel-johp.pw` (root, 0600); Abschnitt `spiegel` in `kalender.json` wie bei johm. Fehlt eines davon, bleibt die Seite wie bisher.
 - **Zugang:** Ohne eigene Kennwortdatei liest Johp den Spiegel mit dem Zugang von johm (gleicher Dienst, gleicher Rechner). Fehlende Spaltenrechte und eine abgelehnte Anmeldung werden auf der Seite benannt.
 
+## 0.6.1 – mit johm 0.10.81 (2026-12-05)
+
+- **Einheitliche Spalten:** Der Spiegel-Block und der Feldvergleich darunter haben dieselbe Spaltenteilung. Überschrift „Stamm: Leserechte fehlen“ bzw. „Stamm: Anmeldung abgelehnt“, wenn der Spiegel erreichbar ist, aber nicht gelesen werden darf.
+- **Erster Lauf gegen den echten Spiegel (2026-12-05):** Abgleich läuft mit dem Zugang von johm, nachdem dessen Benutzer die Spalten `patid_ext`, `namensvorsatz` und `versichertennummer` lesen darf.
+
+## 0.7.0 – mit johm 0.10.82 (2026-12-05)
+
+Freigabe „kann man so machen“ nach dem ersten Lauf gegen den Spiegel. Nur offline geprüft.
+
+- **Suche mit allen Lesungen** (P19): je Leser und Person, was an Nachname, Vorname und Geburtsdatum gelesen wurde, auch verworfen oder nur am Bild gelesen. Gesucht wird nach jedem gelesenen Geburtsdatum; passt darüber niemand, nach dem Nachnamen.
+- **Widerspruch:** Lesen die Modelle verschiedene Personen und passt genau eine Person im Stamm vollständig zu einer Lesung, gilt „Stamm bestätigt“ mit dem Vermerk „Modelle uneins“.
+- **Teilangaben:** Geburtsdatum und ein Namensteil gelesen, der andere gar nicht, genau eine Person im Stamm: neue Stufe „Stamm ergänzt“; die Seite zeigt, was aus dem Stamm ergänzt ist. Nie automatisch.
+- **Vorschläge:** In allen nicht eindeutigen Fällen bis zu fünf Personen aus dem Stamm mit Ablageschlüssel, Name, Geburtsdatum, zuletzt da, Behandler; abweichende Angaben sind markiert. Neue Stufe „Stamm: Vorschläge“.
+- **Namensvorsatz am Ende** („Erika von“) gilt beim Personenvergleich wie am Anfang.
+- **Entschieden, nicht gebaut:** Zuordnung von Hand und Ablage danach (P20).
+
