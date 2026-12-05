@@ -4,6 +4,7 @@ Neueste Fassung zuerst. Die Nummern P1 ff. verweisen auf die Entscheidungen in `
 
 ## Entschieden, nicht gebaut
 
+- **Genau eine Person im Stamm ist sicher** (P23, 2026-12-05): passt genau eine Person – über Nachname und Geburtsdatum, Vorname und Geburtsdatum, Name ohne Geburtsdatum oder ein von beiden Lesern gleich gelesenes Geburtsdatum allein –, gilt die Zuordnung als sicher; keine oder mehrere bleiben offen. Nur der Nachname allein ergibt höchstens einen Vorschlag. Jeder Weg wird einzeln gezählt.
 - **Abgleich mit dem Spiegel auf der Testseite** (P18, 2026-12-04): Suche nach Name und Geburtsdatum im gemeinsamen Spiegel (E87); Stufen „Stamm bestätigt“, „mehrere im Stamm“, „nicht im Stamm“; Werte aus dem Stamm nur in der Anzeige, im Sidecar nur Stufe und Zahl. Speicherung noch zu bestätigen (4.16).
 - **Ablage ins Praxisarchiv als Versuch** (P17, 2026-12-04): Übergabeordner mit Begleitdatei, Ablage-Skript auf einem Windows-Rechner der Praxis, Quittung und Rückprüfung; zuerst mit Testdokument und Testpatient (4.14–4.16).
 - **Dokumentarten der Praxis** (P16, 2026-12-03): `ctg` und `intern` neu, weitere vorgeschlagen; Stichworte und Barcode machen die Dokumentart sicher; interne Dokumente (QM) werden als „kein Patientendokument“ aussortiert.
