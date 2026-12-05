@@ -397,3 +397,12 @@ läuft je Lesung mit bis zu drei Schreibweisen des längsten Worts im Nachnamen.
 0.10.82 stehen im Changelog (0.8.0). Tests: 61. P14 Punkt 5 (eigene Zählstufe „Name ohne Geburtsdatum“ bei
 der Lese-Stufe) ist damit nicht gebaut, sondern durch die Stamm-Stufe ersetzt. Am echten Bestand noch nicht gesehen.
 
+**Nachtrag 2026-12-05, 05:15 (Reihenfolge für P19 bis P21, Vorgabe des Verantwortlichen):** „jetzt nur
+darstellung. für die korrektur später als entscheidungsauswahl. dann halbautomatisch. immer noch besser als
+manuell.“ (1) **Jetzt:** Die Stufen aus dem Stamm – bestätigt, ohne Geburtsdatum, ergänzt, Vorschläge – sind
+reine Anzeige auf der Testseite; nichts wird zugeordnet oder abgelegt. (2) **Danach Entscheidungsauswahl**
+(P20): In der Nachbearbeitung wählt ein Mensch mit einem Klick unter den Vorschlägen aus dem Stamm oder
+bestätigt den einen. (3) **Dann halbautomatisch:** Johp bereitet die Zuordnung vor, ein Mensch gibt sie frei;
+erst danach die Ablage (P17). Eine Zuordnung ganz ohne Mensch ist damit für diese Stufen nicht entschieden;
+P21 Punkt 3 und 4.19 bleiben offen, bis Bewertungen vorliegen.
+
