@@ -80,6 +80,6 @@ Freigabe „bau mal so um, dass man die Daten aus dem Spiegel erkennt“. Nur of
 
 ## 0.6.1 – mit johm 0.10.81 (2026-12-05)
 
-- **Anzeige des Spiegel-Blocks:** feste Spaltenbreiten; Angaben, die es nur im Stamm gibt (Ablageschlüssel, zuletzt da, Behandler), über beide Spalten statt mit Strich unter „gelesen“. Überschrift „Stamm: Leserechte fehlen“ bzw. „Stamm: Anmeldung abgelehnt“, wenn der Spiegel erreichbar ist, aber nicht gelesen werden darf.
+- **Einheitliche Spalten:** Der Spiegel-Block und der Feldvergleich darunter haben dieselbe Spaltenteilung. Überschrift „Stamm: Leserechte fehlen“ bzw. „Stamm: Anmeldung abgelehnt“, wenn der Spiegel erreichbar ist, aber nicht gelesen werden darf.
 - **Erster Lauf gegen den echten Spiegel (2026-12-05):** Abgleich läuft mit dem Zugang von johm, nachdem dessen Benutzer die Spalten `patid_ext`, `namensvorsatz` und `versichertennummer` lesen darf.
 

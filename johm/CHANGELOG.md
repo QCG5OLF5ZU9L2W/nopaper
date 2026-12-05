@@ -11,7 +11,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 
 Nur Johp (johp 0.6.1), nur Anzeige.
 
-- **Block „Daten aus dem Spiegel“ aufgeräumt** (Befund vom 2026-12-05: Werte weit rechts, Striche unter „gelesen“): feste Spaltenbreiten, die Werte stehen direkt neben der Bezeichnung; Ablageschlüssel, „zuletzt da“ und Behandler gibt es nur im Stamm und stehen über beide Spalten, ohne Strich.
+- **Einheitliche Spalten** (Befund vom 2026-12-05: „ich meine nur die einheitliche Anordnung der Spalten“): Der Block „Daten aus dem Spiegel“ und der Feldvergleich darunter teilen dieselben Spalten – Bezeichnung, dann „gelesen“ über NuExtract und „Spiegel“ über Qwen.
 - **Überschrift bei fehlenden Rechten:** „Stamm: Leserechte fehlen“ bzw. „Stamm: Anmeldung abgelehnt“ statt „Stamm nicht erreichbar“.
 
 ## 0.10.80 (2026-12-04)

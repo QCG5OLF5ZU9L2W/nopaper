@@ -203,7 +203,7 @@ function vergleich(car, abweichend) {
     if ("patient" in w) return el("td", {text: w.patient ? [w.patient.nachname, w.patient.vorname, w.patient.geburtsdatum].join(", ") : "keine Person"});
     return el("td", {text: [w.nachname, w.vorname, w.geburtsdatum].filter(Boolean).join(", ") || "–"});
   })]);
-  return el("table", {class: "grid"}, [el("thead", {}, kopf), el("tbody", {}, [person, ...zeilen, codes])]);
+  return el("table", {class: "grid spalten"}, [el("thead", {}, kopf), el("tbody", {}, [person, ...zeilen, codes])]);
 }
 
 // P8: die Werte, wie sie im Sidecar stehen (je Leser `werte`), zusätzlich zum Feldvergleich.
@@ -258,17 +258,14 @@ function stammBlock(st) {
   let inhalt;
   if (st.person) {
     const p = st.person;
-    const wert = sp => el("code", {text: sp == null || sp === "" ? "–" : sp});
     const zeile = (name, gel, sp) => el("tr", {}, [el("td", {text: name}), el("td", {}, el("code", {text: gel == null || gel === "" ? "–" : gel})),
-      el("td", {class: "aus-spiegel"}, wert(sp))]);
-    // Angaben, die es nur im Stamm gibt: ein Feld über beide Spalten statt eines Strichs unter „gelesen“
-    const nurStamm = (name, sp) => el("tr", {}, [el("td", {text: name}), el("td", {class: "aus-spiegel", colspan: "2"}, wert(sp))]);
-    inhalt = [el("table", {class: "grid"}, [
+      el("td", {class: "aus-spiegel"}, el("code", {text: sp == null || sp === "" ? "–" : sp}))]);
+    inhalt = [el("table", {class: "grid spalten"}, [
       el("thead", {}, el("tr", {}, [el("th", {text: ""}), el("th", {text: "gelesen (Dokument)"}), el("th", {text: "Spiegel (Stamm)"})])),
       el("tbody", {}, [zeile("Nachname", g.nachname, p.nachname), zeile("Vorname", g.vorname, p.vorname),
         zeile("Geburtsdatum", tag(g.geburtsdatum), tag(p.geburtsdatum)),
-        nurStamm("Ablageschlüssel", p.patid_ext), nurStamm("zuletzt da", p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
-        nurStamm("Behandler", p.behandler)])]),
+        zeile("Ablageschlüssel", null, p.patid_ext), zeile("zuletzt da", null, p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
+        zeile("Behandler", null, p.behandler)])]),
       st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur der erste Vorname stimmt überein – bitte prüfen."}) : null,
       st.vnr_gleich === true ? el("p", {class: "gleich", text: "Versichertennummer aus dem Barcode stimmt mit dem Stamm überein."}) : null,
       st.vnr_gleich === false ? el("p", {class: "anders", text: "Versichertennummer aus dem Barcode weicht vom Stamm ab – bitte prüfen."}) : null];
