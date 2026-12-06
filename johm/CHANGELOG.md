@@ -9,6 +9,16 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Terminabstimmung in höchstens drei Runden** (J113, 2026-12-06): Runde 1 bei der Stammbehandlerin im Wunschzeitraum, Ablehnung per Klick mit Grund; Runde 2 bei allen Ärztinnen und Ärzten mit erweitertem Zeitraum und sachlichem Hinweis; Runde 3 bis zur Suchgrenze, mit früheren Angeboten, Nachrückliste und ohne weitere Abstimmung per Mail. Ausnahmen durch MFA oder Ärztin, Neubeginn nach Anliegen oder Frist.
 - **`/admin` mit Menü und änderbaren Mailvorlagen** (J114, 2026-12-06): alle Mails von John als Vorlagen mit Vorschau und Rücksetzen; KI-Hinweis und Datenschutzzeile bleiben fest.
 - **Telefonnummer aus dem Spiegel nicht noch einmal erfragen** (J115, 2026-12-06): Hat die über J110 gefundene Person eine Nummer im Spiegel, entfällt die Frage nach dem Telefon; die Nummer kommt in den Termin, die SMS-Einwilligung wird weiter erfragt.
+- **Sprechzeiten beachten** (J116, 2026-12-06): Sprechzeit aus den Rastern im Kalender, Regelwerk als Gegenprobe; Fristen laufen nur in der Sprechzeit; außerhalb der Sprechzeit eine kurze Eingangsbestätigung mit Hinweis für dringende Fälle; Chat nennt die Sprechzeiten und warnt beim Eintragen außerhalb.
+- **Knöpfe „Erledigt“ und „Löschen“** (J117, 2026-12-06): an jeder Mail; „Löschen“ verschiebt in den Papierkorb, ohne Rückfrage; Termine und Reservierungen bleiben unberührt.
+- **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
+
+## 0.10.86 (2026-12-06)
+
+Nur Kartei (J118). Nur offline geprüft (292 Tests).
+
+- **Kartei über einen Namen** (J118): Passt kein voller Name, sucht johm den Nachnamen allein und dann den Vornamen allein. Genau eine Person mit diesem Nachnamen, aber der gelesene Vorname passt nicht (etwa ein Spitzname): gelb, mit dem Vornamen aus der Kartei neben dem gelesenen. Steht als Name nur ein Wort und passt genau eine Person: grün.
+- Passen über einen Namen allein mehrere Personen, gilt das als kein Treffer; es werden keine fremden Personen aufgelistet.
 
 ## 0.10.85 (2026-12-06)
 

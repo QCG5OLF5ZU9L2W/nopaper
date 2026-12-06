@@ -160,6 +160,9 @@ function ampel(st,focusable){
     const l=make("span","amp-line");
     l.append("zuletzt da ",make("strong","",st.visit||"noch kein Besuch erfasst")," · Arzt beim letzten Besuch ",make("strong","",st.doctor||"nicht hinterlegt"));
     tip.append(l);
+    // J118: found by one name only while the other read name does not fit - show both, text only.
+    if(st.kartei_first)tip.append(make("span","amp-line","Vorname in der Kartei: "+st.kartei_first+" · gelesen: "+(st.read_first||"")));
+    if(st.read_last)tip.append(make("span","amp-line","gelesener Nachname passt nicht: "+st.read_last));
   }
   for(const p of st.people||[])tip.append(make("span","amp-line",p.first+(p.year?", *"+p.year:"")+" · "+(p.visit?"zuletzt da "+p.visit:"noch kein Besuch")+" · "+(p.doctor||"Arzt nicht hinterlegt")));
   const notes=[];
