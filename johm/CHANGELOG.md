@@ -7,6 +7,12 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Installation nur aus git** (J40, 2026-11-30): eigener Klon `/root/johm` auf dem Server, Stand `main`, Installationsskript wird dort gebaut. Kein Code geändert; gilt ab sofort.
 - **Vormerkung für noch nicht geplante Zeiträume** (aus J61, 2026-12-01): angesprochen, nicht entschieden.
 
+## 0.10.84 (2026-12-06)
+
+Nur Johp (johp 0.8.1, P24). Nur offline geprüft.
+
+- **Johp:** Dateien im Testordner werden erst übernommen, wenn sie vollständig sind; eine nicht lesbare Datei hält den Hintergrunddienst nicht mehr an. Einzelheiten in `johp/CHANGELOG.md`.
+
 ## 0.10.83 (2026-12-05)
 
 Nur Johp (johp 0.8.0, P21). Nur offline geprüft.

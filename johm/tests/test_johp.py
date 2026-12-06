@@ -289,10 +289,37 @@ class Ordner(unittest.TestCase):
     def test_direkt_in_den_ordner(self):
         (johp.ordner() / "scan 1.pdf").write_bytes(b"%PDF-1.4 x")
         (johp.ordner() / "notiz.txt").write_text("x")
-        johp.uebernehmen()
+        self.assertEqual(johp.uebernehmen(), 0)  # P24: gerade erst geschrieben, vielleicht noch nicht vollständig
+        self.assertTrue((johp.ordner() / "scan 1.pdf").exists())
+        self.assertEqual(johp.uebernehmen(jetzt=time.time() + johp.RUHE_S + 1), 1)
         liste = johp.liste()["dokumente"]
         self.assertEqual([d["name"] for d in liste], ["scan 1.pdf"])
         self.assertFalse((johp.ordner() / "scan 1.pdf").exists())
+
+    def test_p24_eingang_haelt_nichts_auf(self):
+        """Eine unlesbare und eine falsche Datei bleiben liegen; die gute wird trotzdem übernommen."""
+        o = johp.ordner()
+        (o / "a kaputt.pdf").write_text("kein PDF")
+        (o / "b gesperrt.pdf").write_bytes(b"%PDF-1.4 y")
+        (o / "c gut.pdf").write_bytes(b"%PDF-1.4 z")
+        echt = Path.read_bytes
+        def lesen(self_):
+            if self_.name == "b gesperrt.pdf":
+                raise PermissionError(13, "nicht lesbar")
+            return echt(self_)
+        Path.read_bytes = lesen
+        try:
+            spaeter = time.time() + johp.RUHE_S + 1
+            self.assertEqual(johp.uebernehmen(jetzt=spaeter), 1)
+            self.assertEqual(johp.uebernehmen(jetzt=spaeter), 0)
+        finally:
+            Path.read_bytes = echt
+        self.assertEqual([d["name"] for d in johp.liste()["dokumente"]], ["c gut.pdf"])
+        self.assertEqual(sorted(f.name for f in o.glob("*.pdf") if not johp.ID.fullmatch(f.stem)), ["a kaputt.pdf", "b gesperrt.pdf"])
+        self.assertEqual(johp.aufraeumen(), 0)  # jünger als 72 Stunden: bleibt
+        self.assertTrue((o / "a kaputt.pdf").exists())
+        johp.aufraeumen(jetzt=time.time() + johp.FRIST_S + 60)
+        self.assertEqual([f.name for f in o.glob("*") if "kaputt" in f.name or "gesperrt" in f.name], [])
 
     @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext fehlt")
     def test_lesen_mit_beiden_modellen(self):
