@@ -4111,6 +4111,14 @@ class StammAnzeige(unittest.TestCase):
         self.assertNotIn("allein", log)
         self.assertIn("signatur-nachname 0", log)
 
+    def test_ohne_patientenbezug_keine_ampel_auch_bei_treffer(self):
+        # Befund vom 2026-12-06 nach J118: Mail ohne Patientenbezug zeigte eine Person über den Vornamen allein.
+        self.spiegel({"adresse": [self.zeile()], "einzeln-vorname": [self.zeile()]})
+        for info in ({"patient": "keiner", "appointment": "none"}, {"patient": "unklar"}, {}):
+            self.S._memo.clear(); self.fragen.clear()
+            self.assertEqual(self.S.lookup(self.ctx(sender="Erika Anders <e.a@example.org>"), info), {"state": "", "line": ""})
+            self.assertEqual(self.fragen, [])                                              # Kartei gar nicht gefragt
+
     def test_j118_einzelnes_wort(self):
         S = self.S
         self.assertEqual(S.single_name("Beispiel"), "Beispiel")

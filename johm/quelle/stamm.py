@@ -280,6 +280,10 @@ def lookup(ctx, info):
         return {}
     patient = (info or {}).get("patient")
     relation = patient in RELATION or (info or {}).get("appointment") in ASKING
+    if not relation:
+        # J112 (1): without a patient reference there is no light, also not for a hit; the file is not asked at all.
+        # Found on 2026-12-06 after J118: a mail without patient reference showed a person found by first name alone.
+        return {"state": "", "line": ""}
     key = hashlib.sha256((str(ctx.get("sender", "")) + "\0" + str(ctx.get("original", ""))).encode()).hexdigest()
     with _lock:
         for k in [k for k, (end, _) in _memo.items() if end <= time.monotonic()]:

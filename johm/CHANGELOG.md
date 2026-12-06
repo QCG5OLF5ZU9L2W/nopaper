@@ -13,6 +13,12 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Knöpfe „Erledigt“ und „Löschen“** (J117, 2026-12-06): an jeder Mail; „Löschen“ verschiebt in den Papierkorb, ohne Rückfrage; Termine und Reservierungen bleiben unberührt.
 - **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
 
+## 0.10.87 (2026-12-06)
+
+Nur Kartei. Nur offline geprüft (293 Tests).
+
+- **Keine Ampel ohne Patientenbezug** (J112 Punkt 1): Eine Mail ohne Patientenbezug zeigte nach J118 eine Person, die über den Vornamen allein gefunden wurde. Ohne Patientenbezug fragt johm die Kartei jetzt gar nicht und zeigt keinen Punkt, auch nicht bei einem Treffer über die Adresse.
+
 ## 0.10.86 (2026-12-06)
 
 Nur Kartei (J118). Nur offline geprüft (292 Tests).
