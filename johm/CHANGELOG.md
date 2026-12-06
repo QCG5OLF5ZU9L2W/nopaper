@@ -11,6 +11,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Telefonnummer aus dem Spiegel nicht noch einmal erfragen** (J115, 2026-12-06): Hat die über J110 gefundene Person eine Nummer im Spiegel, entfällt die Frage nach dem Telefon; die Nummer kommt in den Termin, die SMS-Einwilligung wird weiter erfragt.
 - **Sprechzeiten beachten** (J116, 2026-12-06): Sprechzeit aus den Rastern im Kalender, Regelwerk als Gegenprobe; Fristen laufen nur in der Sprechzeit; außerhalb der Sprechzeit eine kurze Eingangsbestätigung mit Hinweis für dringende Fälle; Chat nennt die Sprechzeiten und warnt beim Eintragen außerhalb.
 - **Knöpfe „Erledigt“ und „Löschen“** (J117, 2026-12-06): an jeder Mail; „Löschen“ verschiebt in den Papierkorb, ohne Rückfrage; Termine und Reservierungen bleiben unberührt.
+- **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
 
 ## 0.10.85 (2026-12-06)
 
