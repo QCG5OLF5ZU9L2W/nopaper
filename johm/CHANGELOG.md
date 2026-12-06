@@ -9,6 +9,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Terminabstimmung in höchstens drei Runden** (J113, 2026-12-06): Runde 1 bei der Stammbehandlerin im Wunschzeitraum, Ablehnung per Klick mit Grund; Runde 2 bei allen Ärztinnen und Ärzten mit erweitertem Zeitraum und sachlichem Hinweis; Runde 3 bis zur Suchgrenze, mit früheren Angeboten, Nachrückliste und ohne weitere Abstimmung per Mail. Ausnahmen durch MFA oder Ärztin, Neubeginn nach Anliegen oder Frist.
 - **`/admin` mit Menü und änderbaren Mailvorlagen** (J114, 2026-12-06): alle Mails von John als Vorlagen mit Vorschau und Rücksetzen; KI-Hinweis und Datenschutzzeile bleiben fest.
 - **Telefonnummer aus dem Spiegel nicht noch einmal erfragen** (J115, 2026-12-06): Hat die über J110 gefundene Person eine Nummer im Spiegel, entfällt die Frage nach dem Telefon; die Nummer kommt in den Termin, die SMS-Einwilligung wird weiter erfragt.
+- **Sprechzeiten beachten** (J116, 2026-12-06): Sprechzeit aus den Rastern im Kalender, Regelwerk als Gegenprobe; Fristen laufen nur in der Sprechzeit; außerhalb der Sprechzeit eine kurze Eingangsbestätigung mit Hinweis für dringende Fälle; Chat nennt die Sprechzeiten und warnt beim Eintragen außerhalb.
 
 ## 0.10.85 (2026-12-06)
 
