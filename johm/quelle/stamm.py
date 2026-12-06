@@ -1,5 +1,7 @@
 """J110: last visit and treating doctor from the shared mirror of patient master data (E87). J111: the name also from
 greeting or signature (J83), "Nicht im Stamm gefunden" instead of "Neupatient", the fields one by one for a card.
+J118: exactly one person by the last name alone or the first name alone; green when no read name speaks against her,
+yellow when the other read name does not fit (a nickname, for example).
 
 Only reads, only for display to staff. Nothing goes to the language model, into drafts, mails, calendar or journal.
 Results stay in memory for ten minutes per mail; nothing is written to disk. The log names every stage with its number
@@ -118,15 +120,53 @@ def name_sources(ctx, info):
     return out
 
 
+def single_name(value):
+    """J118: a display name, greeting or signature of one word only ("Muster"), as a name to look for on its own. Letters
+    and a hyphen only, at least two letters, no title, no address."""
+    words = [w for w in " ".join(str(value or "").replace('"', " ").split()).split() if w.casefold() not in TITEL]
+    if len(words) != 1 or "@" in words[0] or not re.fullmatch(r"[^\W\d_]{2,}(?:-[^\W\d_]{2,})*", words[0]):
+        return ""
+    return words[0]
+
+
+def single_sources(ctx, info):
+    """J118: one-word names from the same sources as name_sources, each once; only used when no source gives first and
+    last name, so that no read name speaks against the hit."""
+    out, seen = [], set()
+    display = parseaddr(str(ctx.get("sender", "")))[0]
+    try:
+        signed = appointments.signature_name(ctx.get("original", ""))
+    except Exception:
+        signed = ""
+    try:
+        read = appointments.remembered_name(ctx, info)
+    except Exception:
+        read = ""
+    for source, value in (("anzeigename", display), ("signatur", signed), ("modell", read)):
+        word = single_name(value)
+        if word and word.casefold() not in seen:
+            seen.add(word.casefold())
+            out.append((source, word))
+    return out
+
+
 def plain(value):
     """A name part for LIKE, without wildcard characters."""
     return re.sub(r"[%_\\]", "", str(value or ""))
 
 
-def search(conn, address, names, number):
-    """(a) address, (b) each name exactly, then each name wider (first given name, part of a double name), (c) one phone
-    number; the first stage with hits counts, later ones do not run. Deleted never. Returns (via, rows, log) with log
-    entries (stage, hits or "-" when there was nothing to look for)."""
+LAST_ONLY = ("SELECT {cols} FROM patient p WHERE p.geloescht = 0 /* einzeln nachname */ "
+             "AND (p.nachname = %s OR p.nachname LIKE %s OR p.nachname LIKE %s OR %s LIKE CONCAT(p.nachname, '-%%') OR %s LIKE CONCAT('%%-', p.nachname)) LIMIT 2")
+FIRST_ONLY = ("SELECT {cols} FROM patient p WHERE p.geloescht = 0 /* einzeln vorname */ "
+              "AND (p.vorname = %s OR p.vorname LIKE %s OR p.vorname LIKE %s) LIMIT 2")
+
+
+def search(conn, address, names, number, singles=()):
+    """(a) address, (b) each name exactly, then each name wider (first given name, part of a double name), J118: then
+    the last name alone and the first name alone of each name, and of each one-word name (singles) as last and as first
+    name; (c) one phone number. The first stage with hits counts, later ones do not run; a J118 stage counts only with
+    exactly one person (more are no hit, so that a common name never lists strangers). Deleted never. Returns (via,
+    rows, log) with log entries (stage, hits or "-" when there was nothing to look for)."""
     stages, log = [], []
     if address:
         stages.append(("adresse", f"SELECT {COLUMNS} FROM patient p WHERE p.geloescht = 0 AND LOWER(p.email) = LOWER(%s) LIMIT 10", (address,)))
@@ -144,6 +184,16 @@ def search(conn, address, names, number):
                        "AND (p.nachname = %s OR p.nachname LIKE %s OR p.nachname LIKE %s OR %s LIKE CONCAT(p.nachname, '-%%') OR %s LIKE CONCAT('%%-', p.nachname)) "
                        "AND (p.vorname = %s OR p.vorname LIKE %s OR p.vorname LIKE %s OR %s LIKE CONCAT(p.vorname, ' %%')) LIMIT 10",
                        (l, l + "-%", "%-" + l, l, l, f, f + " %", f + "-%", plain(full))))
+    # J118: one name on its own. Suffix "-nachname"/"-vorname": the other part was read as well (yellow when only this
+    # one fits); with "-allein" no other part was read (green).
+    for source, (full, first, last) in names:
+        f, l = plain(first), plain(last)
+        stages.append((source + "-nachname", LAST_ONLY.format(cols=COLUMNS), (l, l + "-%", "%-" + l, l, l)))
+        stages.append((source + "-vorname", FIRST_ONLY.format(cols=COLUMNS), (f, f + " %", f + "-%")))
+    for source, word in singles:
+        w = plain(word)
+        stages.append((source + "-nachname-allein", LAST_ONLY.format(cols=COLUMNS), (w, w + "-%", "%-" + w, w, w)))
+        stages.append((source + "-vorname-allein", FIRST_ONLY.format(cols=COLUMNS), (w, w + " %", w + "-%")))
     stages.append(("telefon", None, None))
     if number:
         stages[-1] = ("telefon", f"SELECT DISTINCT {COLUMNS} FROM telefon t JOIN patient p ON p.patid_ext = t.patid_ext "
@@ -155,8 +205,9 @@ def search(conn, address, names, number):
                 continue
             q.execute(sql, args)
             rows = q.fetchall()
-            log.append((via, len(rows)))
-            if rows:
+            single = "/* einzeln " in sql
+            log.append((via, ">1" if single and len(rows) > 1 else len(rows)))
+            if rows and (not single or len(rows) == 1):
                 return via, rows, log
         q.execute("SELECT MAX(stand) FROM patient")
         latest = q.fetchone()
@@ -165,9 +216,21 @@ def search(conn, address, names, number):
 
 HOW = {"adresse": "Mailadresse", "anzeigename": "Name im Absender", "signatur": "Name in Gruß oder Signatur",
        "modell": "Name aus dem Terminwunsch", "telefon": "Telefonnummer"}
+WHERE = {"anzeigename": "im Absender", "signatur": "in Gruß oder Signatur", "modell": "aus dem Terminwunsch"}
 
 
-def card(via, rows, relation, other):
+def how_found(via):
+    """Text for "gefunden über …", and whether the hit is by one name only with the other part read (yellow)."""
+    for part, word in (("-nachname", "Nachname"), ("-vorname", "Vorname")):
+        for tail, against in (("-allein", False), ("", True)):
+            if via.endswith(part + tail):
+                return f"{word} {WHERE.get(via[:-len(part + tail)], '')}".strip(), against, word
+    wide = via.endswith("-weit")
+    how = HOW.get(via.removesuffix("-weit"), "")
+    return (how + ", ähnliche Schreibweise" if how and wide else how), wide, ""
+
+
+def card(via, rows, relation, other, names=()):
     """J111: the fields for the display, and the same as one line of text (J110). J112: a traffic light - green
     (`found`) for one person by address, phone number or full name, yellow (`check`) for one person by a similar
     spelling only, yellow (`several`) for more than one person, red (`none`) for no one although the mail concerns a
@@ -176,18 +239,26 @@ def card(via, rows, relation, other):
     stand = max((r[5] for r in rows if r[5]), default=None)
     stand_text = f"{stand:%d.%m.%Y %H:%M}" if isinstance(stand, dt.datetime) else ""
     note = f" · Stand der Kartei {stand_text}" if stand_text else ""
-    wide = via.endswith("-weit")
-    how = HOW.get(via.removesuffix("-weit"), "")
-    if how and wide:
-        how += ", ähnliche Schreibweise"
+    how, wide, alone = how_found(via)
     base = {"stand": stand_text, "via": how, "other": bool(other)}
     if len(hits) == 1:
         first, last, born, treating, visit, _ = hits[0]
         state = "check" if wide else "found"
         seen = day(visit) or ""
+        compare = ""
+        if alone and wide:
+            # J118 (3): the read first (or last) name does not fit; staff see the first name of the file next to it.
+            source = via.rsplit("-", 1)[0]
+            read = next((parts for s, parts in names if s == source), None)
+            if alone == "Nachname" and read:
+                base.update(kartei_first=str(first or ""), read_first=read[1])
+                compare = f"; Vorname in der Kartei {first or '?'}, gelesen {read[1]}"
+            elif read:
+                base.update(read_last=read[2])
+                compare = f"; gelesener Nachname {read[2]} passt nicht"
         text = ("Kartei: " + (f"zuletzt da am {seen}" if seen else "noch kein Besuch erfasst")
                 + f" · Arzt beim letzten Besuch {doctor(treating) or 'nicht hinterlegt'}"
-                + (f" (über {how} – bitte prüfen)" if state == "check" else f" (über {how})" if via != "adresse" else "") + note)
+                + (f" (über {how} – bitte prüfen{compare})" if state == "check" else f" (über {how})" if via != "adresse" else "") + note)
         return dict(base, state=state, line=text, title="In der Kartei" if state == "found" else "Bitte prüfen",
                     visit=seen, doctor=doctor(treating))
     if hits:
@@ -221,12 +292,13 @@ def lookup(ctx, info):
     number = e164(appointments.mail_phone(ctx.get("original", "")))
     try:
         names = name_sources(ctx, info)
+        singles = [] if names else single_sources(ctx, info)
         conn = connect(cfg)
         try:
-            via, rows, log = search(conn, address, names, number)
+            via, rows, log = search(conn, address, names, number, singles)
         finally:
             conn.close()
-        result = card(via, rows, relation, patient == "andere")
+        result = card(via, rows, relation, patient == "andere", names)
         # J111: every stage with its hits, "-" when there was nothing to look for; never a value.
         print("Stamm: " + " · ".join(f"{s} {n}" for s, n in log) + f" · {int((time.monotonic()-began)*1000)} ms", flush=True)
     except Exception as error:

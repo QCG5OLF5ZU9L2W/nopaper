@@ -13,6 +13,13 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Knöpfe „Erledigt“ und „Löschen“** (J117, 2026-12-06): an jeder Mail; „Löschen“ verschiebt in den Papierkorb, ohne Rückfrage; Termine und Reservierungen bleiben unberührt.
 - **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
 
+## 0.10.86 (2026-12-06)
+
+Nur Kartei (J118). Nur offline geprüft (292 Tests).
+
+- **Kartei über einen Namen** (J118): Passt kein voller Name, sucht johm den Nachnamen allein und dann den Vornamen allein. Genau eine Person mit diesem Nachnamen, aber der gelesene Vorname passt nicht (etwa ein Spitzname): gelb, mit dem Vornamen aus der Kartei neben dem gelesenen. Steht als Name nur ein Wort und passt genau eine Person: grün.
+- Passen über einen Namen allein mehrere Personen, gilt das als kein Treffer; es werden keine fremden Personen aufgelistet.
+
 ## 0.10.85 (2026-12-06)
 
 Nur Johp (johp 0.9.0, P23 und E88). Nur offline geprüft.

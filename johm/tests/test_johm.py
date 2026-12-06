@@ -3875,8 +3875,9 @@ class StammAnzeige(unittest.TestCase):
                 return False
 
             def execute(self, sql, args=()):
-                stufe = ("telefon" if "telefon" in sql else "adresse" if "email" in sql else "weit" if "LIKE" in sql
-                         else "name" if "nachname" in sql else "stand")
+                stufe = ("telefon" if "telefon" in sql else "adresse" if "email" in sql
+                         else ("einzeln-nachname" if "einzeln nachname" in sql else "einzeln-vorname") if "einzeln" in sql
+                         else "weit" if "LIKE" in sql else "name" if "nachname" in sql else "stand")
                 test.fragen.append((stufe, args))
                 self.rows = treffer.get(stufe, [])
 
@@ -3946,11 +3947,13 @@ class StammAnzeige(unittest.TestCase):
         self.spiegel({})
         text = "Guten Tag\n\nMit freundlichen Grüßen\nErika Beispiel"
         r, log = self.protokoll(self.ctx(text=text), {"patient": "eigen"})
-        self.assertEqual([f[0] for f in self.fragen], ["adresse", "name", "weit", "stand"])  # gleicher Name nur einmal
+        self.assertEqual([f[0] for f in self.fragen], ["adresse", "name", "weit", "einzeln-nachname", "einzeln-vorname",
+                                                       "stand"])                       # gleicher Name nur einmal; J118
         self.assertIn("anzeigename 0 · anzeigename-weit 0", log)
         self.S._memo.clear(); self.fragen.clear()
         r, log = self.protokoll(self.ctx(text="Guten Tag\n\nMit freundlichen Grüßen\nMaria Muster"), {"patient": "eigen"})
-        self.assertEqual([f[0] for f in self.fragen], ["adresse", "name", "name", "weit", "weit", "stand"])
+        self.assertEqual([f[0] for f in self.fragen], ["adresse", "name", "name", "weit", "weit", "einzeln-nachname",
+                                                       "einzeln-vorname", "einzeln-nachname", "einzeln-vorname", "stand"])
         self.assertIn("anzeigename 0 · signatur 0 · anzeigename-weit 0 · signatur-weit 0", log)
 
     def test_aehnliche_schreibweise(self):
@@ -4059,6 +4062,62 @@ class StammAnzeige(unittest.TestCase):
         appointments._wishes[key] = (time.monotonic() + 60, json.dumps({"wishes": [{"person": "absenderin", "signed": "Erika Beispiel"}], "facts": {}}))
         self.addCleanup(appointments._wishes.pop, key, None)
         self.assertEqual(appointments.remembered_name(ctx, info), "Erika Beispiel")
+
+    # J118: genau eine Person über einen Namen allein (Befund vom 2026-12-06: Spitzname als Vorname, Nachname eindeutig).
+    def test_j118_spitzname_nachname_eindeutig_ist_gelb(self):
+        self.spiegel({"einzeln-nachname": [self.zeile("Katharina")]})
+        r, log = self.protokoll(self.ctx(sender="Kathi Beispiel <k.b@example.org>"), {"patient": "eigen"})
+        self.assertEqual((r["state"], r["title"], r["via"]), ("check", "Bitte prüfen", "Nachname im Absender"))
+        self.assertEqual((r["kartei_first"], r["read_first"]), ("Katharina", "Kathi"))
+        self.assertIn("(über Nachname im Absender – bitte prüfen; Vorname in der Kartei Katharina, gelesen Kathi)", r["line"])
+        self.assertIn("anzeigename-weit 0 · anzeigename-nachname 1", log)
+        self.assertNotIn("Beispiel", log)
+        nachname = [f[1] for f in self.fragen if f[0] == "einzeln-nachname"][0]
+        self.assertEqual(nachname, ("Beispiel", "Beispiel-%", "%-Beispiel", "Beispiel", "Beispiel"))
+
+    def test_j118_haeufiger_nachname_ist_kein_treffer(self):
+        # Mehr als eine Person über einen Namen allein: kein Treffer, keine Liste fremder Personen.
+        self.spiegel({"einzeln-nachname": [self.zeile("Anna"), self.zeile("Berta")]})
+        r, log = self.protokoll(self.ctx(sender="Kathi Beispiel <k.b@example.org>"), {"patient": "eigen"})
+        self.assertEqual(r["state"], "none")
+        self.assertNotIn("people", r)
+        self.assertIn("anzeigename-nachname >1 · anzeigename-vorname 0", log)
+
+    def test_j118_vorname_eindeutig_nachname_passt_nicht_ist_gelb(self):
+        self.spiegel({"einzeln-vorname": [self.zeile("Erika")]})
+        r = self.S.lookup(self.ctx(sender="Erika Anders <e.a@example.org>"), {"patient": "eigen"})
+        self.assertEqual((r["state"], r["via"], r["read_last"]), ("check", "Vorname im Absender", "Anders"))
+        self.assertIn("gelesener Nachname Anders passt nicht", r["line"])
+        self.assertNotIn("kartei_first", r)
+
+    def test_j118_ein_wort_eindeutig_ist_gruen(self):
+        self.spiegel({"einzeln-nachname": [self.zeile()]})
+        r, log = self.protokoll(self.ctx(sender="Beispiel <x@example.org>"), {"patient": "eigen"})
+        self.assertEqual((r["state"], r["title"], r["via"]), ("found", "In der Kartei", "Nachname im Absender"))
+        self.assertIn("(über Nachname im Absender)", r["line"])
+        self.assertIn("anzeigename-nachname-allein 1", log)
+        self.assertEqual([f[0] for f in self.fragen], ["adresse", "einzeln-nachname"])
+
+    def test_j118_ein_wort_als_vorname(self):
+        self.spiegel({"einzeln-vorname": [self.zeile()]})
+        r = self.S.lookup(self.ctx(sender="Erika <x@example.org>"), {"patient": "eigen"})
+        self.assertEqual((r["state"], r["via"]), ("found", "Vorname im Absender"))
+
+    def test_j118_ein_wort_zaehlt_nicht_neben_vollem_namen(self):
+        # Steht irgendwo Vor- und Nachname, wird ein einzelnes Wort nicht allein gesucht.
+        self.spiegel({})
+        text = "Guten Tag\n\nViele Grüße\nErika Beispiel"
+        r, log = self.protokoll(self.ctx(sender="Beispiel <x@example.org>", text=text), {"patient": "eigen"})
+        self.assertNotIn("allein", log)
+        self.assertIn("signatur-nachname 0", log)
+
+    def test_j118_einzelnes_wort(self):
+        S = self.S
+        self.assertEqual(S.single_name("Beispiel"), "Beispiel")
+        self.assertEqual(S.single_name("Müller-Lüdenscheidt"), "Müller-Lüdenscheidt")
+        self.assertEqual(S.single_name("Dr. Beispiel"), "Beispiel")
+        for wort in ("", "Erika Beispiel", "x@example.org", "Dr.", "E", "Praxis123", "Frau"):
+            self.assertEqual(S.single_name(wort), "", wort)
 
 
 class AmpelInDerListe(unittest.TestCase):
