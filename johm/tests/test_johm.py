@@ -4396,6 +4396,94 @@ class Einstellungen(unittest.TestCase):
         self.assertEqual(gefunden[0]["rasters"], {"Termin:": 2, "Schw:": 2})   # zwei Abschnitte zu je vier Wochen
         self.assertEqual(len(aufrufe), 2)
 
+class Mailvorlagen(unittest.TestCase):
+    """J114: alle Mails von John als änderbare Vorlagen unter /johm/admin; KI-Hinweis und Datenschutz bleiben fest."""
+
+    def setUp(self):
+        import admin
+        import wording
+        self.admin, self.W = admin, wording
+        self.ordner = Path(tempfile.mkdtemp(prefix="johm-vorlagen-"))
+        self.alt = os.environ.get("STATE_DIRECTORY")
+        os.environ["STATE_DIRECTORY"] = str(self.ordner)
+        self.basis = dict(CFG)
+        self.addCleanup(lambda: wording.sync({}))
+
+    def tearDown(self):
+        if self.alt is None:
+            os.environ.pop("STATE_DIRECTORY", None)
+        else:
+            os.environ["STATE_DIRECTORY"] = self.alt
+
+    def werte(self, **neu):
+        werte = {k: json.loads(json.dumps(self.basis[k])) for k in self.admin.EDITABLE if k in self.basis}
+        werte.update(neu)
+        return werte
+
+    def test_jeder_text_genau_einmal_eingeordnet(self):
+        W = self.W
+        editierbar = {k for k in W.EDITABLE_TEXTS if not k.startswith("draft_")}
+        self.assertEqual(editierbar | set(W.FIXED) | set(W.TECHNICAL), set(W.DEFAULT))
+        self.assertFalse(editierbar & set(W.FIXED) or editierbar & set(W.TECHNICAL) or set(W.FIXED) & set(W.TECHNICAL))
+        self.assertEqual({k[6:] for k in W.EDITABLE_TEXTS if k.startswith("draft_")}, set(W.DRAFT_DEFAULT))
+        self.assertEqual(len(W.EDITABLE_TEXTS), len(set(W.EDITABLE_TEXTS)))
+        for key in W.EDITABLE_TEXTS:
+            self.assertTrue(W.check_texts({key: W.default_text(key)}), key)
+            W.default_text(key).format(**W.SAMPLE)                                      # Vorschau kennt jeden Platzhalter
+
+    def test_katalog_fuer_die_seite(self):
+        k = self.W.catalog()
+        self.assertEqual(k["fixed"], [self.W.DEFAULT[x] for x in ("ai_note", "ai_local", "ai_basis", "ai_privacy")])
+        eintrag = [i for g in k["groups"] for i in g["items"] if i["key"] == "booked"][0]
+        self.assertEqual(eintrag["fields"], ["clinic", "name", "when"])
+        self.assertNotIn("ai_note", [i["key"] for g in k["groups"] for i in g["items"]])
+
+    def test_pruefung_der_vorlagen(self):
+        W = self.W
+        for werte, meldung in (({"ai_note": "Kein KI-Hinweis."}, "nicht änderbar"),
+                               ({"f_phone": "Tel"}, "nicht änderbar"),
+                               ({"booked": "Termin am {when}."}, "Platzhalter fehlt"),
+                               ({"booked": "{name} am {when} ({clinic}) um {uhrzeit}."}, "unbekannter Platzhalter"),
+                               ({"one": "Bitte {wählen."}, "geschweifte Klammern"),
+                               ({"one": "  "}, "Text fehlt"),
+                               ({"ok_subject": "Zusage\nzweite Zeile"}, "einer Zeile"),
+                               ({"one": "x" * 1501}, "1500 Zeichen")):
+            with self.assertRaisesRegex(ValueError, meldung):
+                W.check_texts(werte)
+        self.assertTrue(W.check_texts({"booked": "Ihr Termin für {name}: {when}, {clinic}.\nBis bald."}))
+
+    def test_speichern_und_wirken(self):
+        A, W = self.admin, self.W
+        rev, geaendert = A.save(self.basis, self.werte(mail_texts={"one": "Bitte suchen Sie sich einen Termin aus.",
+                                                                    "draft_offer": "Wir können Ihnen anbieten:",
+                                                                    "bye": W.DEFAULT["bye"]}), 0, "admin@example.org")
+        self.assertIn("mail_texts", geaendert)
+        gespeichert = json.loads((self.ordner / "johm-einstellungen.json").read_text())["settings"]["mail_texts"]
+        self.assertEqual(gespeichert, {"one": "Bitte suchen Sie sich einen Termin aus.", "draft_offer": "Wir können Ihnen anbieten:"})  # Standard fällt weg
+        W.refresh()
+        self.assertEqual(W.DE["one"], "Bitte suchen Sie sich einen Termin aus.")
+        self.assertEqual(W.draft_phrases("de")["offer"], "Wir können Ihnen anbieten:")
+        self.assertEqual(W.DEFAULT["one"], "Bitte wählen Sie einen dieser Termine aus.")       # Standard bleibt im Code
+        self.assertEqual(W.DE["ai_note"], W.DEFAULT["ai_note"])
+        A.save(self.basis, self.werte(), 1, "admin@example.org")                              # zurück auf Standard
+        W.refresh()
+        self.assertEqual((W.DE["one"], W.draft_phrases("de")["offer"]), (W.DEFAULT["one"], W.DRAFT_DEFAULT["offer"]))
+
+    def test_ungueltiges_wird_nicht_gespeichert_und_nicht_verwendet(self):
+        with self.assertRaisesRegex(ValueError, "Platzhalter fehlt"):
+            self.admin.save(self.basis, self.werte(mail_texts={"until": "Wir halten die Termine frei."}), 0, "a")
+        self.assertFalse((self.ordner / "johm-einstellungen.json").exists())
+        self.W.sync({"until": "ohne Frist", "one": "Bitte einen wählen."})                  # kaputte Datei: nur Gültiges
+        self.assertEqual((self.W.DE["until"], self.W.DE["one"]), (self.W.DEFAULT["until"], "Bitte einen wählen."))
+
+    def test_geaenderter_gruss_bleibt_deutsch(self):
+        # Eine Bestätigung aus einem Angebot von vor der Änderung trägt den alten Gruß; sie bleibt deutsch.
+        W = self.W
+        W.sync({"bye": "Herzliche Grüße\nIhr Praxisteam"})
+        alt = {k: W.DEFAULT[k] for k in ("bye",)}
+        self.assertTrue(W.polite(alt, "Text").startswith(W.DEFAULT["mail_hello"]))
+
+
 class Absagen(unittest.TestCase):
     """Absage per freier Mail (J41), Absage mit neuem Wunsch (J37), Fachgebiet (J42). Nur erfundene Mails."""
 

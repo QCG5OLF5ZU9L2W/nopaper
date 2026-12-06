@@ -55,3 +55,12 @@
 .amp:hover .amp-tip,.amp:focus .amp-tip,.amp.open .amp-tip{display:block}.amp:focus{outline:2px solid #1b6156;outline-offset:2px}
 .amp-tip>strong,.amp-line{display:block}.amp-tip small{display:block;margin-top:2px;color:#b9d0ca}
 .addrline{margin:.2em 0 .6em}.addrline .amp-tip{left:auto;right:-6px}
+/* J114: menu of the admin page and the mail templates. */
+.adminnav{display:flex;flex-wrap:wrap;gap:.4em;margin:1em 0 .4em;position:sticky;top:0;z-index:3;background:#f5f7f6;padding:.5em 0}
+.adminnav button{background:white;color:#174a42;border:1px solid #9aaea8;border-radius:999px;padding:5px 14px}
+.adminnav button[aria-current=page]{background:#174e45;color:white;border-color:#174e45}
+.admin details.vorlagen{border:1px solid #d9e3df;border-radius:6px;padding:8px 12px;margin:.6em 0;background:white}
+.admin details.vorlagen summary{cursor:pointer;font-weight:600}
+.admin .vorlage input[type=text]{width:100%}.admin .vorlage textarea{width:100%}
+.admin .vorschau{white-space:pre-wrap;background:#f4f8f6;border-left:3px solid #55998a;padding:6px 10px;margin:.3em 0;font-size:14px}
+.admin button.quiet:disabled{opacity:.4}

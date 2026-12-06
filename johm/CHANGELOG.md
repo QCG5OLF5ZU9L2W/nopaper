@@ -13,6 +13,15 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Knöpfe „Erledigt“ und „Löschen“** (J117, 2026-12-06): an jeder Mail; „Löschen“ verschiebt in den Papierkorb, ohne Rückfrage; Termine und Reservierungen bleiben unberührt.
 - **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
 
+## 0.10.88 (2026-12-06)
+
+`/admin` mit Menü und Mailvorlagen (J114). Nur offline geprüft (299 Tests), Seite im Browser mit erfundenen Daten angesehen.
+
+- **Menü:** Die Einstellungen sind in Bereiche gegliedert – Kalender, Terminarten, Ärztinnen und Ärzte, Nachrückliste, Mailvorlagen, System. Die Felder sind dieselben; gespeichert wird weiter alles mit einem Knopf.
+- **Mailvorlagen:** Jeder deutsche Textbaustein der Mails von John und der Entwürfe der MFA ist sichtbar und änderbar, mit Vorschau aus erfundenen Daten und „Standard“ zum Zurücksetzen. Wirksam sofort nach dem Speichern.
+- **Fest:** KI-Hinweis, lokale Verarbeitung, Rechtsgrundlage und Datenschutzlink werden immer angehängt und sind nicht änderbar.
+- **Prüfung beim Speichern:** Jeder Platzhalter des Standardtexts muss bleiben, unbekannte Platzhalter und mehrzeilige Betreffzeilen werden abgelehnt.
+
 ## 0.10.87 (2026-12-06)
 
 Nur Kartei. Nur offline geprüft (293 Tests).
