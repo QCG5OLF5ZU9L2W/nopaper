@@ -636,17 +636,32 @@ def ablegen(name, data, schema, jetzt=None):
     return doc_id
 
 
+RUHE_S = 10  # P24: eine Datei gilt erst als vollständig, wenn sie so lange nicht mehr geändert wurde
+_liegen = {"zahl": 0}
+
+
 def uebernehmen(jetzt=None):
-    """PDFs, die direkt in den Testordner gelegt wurden, bekommen Kennung und Begleitdatei (Schema Ablage)."""
+    """P24: Der Testordner ist zugleich der Eingangsordner. PDFs, die direkt hineingelegt wurden, bekommen Kennung
+    und Begleitdatei (Schema Ablage). Eine Datei, die noch geschrieben wird, nicht lesbar, kein PDF oder zu groß
+    ist, bleibt liegen und hält nichts auf; aufraeumen() löscht sie nach 72 Stunden. Liefert die Zahl übernommener."""
+    jetzt = jetzt or time.time()
+    zahl = liegen = 0
     for f in sorted(ordner().glob("*")):
         if f.name.startswith(".") or f.is_symlink() or not f.is_file() or f.suffix.casefold() != ".pdf" or ID.fullmatch(f.stem):
             continue
         try:
+            if jetzt - f.stat().st_mtime < RUHE_S:
+                continue  # wird vielleicht noch kopiert; beim nächsten Durchlauf
             data = f.read_bytes()
             ablegen(f.name, data, "ablage", jetzt)
-        except ValueError:
-            continue
-        f.unlink()
+            f.unlink()
+            zahl += 1
+        except (OSError, ValueError):
+            liegen += 1
+    if zahl or liegen != _liegen["zahl"]:
+        print(f"johp: Eingang: {zahl} übernommen, {liegen} nicht übernommen", flush=True)
+    _liegen["zahl"] = liegen
+    return zahl
 
 
 def entfernen(doc_id):
@@ -668,6 +683,12 @@ def aufraeumen(jetzt=None):
         if jetzt - float(m.get("hochgeladen") or meta.stat().st_mtime) > FRIST_S:
             entfernen(doc_id)
             n += 1
+    for f in ordner().glob("*"):  # P24: auch was im Eingang liegen blieb (kein PDF, zu groß, nicht lesbar), bleibt nicht länger
+        try:
+            if f.is_file() and not f.is_symlink() and not ID.fullmatch(f.name.split(".")[0]) and jetzt - f.stat().st_mtime > FRIST_S:
+                f.unlink()
+        except OSError:
+            pass
     return n
 
 

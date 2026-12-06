@@ -107,3 +107,9 @@ Freigabe „machen wir so. schreibe fest und bau“. Nur offline geprüft.
 - **Doppelvorname** (P22): Ein ganzer Teil des Vornamens genügt für „teilweise passend“, gleich an welcher Stelle („Lena“ bei „Anna-Lena“ im Stamm).
 - **Reihenfolge festgelegt:** jetzt nur Anzeige, danach Entscheidungsauswahl, dann halbautomatisch.
 
+## 0.8.1 – mit johm 0.10.84 (2026-12-06)
+
+Freigabe „1. nehmen wir. bitte dokumentier und wir ändern nur das.“ Nur offline geprüft (64 Tests).
+
+- **Eingang über den Testordner** (P24): beschrieben, was es schon gab – PDFs, die direkt im Testordner liegen, werden übernommen und gelesen.
+- **Sicherer gemacht:** Eine Datei wird erst zehn Sekunden nach der letzten Änderung übernommen. Eine nicht lesbare, falsche oder zu große Datei hält die anderen nicht mehr auf und wird nach 72 Stunden gelöscht. Das Protokoll nennt die Zahl übernommener und liegen gebliebener Dateien.
