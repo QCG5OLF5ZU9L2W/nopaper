@@ -557,14 +557,16 @@ class Spiegel:
 
     def execute(self, sql, args=()):
         self.abfragen += 1
-        self.letzte = "stand" if "MAX(stand)" in sql else "name" if "LIKE" in sql else "suche"
-        self.arg = args[0] if args else None
-        assert "geloescht = 0" in sql or self.letzte == "stand"
+        self.letzte = "stand" if "MAX(stand)" in sql else "zusatz" if " IN (" in sql else "alle"
+        self.args = tuple(args)
+        self.sqls = getattr(self, "sqls", []) + [sql]
+        assert "geloescht = 0" in sql or self.letzte in ("stand", "zusatz")
+        assert "LIKE" not in sql and "geburtsdatum =" not in sql  # P23/E88: gezählt wird in der Kopie
 
     def fetchall(self):
-        if self.letzte == "name":
-            return [z for z in self.zeilen if self.arg.strip("%").lower() in z[1].lower()]
-        return [z for z in self.zeilen if z[4].isoformat() == self.arg]
+        if self.letzte == "zusatz":
+            return [(z[0], z[6], z[7]) for z in self.zeilen if z[0] in self.args]
+        return [z[:6] for z in self.zeilen]
 
     def fetchone(self):
         return (self.stand,)
@@ -647,8 +649,11 @@ class Stammabgleich(unittest.TestCase):
         for e in car["leser"].values():
             e["werte"] = {"patient": None}
             e["felder"] = [feld("patient1.nachname", "Musterfrau")]
+        self.assertEqual(johp_stamm.abgleichen("f" * 32, car)["stufe"], "einzeln")  # P23: beide Leser, genau eine Person
+        johp_stamm._merk.clear()
+        for e in car["leser"].values():
+            e["felder"] = []
         self.assertEqual(johp_stamm.abgleichen("f" * 32, car)["stufe"], "keine_person")
-        self.assertEqual(self.conn.abfragen, 0)
 
     def test_widerspruch_entscheidet_der_stamm(self):
         """P19: Die Modelle lesen verschiedene Nachnamen; genau eine Person im Stamm passt zu einer der Lesungen."""
@@ -676,17 +681,20 @@ class Stammabgleich(unittest.TestCase):
             e["werte"] = {"patient": None}
             e["felder"] = [feld("patient1.vorname", "Erika", status="nicht_belegt"), feld("patient1.geburtsdatum", "12.04.1980", status="nicht_belegt")]
         erg = johp_stamm.abgleichen("1" * 32, car)
-        self.assertEqual((erg["stufe"], erg["hinweis"], erg["weg"]), ("ergaenzt", "verworfen", "geburtsdatum+namensteil"))
+        self.assertEqual((erg["stufe"], erg["hinweis"], erg["weg"]), ("ergaenzt", "verworfen", "vorname+geburtsdatum"))
         self.assertEqual(erg["person"]["passt"], {"nachname": "fehlt", "vorname": "ja", "geburtsdatum": "ja"})
         self.assertEqual(erg["person"]["nachname"], "Musterfrau")
 
-    def test_abweichender_namensteil_gibt_nur_vorschlaege(self):
-        """Vorname und Geburtsdatum passen, der gelesene Nachname weicht ab (z. B. Namenswechsel): nie automatisch."""
+    def test_abweichender_nachname_genau_eine_person_ist_sicher(self):
+        """P23: Vorname und Geburtsdatum passen, der gelesene Nachname weicht ab; genau eine Person ⇒ sicher."""
         self.mit([stammzeile("7", "Musterfrau", "Erika", "1980-04-12")])
         erg = johp_stamm.abgleichen("2" * 32, gelesen("Neuname"))
-        self.assertEqual(erg["stufe"], "vorschlag")
-        self.assertNotIn("person", erg)
-        self.assertEqual([(v["patid_ext"], v["passt"]["nachname"]) for v in erg["vorschlaege"]], [("7", "nein")])
+        self.assertEqual((erg["stufe"], erg["weg"], erg["weicht"]), ("abweichend", "vorname+geburtsdatum-nachname", "nachname"))
+        self.assertEqual((erg["person"]["patid_ext"], erg["person"]["passt"]["nachname"]), ("7", "nein"))
+        self.mit([stammzeile("7", "Musterfrau", "Erika", "1980-04-12"), stammzeile("8", "Anders", "Erika", "1980-04-12")])
+        johp_stamm._merk.clear()
+        erg = johp_stamm.abgleichen("2" * 32, gelesen("Neuname"))
+        self.assertEqual((erg["stufe"], len(erg["vorschlaege"])), ("vorschlag", 2))
 
     def test_mehrere_teiltreffer_sind_vorschlaege(self):
         self.mit([stammzeile(str(i), f"Name{i}", "Erika", "1980-04-12") for i in range(7)])
@@ -695,7 +703,7 @@ class Stammabgleich(unittest.TestCase):
             e["werte"] = {"patient": None}
             e["felder"] = [feld("patient1.vorname", "Erika"), feld("patient1.geburtsdatum", "1980-04-12")]
         erg = johp_stamm.abgleichen("3" * 32, car)
-        self.assertEqual((erg["stufe"], erg["treffer"], len(erg["vorschlaege"])), ("vorschlag", 7, 5))
+        self.assertEqual((erg["stufe"], erg["treffer"], len(erg["vorschlaege"])), ("mehrere", 7, 5))
 
     def ohne_geb(self, nachname="Musterfrau", vornamen=("Erika", "Erika")):
         car = gelesen()
@@ -708,31 +716,31 @@ class Stammabgleich(unittest.TestCase):
         """P21: kein Geburtsdatum gelesen, Vorname verworfen und von den Modellen verschieden gelesen; eine Lesung passt."""
         self.mit([stammzeile("9", "Musterfrau", "Erika", "1980-04-21"), stammzeile("10", "Musterfrau", "Paula", "1975-01-01")])
         erg = johp_stamm.abgleichen("a1" * 16, self.ohne_geb(vornamen=("Erika", "Erica")))
-        self.assertEqual((erg["stufe"], erg["weg"], erg["person"]["patid_ext"]), ("name", "name", "9"))
+        self.assertEqual((erg["stufe"], erg["weg"], erg["person"]["patid_ext"]), ("name", "nachname+vorname", "9"))
         self.assertEqual(erg["person"]["passt"], {"nachname": "ja", "vorname": "ja", "geburtsdatum": "fehlt"})
 
     def test_name_ohne_geburtsdatum_zwei_namensgleiche(self):
         self.mit([stammzeile("9", "Musterfrau", "Erika", "1980-04-21"), stammzeile("11", "Musterfrau", "Erika", "1991-02-03")])
         erg = johp_stamm.abgleichen("a2" * 16, self.ohne_geb())
-        self.assertEqual((erg["stufe"], len(erg["vorschlaege"])), ("vorschlag", 2))
+        self.assertEqual((erg["stufe"], len(erg["vorschlaege"])), ("mehrere", 2))
 
-    def test_name_ohne_geburtsdatum_nur_erster_vorname_bleibt_vorschlag(self):
+    def test_name_ohne_geburtsdatum_nur_erster_vorname_ist_sicher(self):
         self.mit([stammzeile("9", "Musterfrau", "Erika Maria", "1980-04-21")])
-        self.assertEqual(johp_stamm.abgleichen("a3" * 16, self.ohne_geb())["stufe"], "vorschlag")
+        erg = johp_stamm.abgleichen("a3" * 16, self.ohne_geb())
+        self.assertEqual((erg["stufe"], erg["person"]["passt"]["vorname"]), ("name", "teil"))
 
     def test_namenssuche_findet_andere_umlautschreibweise(self):
         self.mit([stammzeile("12", "Müller", "Erika", "1980-04-21")])
         self.assertEqual(johp_stamm.abgleichen("a4" * 16, self.ohne_geb("Mueller"))["stufe"], "name")
-        self.assertEqual(johp_stamm.schreibweisen("Müller"), ["Müller", "Mueller"])
-        self.assertEqual(johp_stamm.schreibweisen("Strauss"), ["Strauss", "Strauß"])
         self.mit([stammzeile("12", "Müller", "Erika", "1980-04-21"), stammzeile("13", "Mueller", "Erika", "1970-01-01")])
         johp_stamm._merk.clear()
-        self.assertEqual(johp_stamm.abgleichen("a4" * 16, self.ohne_geb("Müller"))["stufe"], "vorschlag")
+        self.assertEqual(johp_stamm.abgleichen("a4" * 16, self.ohne_geb("Müller"))["stufe"], "mehrere")
 
-    def test_obergrenze_der_namenssuche_verhindert_die_zuordnung(self):
-        zeilen = [stammzeile("9", "Musterfrau", "Erika", "1980-04-21")] + [stammzeile(str(100 + i), "Musterfrau", f"V{i}", "1970-01-01") for i in range(199)]
+    def test_haeufiger_nachname_ohne_obergrenze(self):
+        """E88: gezählt wird im ganzen Stamm; 200 Personen mit dem Nachnamen, genau eine mit dem Vornamen."""
+        zeilen = [stammzeile("9", "Musterfrau", "Erika", "1980-04-21")] + [stammzeile(str(100 + i), "Musterfrau", f"Vorname{chr(65 + i % 26)}{i}", "1970-01-01") for i in range(199)]
         self.mit(zeilen)
-        self.assertEqual(johp_stamm.abgleichen("a5" * 16, self.ohne_geb())["stufe"], "vorschlag")
+        self.assertEqual(johp_stamm.abgleichen("a5" * 16, self.ohne_geb())["stufe"], "name")
 
     def test_doppelvorname_zweiter_teil_auf_dem_formular(self):
         """P22: Im Stamm „Anna-Lena“, auf dem Formular nur „Lena“; die Modelle streiten beim Vornamen."""
@@ -746,17 +754,111 @@ class Stammabgleich(unittest.TestCase):
         self.assertFalse(johp_stamm.namensteil("len", "anna lena"))
         self.assertFalse(johp_stamm.namensteil("anna paula", "anna lena"))
 
-    def test_doppelvorname_ohne_geburtsdatum_ist_vorschlag(self):
+    def test_doppelvorname_ohne_geburtsdatum_ist_sicher(self):
         self.mit([stammzeile("20", "Musterfrau", "Anna-Lena", "1980-04-12")])
         erg = johp_stamm.abgleichen("b2" * 16, self.ohne_geb(vornamen=("Lena", "Lena")))
-        self.assertEqual((erg["stufe"], erg["vorschlaege"][0]["passt"]["vorname"]), ("vorschlag", "teil"))
+        self.assertEqual((erg["stufe"], erg["person"]["passt"]["vorname"]), ("name", "teil"))
 
     def test_name_passt_geburtsdatum_weicht_ab(self):
-        """Niemand mit dem gelesenen Geburtsdatum: zweite Suche nach dem Nachnamen, nur als Vorschlag."""
+        """P23: Niemand mit dem gelesenen Geburtsdatum, genau eine Person mit Nachname und Vorname ⇒ sicher, eigene Stufe."""
         self.mit([stammzeile("9", "Musterfrau", "Erika", "1980-04-21"), stammzeile("10", "Musterfrau", "Paula", "1975-01-01")])
         erg = johp_stamm.abgleichen("4" * 32, gelesen())
-        self.assertEqual((erg["stufe"], erg["weg"]), ("vorschlag", "name"))
-        self.assertEqual([(v["patid_ext"], v["passt"]["geburtsdatum"]) for v in erg["vorschlaege"]], [("9", "nein")])
+        self.assertEqual((erg["stufe"], erg["weg"]), ("abweichend", "nachname+vorname-geburtsdatum"))
+        self.assertEqual((erg["person"]["patid_ext"], erg["person"]["passt"]["geburtsdatum"]), ("9", "nein"))
+
+    def nur(self, **felder_):
+        """Beide Leser lesen genau diese Felder; Werte als (nuextract, qwen) oder einer für beide."""
+        car = gelesen()
+        for i, e in enumerate(car["leser"].values()):
+            e["werte"] = {"patient": None}
+            e["felder"] = [feld(f"patient1.{k}", v[i] if isinstance(v, tuple) else v) for k, v in felder_.items() if (v[i] if isinstance(v, tuple) else v)]
+        return car
+
+    def test_p23_nur_geburtsdatum_von_beiden_lesern(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12"), stammzeile("2", "Anders", "Paul", "1975-01-01")])
+        erg = johp_stamm.abgleichen("c1" * 16, self.nur(geburtsdatum="12.04.1980"))
+        self.assertEqual((erg["stufe"], erg["weg"], erg["person"]["patid_ext"]), ("einzeln", "geburtsdatum", "1"))
+        johp_stamm._merk.clear()  # nur ein Leser hat es gelesen: Vorschlag
+        erg = johp_stamm.abgleichen("c1" * 16, self.nur(geburtsdatum=("12.04.1980", None)))
+        self.assertEqual((erg["stufe"], [v["patid_ext"] for v in erg["vorschlaege"]]), ("vorschlag", ["1"]))
+        johp_stamm._merk.clear()  # die Leser lesen verschiedene Tage, nur einer davon kommt im Stamm vor: Vorschlag
+        erg = johp_stamm.abgleichen("c1" * 16, self.nur(geburtsdatum=("12.04.1980", "13.04.1980")))
+        self.assertEqual(erg["stufe"], "vorschlag")
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12"), stammzeile("3", "Dritte", "Dora", "1980-04-12")])
+        johp_stamm._merk.clear()
+        self.assertEqual(johp_stamm.abgleichen("c1" * 16, self.nur(geburtsdatum="12.04.1980"))["stufe"], "mehrere")
+
+    def test_p23_nachname_richtig_vorname_falsch_gelesen(self):
+        """Befund 2026-12-05: kein Geburtsdatum, Nachname stimmt, Vorname falsch gelesen."""
+        self.mit([stammzeile("1", "Musterfrau", "Katharina", "1980-04-12"), stammzeile("2", "Anders", "Paula", "1975-01-01")])
+        erg = johp_stamm.abgleichen("c2" * 16, self.nur(nachname="Musterfrau", vorname="Katharlna"))
+        self.assertEqual((erg["stufe"], erg["person"]["passt"]["vorname"]), ("name", "aehnlich"))  # Schreibweise
+        johp_stamm._merk.clear()
+        erg = johp_stamm.abgleichen("c2" * 16, self.nur(nachname="Musterfrau", vorname="Brunhilde"))
+        self.assertEqual((erg["stufe"], erg["weg"], erg["weicht"]), ("einzeln_abweichend", "nachname-vorname", "vorname"))
+        self.mit([stammzeile("1", "Musterfrau", "Katharina", "1980-04-12"), stammzeile("2", "Musterfrau", "Paula", "1975-01-01")])
+        johp_stamm._merk.clear()
+        self.assertEqual(johp_stamm.abgleichen("c2" * 16, self.nur(nachname="Musterfrau", vorname="Brunhilde"))["stufe"], "vorschlag")
+
+    def test_p23_weiter_wird_nicht_gelockert(self):
+        """Drei Merkmale gelesen, nur eines passt: nicht im Stamm, auch wenn genau eine Person den Nachnamen trägt."""
+        self.mit([stammzeile("1", "Musterfrau", "Paula", "1975-01-01")])
+        erg = johp_stamm.abgleichen("c3" * 16, gelesen())
+        self.assertEqual((erg["stufe"], erg["treffer"], erg["vorschlaege"]), ("keiner", 0, []))
+
+    def test_p23_aehnliche_schreibweise(self):
+        self.assertTrue(johp_stamm.aehnlich("musterfrau", "musterfrav"))
+        self.assertTrue(johp_stamm.aehnlich("kathrin", "katrin"))
+        self.assertTrue(johp_stamm.aehnlich("meier", "maier"))
+        self.assertFalse(johp_stamm.aehnlich("meier", "mayr"))   # zwei Unterschiede bei einem kurzen Namen
+        self.assertFalse(johp_stamm.aehnlich("lea", "lia"))      # unter vier Zeichen nie
+        self.assertFalse(johp_stamm.aehnlich("erika", "paula"))
+        self.assertEqual(johp_stamm.name_passt("muster", {"muster beispiel"}), "teil")
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12")])
+        erg = johp_stamm.abgleichen("c4" * 16, gelesen("Mustertrau"))
+        self.assertEqual((erg["stufe"], erg["person"]["passt"]["nachname"]), ("aehnlich", "aehnlich"))
+
+    def test_e88_kopie_nur_fuer_den_abgleich(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12", behandler="Beispiel, Anna"), stammzeile("2", "Anders", "Paul", "1975-01-01", behandler="Fremd, Fritz")])
+        self.assertEqual(johp_stamm.abgleichen("d1" * 16, gelesen())["person"]["behandler"], "Beispiel, Anna")
+        self.assertIsNone(johp_stamm._kopie)  # nach dem Abgleich verworfen
+        self.assertIsNone(johp_stamm._uhr)
+        laden = [q for q in self.conn.sqls if "FROM patient WHERE geloescht = 0" in q]
+        self.assertEqual(len(laden), 1)
+        for spalte in ("behandler", "letzter_besuch", "email", "telefon", "*"):
+            self.assertNotIn(spalte, laden[0])
+        self.assertEqual(self.conn.args, ("1",))  # Behandler und Besuch nur für die angezeigte Person nachgelesen
+
+    def test_e88_verworfen_nach_fehler_und_frist(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12")])
+        alt = johp_stamm.ergebnis
+        johp_stamm.ergebnis = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("kaputt"))
+        try:
+            self.assertEqual(johp_stamm.abgleichen("d2" * 16, gelesen())["stufe"], "fehler")
+        finally:
+            johp_stamm.ergebnis = alt
+        self.assertIsNone(johp_stamm._kopie)
+        frist, johp_stamm.HALTBAR_S = johp_stamm.HALTBAR_S, 0.05
+        try:
+            kopie = johp_stamm.laden(self.conn)
+            self.assertEqual(len(kopie.zeilen), 1)
+            time.sleep(0.4)  # der Zeitgeber verwirft unabhängig vom Abgleich
+            self.assertIsNone(johp_stamm._kopie)
+            self.assertEqual((kopie.zeilen, kopie.nach_geb, kopie.nach_n, kopie.nach_v), ([], {}, {}, {}))
+            with self.assertRaises(RuntimeError):  # aus einer geleerten Kopie wird nie „nicht im Stamm“
+                kopie.kandidaten([{"nachname": "Musterfrau"}])
+        finally:
+            johp_stamm.HALTBAR_S = frist
+            johp_stamm.verwerfen("test")
+
+    def test_e88_alle_abgleichen_laedt_einmal(self):
+        self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12")])
+        for i in range(3):
+            doc_id = johp.ablegen(f"e{i}.pdf", pdf_mit_text([f"Dokument {i}"]), "ablage")
+            johp.atomar(johp.pfad(doc_id, ".johp.json"), json.dumps(gelesen()).encode())
+        self.assertEqual(johp_stamm.alle_abgleichen(), {"bestaetigt": 3})
+        self.assertEqual(len([q for q in self.conn.sqls if "FROM patient WHERE geloescht = 0" in q]), 1)
+        self.assertIsNone(johp_stamm._kopie)
 
     def test_barcode_geht_vor_und_vergleicht_versichertennummer(self):
         self.mit([stammzeile("1", "Musterfrau", "Erika", "1980-04-12", vnr="A123456780")])
@@ -818,7 +920,7 @@ class Stammabgleich(unittest.TestCase):
         self.assertEqual(d["stamm"]["person"]["patid_ext"], "4711")
         roh = johp.pfad(doc_id, ".johp.json").read_text(encoding="utf-8")
         auf_platte = json.loads(roh)
-        self.assertEqual(auf_platte["stamm"], {"stufe": "bestaetigt", "treffer": 1, "weg": "geburtsdatum+name", "stand": "2026-12-04T14:44"})
+        self.assertEqual(auf_platte["stamm"], {"stufe": "bestaetigt", "treffer": 1, "weg": "nachname+vorname+geburtsdatum", "stand": "2026-12-04T14:44"})
         for wert in ("4711", "Beispiel, Anna", "2026-11-13"):
             self.assertNotIn(wert, roh)
         zeile = [r for r in johp.liste()["dokumente"] if r["id"] == doc_id][0]

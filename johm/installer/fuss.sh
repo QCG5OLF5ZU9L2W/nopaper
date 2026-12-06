@@ -129,6 +129,9 @@ LoadCredential=nc-pass:$pass
 LoadCredential=chat-key:$chatkey
 $spiegel_cred
 $spiegel_johp_cred
+# E88: die Kopie des Stamms im Arbeitsspeicher darf nie auf die Platte (keine Auslagerung, kein Speicherabbild).
+MemorySwapMax=0
+LimitCORE=0
 Environment=PYTHONPATH=$base
 ExecStart=
 ExecStart=/usr/bin/python3 $release/desk.py

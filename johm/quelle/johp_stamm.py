@@ -3,19 +3,27 @@
 
 Nur lesend, nur zur Anzeige auf der Testseite. Werte aus dem Spiegel stehen nie in einer Datei: Der
 Sidecar bekommt nur Stufe, Zahl der Treffer, Suchweg und Stand des Spiegels; die Werte selbst hält
-dieses Modul zehn Minuten im Arbeitsspeicher. Das Protokoll nennt Kennung, Stufe, Zahl und Dauer."""
+dieses Modul zehn Minuten im Arbeitsspeicher. Das Protokoll nennt Kennung, Stufe, Zahl und Dauer.
+
+P23: genau eine passende Person im Stamm ist sicher, keine oder mehrere nicht. Gezählt wird in einer Kopie des
+Stamms im Arbeitsspeicher (E88), die nur für die Dauer eines Abgleichs besteht."""
 import datetime as dt
 import json
 import os
 import ssl
 import time
 from pathlib import Path
-from threading import Lock
+from contextlib import contextmanager
+from threading import Lock, Timer
 
 import appointments
 import johp
 
-SPALTEN = "patid_ext, nachname, vorname, namensvorsatz, geburtsdatum, versichertennummer, behandler, letzter_besuch"
+SPALTEN = "patid_ext, nachname, vorname, namensvorsatz, geburtsdatum, versichertennummer"  # E88: nur was der Vergleich braucht
+ZUSATZ = "patid_ext, behandler, letzter_besuch"  # nur für die angezeigten Personen nachgelesen
+MERKMALE = ("nachname", "vorname", "geburtsdatum")
+OK = ("ja", "teil", "aehnlich")
+SICHER = ("bestaetigt", "aehnlich", "name", "ergaenzt", "abweichend", "einzeln", "einzeln_abweichend")
 VORSCHLAEGE = 5
 HALTBAR_S = 600
 _merk = {}
@@ -52,7 +60,7 @@ def verbinden(cfg):
     benutzer, kennwort = zugang(cfg)
     return pymysql.connect(host=str(cfg["host"]), port=int(cfg.get("port", 3306)), user=benutzer,
                            password=kennwort, database=str(cfg.get("datenbank", "spiegel")), ssl=tls,
-                           connect_timeout=3, read_timeout=5, charset="utf8mb4")
+                           connect_timeout=3, read_timeout=20, charset="utf8mb4")
 
 
 def grund(fehler):
@@ -61,28 +69,21 @@ def grund(fehler):
     return {1142: "rechte", 1143: "rechte", 1044: "rechte", 1045: "anmeldung"}.get(code, "verbindung")
 
 
-def lesungen(car):
-    """P19: alle Lesungen als Suchbegriff – je Leser und Person, was an Nachname, Vorname und Geburtsdatum gelesen
-    wurde, auch verworfen. Der Barcode geht allem vor. Rückgabe: (Lesungen, Versichertennummer aus dem Barcode)."""
+def roh(car):
+    """Alle Lesungen mit ihrem Leser: Liste aus (Leser, {nachname, vorname, geburtsdatum}), dazu die
+    Versichertennummer aus dem Barcode. Der Barcode geht allem vor und zählt wie zwei gleiche Leser."""
     if not car:
         return [], None
     b = car.get("barcode") or {}
     if johp.barcode_person(car):
-        return [{k: b[k] for k in ("nachname", "vorname", "geburtsdatum")}], (b.get("versichertennummer") if b.get("vnr_gueltig") else None)
-    out, gesehen = [], set()
-
-    def dazu(les):
-        les = {k: v for k, v in les.items() if v}
-        schluessel = (johp.namenskern(les.get("nachname", "")), johp.namenskern(les.get("vorname", "")), les.get("geburtsdatum"))
-        if any(schluessel) and schluessel not in gesehen:
-            gesehen.add(schluessel)
-            out.append(les)
-
-    for e in car.get("leser", {}).values():
+        les = {k: b[k] for k in MERKMALE}
+        return [("barcode", les), ("barcode-2", les)], (b.get("versichertennummer") if b.get("vnr_gueltig") else None)
+    out = []
+    for name, e in car.get("leser", {}).items():
         gruppen = {}
         for f in e.get("felder") or []:
             gruppe, _, feld = str(f.get("pfad") or "").rpartition(".")
-            if feld not in ("nachname", "vorname", "geburtsdatum"):
+            if feld not in MERKMALE:
                 continue
             wert = f.get("uebernommen") or f.get("gelesen")
             if feld == "geburtsdatum" and wert:
@@ -90,13 +91,42 @@ def lesungen(car):
                 wert = tag_.isoformat() if tag_ else None
             if wert:
                 gruppen.setdefault(gruppe, {})[feld] = str(wert).strip()
-        for les in gruppen.values():
-            dazu(les)
         w = e.get("werte") or {}
         p = w.get("patient") if "patient" in w else w
         if isinstance(p, dict):
-            dazu({k: p.get(k) for k in ("nachname", "vorname", "geburtsdatum")})
-    return out[:8], None
+            gruppen["\0uebernommen"] = {k: p.get(k) for k in MERKMALE}
+        for les in gruppen.values():
+            les = {k: v for k, v in les.items() if v}
+            if les:
+                out.append((name, les))
+    return out, None
+
+
+def lesungen(car):
+    """P19: alle Lesungen als Suchbegriff, auch verworfene, jede einmal. Rückgabe: (Lesungen, Versichertennummer)."""
+    paare, vnr = roh(car)
+    out, gesehen = [], set()
+    for _, les in paare:
+        schluessel = (johp.namenskern(les.get("nachname", "")), johp.namenskern(les.get("vorname", "")), les.get("geburtsdatum"))
+        if any(schluessel) and schluessel not in gesehen:
+            gesehen.add(schluessel)
+            out.append(les)
+    return out[:8], vnr
+
+
+def kern(merkmal, wert):
+    return (wert or "") if merkmal == "geburtsdatum" else johp.namenskern(wert or "")
+
+
+def gelesen_von(paare):
+    """Je Merkmal jeder gelesene Wert mit den Lesern, die ihn gelesen haben: {merkmal: {wert: {leser}}}."""
+    out = {}
+    for leser, les in paare:
+        for m in MERKMALE:
+            k = kern(m, les.get(m))
+            if k:
+                out.setdefault(m, {}).setdefault(k, set()).add(leser)
+    return out
 
 
 def tag(wert):
@@ -104,113 +134,224 @@ def tag(wert):
 
 
 def namensteil(gelesen, stamm):
-    """P22: Der gelesene Vorname ist ein ganzer Teil des Vornamens im Stamm oder umgekehrt, gleich an welcher Stelle
+    """P22: Der gelesene Name ist ein ganzer Teil des Namens im Stamm oder umgekehrt, gleich an welcher Stelle
     („Lena“ bei „Anna-Lena“); Bruchstücke eines Worts zählen nicht."""
     a, b = set(gelesen.split()), set(stamm.split())
     return bool(a and b) and (a <= b or b <= a)
 
 
-def passt(zeile, les):
-    """Was an einer Person aus dem Stamm mit den Lesungen übereinstimmt; jede Angabe darf aus einer anderen Lesung stammen."""
-    kerne = {johp.namenskern(" ".join(x for x in (zeile["namensvorsatz"], zeile["nachname"]) if x)), johp.namenskern(zeile["nachname"] or "")}
-    v = johp.namenskern(zeile["vorname"] or "")
-    out = {"nachname": "fehlt", "vorname": "fehlt", "geburtsdatum": "fehlt"}
-    for r in les:
-        if r.get("nachname"):
-            out["nachname"] = "ja" if johp.namenskern(r["nachname"]) in kerne or out["nachname"] == "ja" else "nein"
-        if r.get("vorname"):
-            kern = johp.namenskern(r["vorname"])
-            neu = "ja" if kern == v else "teil" if namensteil(kern, v) else "nein"
-            out["vorname"] = min(out["vorname"], neu, key=("ja", "teil", "nein", "fehlt").index) if out["vorname"] != "fehlt" else neu
-        if r.get("geburtsdatum"):
-            out["geburtsdatum"] = "ja" if r["geburtsdatum"] == tag(zeile["geburtsdatum"]) or out["geburtsdatum"] == "ja" else "nein"
+def aehnlich(a, b):
+    """P23 (5): höchstens ein Zeichen Unterschied bei kurzen Namen (bis fünf Zeichen), sonst zwei; unter vier
+    Zeichen nie („Lea“ und „Lia“ sind zwei Namen). Einfügen, Löschen und Ersetzen zählen je eins."""
+    if min(len(a), len(b)) < 4:
+        return False
+    grenze = 1 if min(len(a), len(b)) <= 5 else 2
+    if abs(len(a) - len(b)) > grenze:
+        return False
+    vor = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        akt = [i]
+        for j, y in enumerate(b, 1):
+            akt.append(min(vor[j] + 1, akt[-1] + 1, vor[j - 1] + (x != y)))
+        if min(akt) > grenze:
+            return False
+        vor = akt
+    return vor[-1] <= grenze
+
+
+def name_passt(gelesen, kerne):
+    """„ja“, „teil“ (ganzer Teil eines Doppelnamens), „aehnlich“ (Schreibweise) oder „nein“."""
+    beste = "nein"
+    for k in kerne:
+        if not k or not gelesen:
+            continue
+        if gelesen == k:
+            return "ja"
+        if namensteil(gelesen, k):
+            beste = "teil"
+        elif beste == "nein" and aehnlich(gelesen, k):
+            beste = "aehnlich"
+    return beste
+
+
+class Kopie:
+    """E88: der Stamm im Arbeitsspeicher, nur für einen Abgleich. Nichts davon geht auf die Platte."""
+    def __init__(self, zeilen, stand):
+        spalten = SPALTEN.split(", ")
+        self.stand, self.verworfen = stand, False
+        self.zeilen, self.nach_geb, self.nach_n, self.nach_v = [], {}, {}, {}
+        for row in zeilen:
+            z = dict(zip(spalten, row))
+            z["geburtsdatum"] = tag(z["geburtsdatum"])
+            nk = {johp.namenskern(" ".join(x for x in (z["namensvorsatz"], z["nachname"]) if x)), johp.namenskern(z["nachname"] or "")} - {""}
+            p = {"z": z, "nk": nk, "vk": johp.namenskern(z["vorname"] or "")}
+            self.zeilen.append(p)
+            if z["geburtsdatum"]:
+                self.nach_geb.setdefault(z["geburtsdatum"], []).append(p)
+            for wort in {t for k in nk for t in k.split()}:
+                self.nach_n.setdefault(wort, []).append(p)
+            for wort in set(p["vk"].split()):
+                self.nach_v.setdefault(wort, []).append(p)
+
+    def leeren(self):
+        self.verworfen = True
+        self.zeilen, self.nach_geb, self.nach_n, self.nach_v = [], {}, {}, {}
+
+    def kandidaten(self, les):
+        """Wer in mindestens einem gelesenen Wert genau übereinstimmt (Geburtsdatum oder ein ganzes Namenswort)."""
+        if self.verworfen:  # nie „nicht im Stamm“ aus einer geleerten Kopie
+            raise RuntimeError("Stammkopie verworfen")
+        funde = {}
+        for r in les:
+            quellen = [self.nach_geb.get(r.get("geburtsdatum"), [])]
+            quellen += [self.nach_n.get(t, []) for t in kern("nachname", r.get("nachname")).split()]
+            quellen += [self.nach_v.get(t, []) for t in kern("vorname", r.get("vorname")).split()]
+            for liste in quellen:
+                for p in liste:
+                    funde[id(p)] = p
+        return list(funde.values())
+
+
+_kopie = None
+_uhr = None
+_zustand = Lock()  # schützt den Zeiger auf die Kopie
+_lauf = Lock()     # ein Abgleich nach dem anderen: nie mehr als eine Kopie
+
+
+def verwerfen(grund_="ende"):
+    """E88 (6): Kopie leeren und loslassen. Läuft am Ende jedes Abgleichs, nach einem Fehler und vom Zeitgeber."""
+    global _kopie, _uhr
+    with _zustand:
+        kopie, uhr, _kopie, _uhr = _kopie, _uhr, None, None
+    if uhr:
+        uhr.cancel()
+    if kopie is not None:
+        zahl = len(kopie.zeilen)
+        kopie.leeren()
+        print(f"johp: Stammkopie verworfen ({grund_}): {zahl} Zeilen", flush=True)
+
+
+def laden(conn):
+    global _kopie, _uhr
+    beginn = time.monotonic()
+    with conn.cursor() as q:
+        q.execute(f"SELECT {SPALTEN} FROM patient WHERE geloescht = 0")
+        zeilen = q.fetchall()
+        q.execute("SELECT MAX(stand) FROM patient")
+        stand = (q.fetchone() or [None])[0]
+    verwerfen("ersetzt")
+    kopie = Kopie(zeilen, stand)
+    uhr = Timer(HALTBAR_S, verwerfen, ("frist",))
+    uhr.daemon = True
+    with _zustand:
+        _kopie, _uhr = kopie, uhr
+    uhr.start()
+    zahl = len(kopie.zeilen)
+    print(f"johp: Stammkopie geladen: {zahl} Zeilen · {int((time.monotonic() - beginn) * 1000)} ms", flush=True)
+    return kopie
+
+
+@contextmanager
+def stammkopie(conn):
+    """Lädt die Kopie für einen Abgleich und verwirft sie danach in jedem Fall."""
+    with _lauf:
+        try:
+            yield laden(conn)
+        finally:
+            verwerfen("ende")
+
+
+def urteil(p, werte):
+    """Was an einer Person mit dem Gelesenen übereinstimmt; es zählt die beste Lesung je Merkmal (P19: der Stamm
+    entscheidet zwischen widersprüchlichen Lesungen). „fehlt“ = nicht gelesen."""
+    out = {}
+    for m in MERKMALE:
+        gelesen = werte.get(m)
+        if not gelesen:
+            out[m] = "fehlt"
+        elif m == "geburtsdatum":
+            out[m] = "ja" if p["z"]["geburtsdatum"] in gelesen else "nein"
+        else:
+            kerne = p["nk"] if m == "nachname" else {p["vk"]}
+            out[m] = min((name_passt(w, kerne) for w in gelesen), key=("ja", "teil", "aehnlich", "nein").index)
     return out
 
 
-def suchen(conn, les):
-    """Kandidaten aus dem Spiegel: nach jedem gelesenen Geburtsdatum; nur wenn darüber niemand passt und ein Leser
-    Nachname und Vorname hat, nach dem Nachnamen. Rückgabe: (Liste aus (Zeile, passt), Stand des Spiegels, ob die
-    Namenssuche ihre Obergrenze erreicht hat)."""
-    spalten = SPALTEN.split(", ")
-    funde = {}
-    with conn.cursor() as q:
-        for geb in list(dict.fromkeys(r["geburtsdatum"] for r in les if r.get("geburtsdatum")))[:4]:
-            q.execute(f"SELECT {SPALTEN} FROM patient WHERE geloescht = 0 AND geburtsdatum = %s LIMIT 200", (geb,))
-            for row in q.fetchall():
-                funde[row[0]] = dict(zip(spalten, row))
-        kandidaten = [(z, passt(z, les)) for z in funde.values()]
-        kandidaten = [(z, p) for z, p in kandidaten if p["nachname"] == "ja" or p["vorname"] in ("ja", "teil")]
-        gekuerzt = False
-        if not kandidaten:
-            for r in [r for r in les if r.get("nachname") and r.get("vorname")][:2]:
-                wort = max(str(r["nachname"]).replace("-", " ").split(), key=len, default="")
-                if len(wort) < 3:
-                    continue
-                for form in schreibweisen(wort):
-                    q.execute(f"SELECT {SPALTEN} FROM patient WHERE geloescht = 0 AND nachname LIKE %s LIMIT 200", (f"%{form}%",))
-                    zeilen = q.fetchall()
-                    gekuerzt = gekuerzt or len(zeilen) >= 200
-                    for row in zeilen:
-                        z = dict(zip(spalten, row))
-                        p = passt(z, les)
-                        if p["nachname"] == "ja" and p["vorname"] in ("ja", "teil") and z["patid_ext"] not in {k[0]["patid_ext"] for k in kandidaten}:
-                            kandidaten.append((z, p))
-        q.execute("SELECT MAX(stand) FROM patient")
-        stand = (q.fetchone() or [None])[0]
-    return kandidaten, stand, gekuerzt
-
-
-def schreibweisen(wort):
-    """P21: der Nachname, wie gelesen, und in der anderen Umlaut-Schreibweise – höchstens drei Abfragen."""
-    lang = wort
-    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("Ä", "Ae"), ("Ö", "Oe"), ("Ü", "Ue"), ("ß", "ss")):
-        lang = lang.replace(a, b)
-    kurz = wort
-    for a, b in (("ae", "ä"), ("oe", "ö"), ("ue", "ü"), ("Ae", "Ä"), ("Oe", "Ö"), ("Ue", "Ü"), ("ss", "ß")):
-        kurz = kurz.replace(a, b)
-    return list(dict.fromkeys((wort, lang, kurz)))
+def leserzahl(p, m, werte):
+    """Wie viele Leser einen Wert gelesen haben, der zu dieser Person passt."""
+    kerne = p["nk"] if m == "nachname" else {p["vk"]}
+    passt_ = lambda w: p["z"]["geburtsdatum"] == w if m == "geburtsdatum" else name_passt(w, kerne) in OK
+    return len(set().union(*(wer for w, wer in werte.get(m, {}).items() if passt_(w))))
 
 
 def anzeige_person(z, p):
     return {"patid_ext": z["patid_ext"], "nachname": " ".join(x for x in (z["namensvorsatz"], z["nachname"]) if x),
-            "vorname": z["vorname"], "geburtsdatum": tag(z["geburtsdatum"]), "behandler": z["behandler"],
-            "letzter_besuch": tag(z["letzter_besuch"]), "passt": p}
+            "vorname": z["vorname"], "geburtsdatum": tag(z["geburtsdatum"]), "behandler": z.get("behandler"),
+            "letzter_besuch": tag(z.get("letzter_besuch")), "passt": p}
 
 
-def ergebnis(les, vnr, kandidaten, stand, gekuerzt=False, einig=None):
-    """Stufe (P19) und, was die Seite zeigt. Werte aus dem Stamm bleiben im Arbeitsspeicher."""
-    def rang(k):
-        p = k[1]
-        geb, name, vor = p["geburtsdatum"] == "ja", p["nachname"] == "ja", p["vorname"] in ("ja", "teil")
-        return 0 if geb and name and vor else 1 if geb and (name or vor) else 2
-    kandidaten = sorted(kandidaten, key=lambda k: (rang(k), k[1]["vorname"] != "ja", str(k[0]["patid_ext"])))
-    voll = [k for k in kandidaten if rang(k) == 0]
-    teil = [k for k in kandidaten if rang(k) == 1]
-    out = {"treffer": len(voll) or len(teil) or len(kandidaten), "weg": "geburtsdatum+name" if voll else "geburtsdatum+namensteil" if teil else "name" if kandidaten else "geburtsdatum",
+def zaehlen(kopie, paare, les):
+    """P23: von streng nach locker. Rückgabe: (Stufe, Personen der entscheidenden Runde, passende Merkmale,
+    abweichendes Merkmal)."""
+    werte = gelesen_von(paare)
+    gelesen = [m for m in MERKMALE if werte.get(m)]
+    bewertet = [(p, urteil(p, werte)) for p in kopie.kandidaten(les)]
+    rang = lambda k: (-sum(k[1][m] in OK for m in MERKMALE), -sum(k[1][m] == "ja" for m in MERKMALE), str(k[0]["z"]["patid_ext"]))
+
+    def eine(k):
+        p, u = k
+        passend = [m for m in gelesen if u[m] in OK]
+        weicht = next((m for m in gelesen if u[m] == "nein"), None)
+        if len(passend) == 3:
+            return ("bestaetigt" if all(u[m] == "ja" for m in passend) else "aehnlich"), [k], passend, None
+        if len(passend) == 2:
+            return ("abweichend" if weicht else "name" if "geburtsdatum" not in passend else "ergaenzt"), [k], passend, weicht
+        if leserzahl(p, passend[0], werte) < 2:  # ein Merkmal allein trägt nur, wenn zwei Leser es so gelesen haben
+            return "vorschlag", [k], passend, weicht
+        return ("einzeln_abweichend" if weicht else "einzeln"), [k], passend, weicht
+
+    runde = sorted((k for k in bewertet if all(k[1][m] in OK for m in gelesen)), key=rang)
+    if len(runde) == 1:
+        return eine(runde[0])
+    if len(runde) > 1:
+        return "mehrere", runde, gelesen, None
+    if len(gelesen) >= 2:  # genau ein Merkmal weglassen, jedes der Reihe nach; alle Varianten zusammen zählen
+        runde = sorted((k for k in bewertet if sum(k[1][m] in OK for m in gelesen) == len(gelesen) - 1), key=rang)
+        if len(runde) == 1:
+            return eine(runde[0])
+        if runde:
+            return "vorschlag", runde, [], None
+    return "keiner", [], [], None  # weiter wird nicht gelockert (P23 Nachtrag, Punkt 3)
+
+
+def ergebnis(kopie, paare, les, vnr, conn=None, einig=None):
+    """Stufe (P23) und, was die Seite zeigt. Werte aus dem Stamm bleiben im Arbeitsspeicher."""
+    stufe, runde, passend, weicht = zaehlen(kopie, paare, les)
+    stand = kopie.stand
+    out = {"stufe": stufe, "treffer": len(runde), "weg": "+".join(passend) + (f"-{weicht}" if weicht else "") or None,
            "stand": stand.isoformat(timespec="minutes") if isinstance(stand, dt.datetime) else None,
            "hinweis": {"widerspruch": "uneins", "keine": "verworfen"}.get(einig),
-           "gelesen": {k: list(dict.fromkeys(r[k] for r in les if r.get(k))) for k in ("nachname", "vorname", "geburtsdatum")}}
-    einer = None
-    if len(voll) == 1:
-        einer, out["stufe"] = voll[0], "bestaetigt" if voll[0][1]["vorname"] == "ja" else "aehnlich"
-    elif len(voll) > 1:
-        nummern = {str(z["versichertennummer"]).strip().upper() for z, _ in voll if str(z["versichertennummer"] or "").strip()}
-        out["stufe"], out["vnr_verschieden"] = "mehrere", len(nummern) > 1
-    elif len(teil) == 1 and "nein" not in (teil[0][1]["nachname"], teil[0][1]["vorname"]):
-        einer, out["stufe"] = teil[0], "ergaenzt"  # der fehlende Namensteil wurde gar nicht gelesen
-    elif (len(kandidaten) == 1 and not gekuerzt and kandidaten[0][1] == {"nachname": "ja", "vorname": "ja", "geburtsdatum": "fehlt"}):
-        einer, out["stufe"] = kandidaten[0], "name"  # P21: kein Geburtsdatum gelesen, genau eine Person mit diesem Namen
-    elif kandidaten:
-        out["stufe"] = "vorschlag"
-    else:
-        out["stufe"] = "keiner"
-    if einer:
-        z, p = einer
-        out["person"] = anzeige_person(z, p)
+           "gelesen": {k: list(dict.fromkeys(r[k] for r in les if r.get(k))) for k in MERKMALE}}
+    if stufe in SICHER:
+        out["passend"], out["weicht"] = passend, weicht
+    zeigen = [(dict(p["z"]), u) for p, u in runde[:1 if stufe in SICHER else VORSCHLAEGE]]
+    if conn is not None and zeigen:  # Behandler und letzter Besuch nur für die angezeigten Personen
+        with conn.cursor() as q:
+            q.execute(f"SELECT {ZUSATZ} FROM patient WHERE patid_ext IN ({', '.join(['%s'] * len(zeigen))})", tuple(z["patid_ext"] for z, _ in zeigen))
+            mehr = {row[0]: row for row in q.fetchall()}
+        for z, _ in zeigen:
+            if z["patid_ext"] in mehr:
+                z["behandler"], z["letzter_besuch"] = mehr[z["patid_ext"]][1], mehr[z["patid_ext"]][2]
+    if stufe in SICHER:
+        z, u = zeigen[0]
+        out["person"] = anzeige_person(z, u)
         nummer = str(z["versichertennummer"] or "").strip().upper()
         out["vnr_gleich"] = (nummer == str(vnr).strip().upper()) if vnr and nummer else None
     else:
-        out["vorschlaege"] = [anzeige_person(z, p) for z, p in kandidaten[:VORSCHLAEGE]]
+        if stufe == "mehrere":
+            nummern = {str(p["z"]["versichertennummer"]).strip().upper() for p, _ in runde if str(p["z"]["versichertennummer"] or "").strip()}
+            out["vnr_verschieden"] = len(nummern) > 1
+        out["vorschlaege"] = [anzeige_person(z, u) for z, u in zeigen]
     return out
 
 
@@ -224,13 +365,15 @@ def block(erg):
     return out
 
 
-def abgleichen(doc_id, car, conn=None):
-    """Ergebnis für ein Dokument; wirft nie. Stufen: bestaetigt, aehnlich, ergaenzt, name, mehrere, vorschlag, keiner, keine_person, fehler, aus."""
+def abgleichen(doc_id, car, conn=None, kopie=None):
+    """Ergebnis für ein Dokument; wirft nie. Sichere Stufen stehen in SICHER; sonst mehrere, vorschlag, keiner,
+    keine_person, fehler, aus."""
     cfg = einstellung()
     if not cfg:
         return {"stufe": "aus"}
-    les, vnr = lesungen(car)
-    if not any(r.get("geburtsdatum") or (r.get("nachname") and r.get("vorname")) for r in les):
+    paare, vnr = roh(car)
+    les, _ = lesungen(car)
+    if not les:
         return {"stufe": "keine_person", "treffer": 0, "weg": None, "stand": None}
     schluessel = (doc_id, (car or {}).get("zeit"))
     with _sperre:
@@ -240,13 +383,17 @@ def abgleichen(doc_id, car, conn=None):
             return _merk[schluessel][1]
     beginn = time.monotonic()
     try:
-        eigene = conn is None
-        conn = conn or verbinden(cfg)
-        try:
-            erg = ergebnis(les, vnr, *suchen(conn, les), einig=johp.einigkeit(car))
-        finally:
-            if eigene:
-                conn.close()
+        if kopie is not None:
+            erg = ergebnis(kopie, paare, les, vnr, conn, einig=johp.einigkeit(car))
+        else:
+            eigene = conn is None
+            conn = conn or verbinden(cfg)
+            try:
+                with stammkopie(conn) as k:
+                    erg = ergebnis(k, paare, les, vnr, conn, einig=johp.einigkeit(car))
+            finally:
+                if eigene:
+                    conn.close()
     except Exception as fehler:  # nie „nicht im Stamm“, wenn der Spiegel nicht gelesen werden kann
         warum = grund(fehler)
         print(f"johp: Stamm {doc_id} nicht lesbar ({type(fehler).__name__}, {warum})", flush=True)
@@ -291,14 +438,26 @@ def alle_abgleichen():
         raise ValueError({"anmeldung": "Der Spiegel lehnt die Anmeldung ab (Benutzer oder Kennwort).",
                           "rechte": "Der Benutzer darf die Datenbank spiegel nicht lesen."}.get(warum, "Der Spiegel ist nicht erreichbar.")) from None
     try:
-        for meta_path in sorted(johp.ordner().glob("*.meta.json")):
-            doc_id = meta_path.name[:-len(".meta.json")]
-            car = johp.json_lesen(johp.pfad(doc_id, ".johp.json"))
-            if not johp.ID.fullmatch(doc_id) or not car or not car.get("leser"):
-                continue
-            erg = abgleichen(doc_id, car, conn)
-            eintragen(doc_id, car, erg)
-            zahl[erg["stufe"]] = zahl.get(erg["stufe"], 0) + 1
+        try:
+            eingang = stammkopie(conn)
+            kopie = eingang.__enter__()
+        except Exception as fehler:
+            warum = grund(fehler)
+            print(f"johp: Stamm nicht lesbar ({type(fehler).__name__}, {warum})", flush=True)
+            raise ValueError("Der Benutzer darf im Spiegel nicht alle nötigen Spalten lesen." if warum == "rechte" else "Der Spiegel ist nicht erreichbar.") from None
+        try:
+            with _sperre:
+                _merk.clear()  # ein ausdrücklicher Abgleich rechnet neu
+            for meta_path in sorted(johp.ordner().glob("*.meta.json")):
+                doc_id = meta_path.name[:-len(".meta.json")]
+                car = johp.json_lesen(johp.pfad(doc_id, ".johp.json"))
+                if not johp.ID.fullmatch(doc_id) or not car or not car.get("leser"):
+                    continue
+                erg = abgleichen(doc_id, car, conn, kopie)
+                eintragen(doc_id, car, erg)
+                zahl[erg["stufe"]] = zahl.get(erg["stufe"], 0) + 1
+        finally:
+            eingang.__exit__(None, None, None)
     finally:
         conn.close()
     return zahl

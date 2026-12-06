@@ -27,13 +27,17 @@ const zeit = s => s ? new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "sh
 const STATUS = {wartet: "wartet", liest: "wird gelesen …", fertig: "gelesen"};
 const MARKE = {belegt: "im Text belegt", bildlesung: "am Bild gelesen, beide gleich", nicht_belegt: "nicht im Text", ungueltig: "verworfen", modellangabe: "nur Modell, nicht geprüft", leer: "leer"};
 const LESER = {nuextract: "NuExtract", qwen: "Qwen"};
-const STAMM = {bestaetigt: "Stamm bestätigt", aehnlich: "Stamm: ähnlich", ergaenzt: "Stamm ergänzt", name: "Stamm bestätigt (ohne Geb.-Datum)", mehrere: "Stamm: mehrere", vorschlag: "Stamm: Vorschläge", keiner: "nicht im Stamm", fehler: "Stamm nicht erreichbar", keine_person: "Stamm: nicht gesucht"};
+// P23: genau eine Person im Stamm ist sicher. Jeder Weg hat seine eigene Stufe und Zahl.
+const STAMM = {bestaetigt: "Stamm bestätigt", aehnlich: "Stamm bestätigt (Schreibweise)", ergaenzt: "Stamm bestätigt (ergänzt)", name: "Stamm bestätigt (ohne Geb.-Datum)",
+  abweichend: "Stamm bestätigt (ein Merkmal weicht ab)", einzeln: "Stamm bestätigt (nur ein Merkmal)", einzeln_abweichend: "Stamm bestätigt (ein Merkmal, eines weicht ab)",
+  mehrere: "Stamm: mehrere", vorschlag: "Stamm: Vorschläge", keiner: "nicht im Stamm", fehler: "Stamm nicht erreichbar", keine_person: "Stamm: nicht gesucht"};
 const PERSON = {barcode: "Person: Barcode", sicher: "Person: beide sicher", bild: "Person: am Bild gelesen", ein_modell: "Person: nur ein Modell", widerspruch: "Person: Widerspruch", keine: "keine Person"};
 
 // ---------------------------------------------------------------- Liste und Zählung
 function summe(docs) {
   const z = {}, pers = {barcode: 0, sicher: 0, bild: 0, ein_modell: 0, widerspruch: 0, keine: 0};
-  const st = {bestaetigt: 0, name: 0, aehnlich: 0, ergaenzt: 0, mehrere: 0, vorschlag: 0, keiner: 0};
+  const st = {bestaetigt: 0, aehnlich: 0, name: 0, ergaenzt: 0, abweichend: 0, einzeln: 0, einzeln_abweichend: 0, mehrere: 0, vorschlag: 0, keiner: 0};
+  const SICHER = ["bestaetigt", "aehnlich", "name", "ergaenzt", "abweichend", "einzeln", "einzeln_abweichend"];
   let abw = 0, fertig = 0, abgeglichen = 0;
   for (const d of docs) {
     if (d.status !== "fertig") continue;
@@ -56,7 +60,7 @@ function summe(docs) {
     ...spalten.map(([s]) => el("td", {text: String(w[s] || 0)}))]));
   box.replaceChildren(el("div", {text: `${fertig} gelesen · ${abw} Feld(er) mit abweichender Lesung`}),
     el("div", {class: "personen"}, Object.entries(pers).map(([k, n]) => el("span", {class: "marke p-" + k, text: `${PERSON[k].replace("Person: ", "")} ${n}`}))),
-    abgeglichen ? el("div", {class: "personen", title: "Abgleich mit dem Spiegel der Stammdaten"}, Object.entries(st).map(([k, n]) => el("span", {class: "marke s-" + k, text: `${STAMM[k]} ${n}`}))) : null,
+    abgeglichen ? el("div", {class: "personen", title: "Abgleich mit dem Spiegel der Stammdaten (P23: genau eine Person im Stamm ist sicher)"}, [el("span", {class: "marke s-bestaetigt", text: `sicher zugeordnet ${SICHER.reduce((a, k) => a + st[k], 0)} von ${abgeglichen}`})].concat(Object.entries(st).filter(([k, n]) => n || !SICHER.includes(k) || k === "bestaetigt").map(([k, n]) => el("span", {class: "marke s-" + k, text: `${STAMM[k].replace("Stamm bestätigt (", "(")} ${n}`})))) : null,
     el("table", {}, [el("thead", {}, kopf), el("tbody", {}, zeilen)]), stat);
 }
 
@@ -256,12 +260,12 @@ function stammBlock(st) {
   const kopf = el("h3", {}, [el("span", {class: "marke gross s-" + st.stufe, text: titel}), el("span", {class: "quelle", text: " Daten aus dem Spiegel" + stand})]);
   const g = st.gelesen || {};
   const les = k => { const w = [].concat(g[k] || []).map(x => k === "geburtsdatum" ? tag(x) : x); return w.length ? w.join(" / ") : null; };
-  const zelle = (wert, urteil) => el("td", {class: "aus-spiegel" + (urteil === "nein" ? " anders" : urteil === "teil" ? " teil" : urteil === "fehlt" ? " neu" : ""),
-    title: {ja: "stimmt mit der Lesung überein", teil: "nur ein Teil des Vornamens stimmt überein", nein: "weicht von der Lesung ab", fehlt: "nicht gelesen – aus dem Stamm"}[urteil] || null},
+  const zelle = (wert, urteil) => el("td", {class: "aus-spiegel" + (urteil === "nein" ? " anders" : urteil === "teil" || urteil === "aehnlich" ? " teil" : urteil === "fehlt" ? " neu" : ""),
+    title: {ja: "stimmt mit der Lesung überein", teil: "ein ganzer Teil des Namens stimmt überein", aehnlich: "ähnliche Schreibweise (ein oder zwei Zeichen anders)", nein: "weicht von der Lesung ab", fehlt: "nicht gelesen – aus dem Stamm"}[urteil] || null},
     [el("code", {text: wert == null || wert === "" ? "–" : wert}), urteil === "fehlt" ? el("span", {class: "codes", text: " aus dem Stamm ergänzt"}) : urteil === "nein" ? el("span", {class: "codes", text: " weicht ab"}) : null]);
   const vermerk = st.hinweis === "uneins" ? el("p", {class: "codes", text: "Die Modelle waren sich uneins; der Stamm entscheidet."})
     : st.hinweis === "verworfen" ? el("p", {class: "codes", text: "Gesucht mit Lesungen, die die Prüfung nicht übernommen hat."}) : null;
-  const WORT = {ja: "✓", teil: "nur ein Teil stimmt", nein: "weicht ab", fehlt: "nicht gelesen"};
+  const WORT = {ja: "✓", teil: "nur ein Teil stimmt", aehnlich: "ähnlich geschrieben", nein: "weicht ab", fehlt: "nicht gelesen"};
   const grund = u => [["Nachname", u.nachname], ["Vorname", u.vorname], ["Geburtsdatum", u.geburtsdatum]].map(([n, w]) => `${n} ${WORT[w] || "–"}`).join(" · ");
   let inhalt;
   if (st.person) {
@@ -274,15 +278,23 @@ function stammBlock(st) {
         zeile("Ablageschlüssel", null, p.patid_ext), zeile("zuletzt da", null, p.letzter_besuch ? tag(p.letzter_besuch) : "noch kein Besuch erfasst"),
         zeile("Behandler", null, p.behandler)])]),
       vermerk,
-      st.stufe === "aehnlich" ? el("p", {class: "anders", text: "Nur ein Teil des Vornamens stimmt überein (z. B. Doppelname) – bitte prüfen."}) : null,
-      st.stufe === "ergaenzt" ? el("p", {class: "anders", text: "Nicht alles wurde gelesen; genau eine Person im Stamm passt zu Geburtsdatum und einem Namensteil – bitte prüfen."}) : null,
-      st.stufe === "name" ? el("p", {class: "anders", text: "Auf dem Dokument wurde kein Geburtsdatum gelesen; genau eine Person im Stamm trägt diesen Namen."}) : null,
+      (() => {  // P23: sagt, worauf die Zuordnung beruht; kein „bitte prüfen“ mehr bei genau einer Person
+        const N = {nachname: "Nachname", vorname: "Vorname", geburtsdatum: "Geburtsdatum"};
+        const worauf = (st.passend || []).map(k => N[k]).join(" und ");
+        const satz = {aehnlich: "Genau eine Person im Stamm passt; ein Name ist im Stamm anders geschrieben oder länger bzw. kürzer (z. B. zweiter Vorname).",
+          ergaenzt: `Nicht alles wurde gelesen; genau eine Person im Stamm passt zu ${worauf}.`,
+          name: "Auf dem Dokument wurde kein Geburtsdatum gelesen; genau eine Person im Stamm trägt diesen Namen.",
+          abweichend: `${N[st.weicht] || "Ein Merkmal"} weicht ab; genau eine Person im Stamm passt zu ${worauf}.`,
+          einzeln: `Gelesen wurde nur: ${worauf}, von beiden Modellen gleich. Genau eine Person im Stamm passt dazu.`,
+          einzeln_abweichend: `Nur ${worauf} passt, von beiden Modellen gleich gelesen; ${N[st.weicht] || "ein weiteres Merkmal"} weicht ab. Genau eine Person im Stamm passt dazu.`}[st.stufe];
+        return satz ? el("p", {class: st.stufe === "einzeln_abweichend" || st.stufe === "abweichend" ? "anders" : "codes", text: satz}) : null;
+      })(),
       st.vnr_gleich === true ? el("p", {class: "gleich", text: "Versichertennummer aus dem Barcode stimmt mit dem Stamm überein."}) : null,
       st.vnr_gleich === false ? el("p", {class: "anders", text: "Versichertennummer aus dem Barcode weicht vom Stamm ab – bitte prüfen."}) : null];
   } else if (st.stufe === "mehrere" || st.stufe === "vorschlag" || st.stufe === "keiner") {
     const v = st.vorschlaege || [];
-    const satz = st.stufe === "mehrere" ? `${st.treffer} Personen im Stamm passen vollständig. ` + (st.vnr_verschieden ? "Die Versichertennummern unterscheiden sich: verschiedene Personen, Handarbeit." : "Vermutlich doppelt angelegt.")
-      : st.stufe === "vorschlag" ? "Keine eindeutige Person. Diese Personen aus dem Stamm passen teilweise:"
+    const satz = st.stufe === "mehrere" ? `${st.treffer} Personen im Stamm passen gleich gut – nicht eindeutig. ` + (st.vnr_verschieden ? "Die Versichertennummern unterscheiden sich: verschiedene Personen, Handarbeit." : "Vermutlich doppelt angelegt.")
+      : st.stufe === "vorschlag" ? (st.treffer === 1 ? "Eine Person passt, aber nur in einem Merkmal, das nur ein Modell gelesen hat – nicht sicher:" : "Keine eindeutige Person. Diese Personen aus dem Stamm passen teilweise:")
       : "Kein Treffer im Stamm. Das heißt nicht „unbekannte Person“: Der Spiegel hat den Stand der letzten Befüllung.";
     const gelesenZeile = [les("nachname"), les("vorname"), les("geburtsdatum")].some(Boolean)
       ? el("p", {}, [el("span", {class: "codes", text: "gelesen: "}), el("code", {text: [les("nachname"), les("vorname"), les("geburtsdatum")].map(x => x || "–").join(" · ")})]) : null;
@@ -294,7 +306,7 @@ function stammBlock(st) {
     inhalt = el("p", {class: "fehler", text: {rechte: "Der Benutzer darf im Spiegel nicht alle nötigen Spalten lesen (Ablageschlüssel, Namensvorsatz, Versichertennummer).",
       anmeldung: "Der Spiegel lehnt die Anmeldung ab (Benutzer oder Kennwort)."}[st.grund] || "Der Spiegel war nicht erreichbar."});
   } else {
-    inhalt = el("p", {class: "codes", text: "Nicht gesucht: Auf dem Dokument wurde weder ein Geburtsdatum noch Nachname und Vorname gelesen."});
+    inhalt = el("p", {class: "codes", text: "Nicht gesucht: Auf dem Dokument wurde weder Name noch Geburtsdatum gelesen."});
   }
   return el("div", {class: "spiegel"}, [kopf].concat(inhalt));
 }
