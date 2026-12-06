@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking", "control_weeks")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking", "control_weeks", "mail_texts")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -197,6 +197,10 @@ def validate(cfg):
     area = cfg.get("fachgebiet", "")
     if not isinstance(area, str) or len(area) > 80 or any(ord(ch) < 32 for ch in area):
         fail("Fachgebiet: höchstens 80 Zeichen Text.")
+    # J114: mail templates - only editable texts, every placeholder of the default kept.
+    if "mail_texts" in cfg:
+        import wording
+        wording.check_texts(cfg["mail_texts"])
     for entry in cfg.get("forward_recipients", []):
         if not isinstance(entry, dict) or not isinstance(entry.get("address"), str) or not ADDRESS.fullmatch(entry["address"].strip()):
             fail("Weiterleiten: ungültige Adresse.")
@@ -208,6 +212,11 @@ def validate(cfg):
 def clean(values):
     """Only the editable keys, with surrounding spaces removed where people type."""
     out = {key: values[key] for key in EDITABLE if key in values}
+    if "mail_texts" in out:
+        import wording
+        out["mail_texts"] = wording.clean_texts(out["mail_texts"])
+        if not out["mail_texts"]:
+            del out["mail_texts"]
     if isinstance(out.get("fachgebiet"), str):
         out["fachgebiet"] = " ".join(out["fachgebiet"].split())
     if isinstance(out.get("free_titles"), list):

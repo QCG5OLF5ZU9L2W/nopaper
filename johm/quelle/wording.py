@@ -190,11 +190,13 @@ LEGACY={"ok_body":("Ich bestätige den Termin am {when}.","I confirm the appoint
 
 def polite(words,sentence,extra="",name=""):
     """J75: a prepared mail from the patient reads like a letter: greeting, the sentence, what she fills in, closing, name."""
-    hello=words.get("mail_hello") or (DE if words.get("bye")==DE["bye"] else EN)["mail_hello"]
-    bye=words.get("mail_bye") or (DE if words.get("bye")==DE["bye"] else EN)["mail_bye"]
+    german=words.get("bye") in (DE["bye"],DEFAULT["bye"])   # J114: also offers from before an edited "bye"
+    hello=words.get("mail_hello") or (DE if german else EN)["mail_hello"]
+    bye=words.get("mail_bye") or (DE if german else EN)["mail_bye"]
     return hello+"\n\n"+sentence+extra+"\n\n"+bye+("\n"+" ".join(str(name).split()) if name and "@" not in str(name) else "")+"\n"
 
 def template(lang):
+    refresh()
     if lang.split("-")[0]=="en":return dict(EN)
     try:
         words=translated(lang,DE)
@@ -205,6 +207,7 @@ def template(lang):
         return dict(EN)
 
 def draft_phrases(lang):
+    refresh()
     try:
         phrases=_draft_phrases(lang)
         FALLBACK.discard(lang)
@@ -223,9 +226,7 @@ def _draft_phrases(lang):
     if lang.split("-")[0]=="en":
         return {"deadline":"Please confirm your preferred appointment by {deadline} and include the patient’s first and last name in your reply. After that time the offer expires.","greeting":"Dear {name},","offer":"We can offer you the following appointments:","intro":"Hello,\n\nThank you for your appointment request.",
                 "contact":"What phone number can we reach you on? If you would like an appointment reminder by SMS, please include your mobile number and let us know that you would like a text reminder.","closing":"Kind regards,\nYour practice team"}
-    phrases={"deadline":"Bitte bestätigen Sie Ihren Wunschtermin bis spätestens {deadline}. Nennen Sie in Ihrer Antwort den Vor- und Nachnamen der Person, für die der Termin bestimmt ist. Nach dieser Frist verfällt das Angebot.","greeting":"Guten Tag {name},","offer":"Folgende Termine können wir Ihnen anbieten:","intro":"Guten Tag,\n\nvielen Dank für Ihre Terminanfrage.",
-             "contact":"Unter welcher Telefonnummer können wir Sie für Rückfragen erreichen? Wenn Sie eine Terminerinnerung per SMS wünschen, teilen Sie uns bitte Ihre Mobilnummer mit und geben Sie an, dass wir Sie per SMS erinnern dürfen.","closing":"Freundliche Grüße\nIhr Praxisteam"}
-    return translated(lang,phrases)
+    return translated(lang,dict(DRAFT_DE))
 
 CLOSING=r"(?im)^(?:(?:mit |besten |vielen )?freundlichen grüßen|freundliche grüße|beste grüße|herzliche grüße|liebe grüße|viele grüße|kind regards|best regards|sincerely|yours sincerely|best wishes)[,! .]*$"
 
@@ -267,3 +268,122 @@ def addressed(text,lang,address):
     if first.strip()==generic or (sep and re.match(r"^(?:guten tag|hallo|liebe[rns]?|sehr geehrt\w*|dear|hello|hi)\b.{0,110}[,!]?$",first,re.I)):
         return hello+"\n\n"+rest.lstrip()
     return hello+"\n\n"+text.lstrip()
+
+
+# J114: the German texts as templates that admins change under /johm/admin ("Mailvorlagen"). The defaults stay in the
+# code (DEFAULT, DRAFT_DEFAULT); what admins change is stored in their settings as "mail_texts" and laid over DE and
+# DRAFT_DE in place, so every place that reads DE gets the current text. Other languages are translated from the
+# current German text as before (J24); the English texts stay as written.
+DRAFT_DE={"deadline":"Bitte bestätigen Sie Ihren Wunschtermin bis spätestens {deadline}. Nennen Sie in Ihrer Antwort den Vor- und Nachnamen der Person, für die der Termin bestimmt ist. Nach dieser Frist verfällt das Angebot.","greeting":"Guten Tag {name},","offer":"Folgende Termine können wir Ihnen anbieten:","intro":"Guten Tag,\n\nvielen Dank für Ihre Terminanfrage.",
+          "contact":"Unter welcher Telefonnummer können wir Sie für Rückfragen erreichen? Wenn Sie eine Terminerinnerung per SMS wünschen, teilen Sie uns bitte Ihre Mobilnummer mit und geben Sie an, dass wir Sie per SMS erinnern dürfen.","closing":"Freundliche Grüße\nIhr Praxisteam"}
+DEFAULT=dict(DE)
+DRAFT_DEFAULT=dict(DRAFT_DE)
+# Always added and never editable (J43, J56).
+FIXED=("ai_note","ai_local","ai_basis","ai_privacy")
+# Not shown: form lines and date formats that johm reads back from answers, and the list line of the offer.
+TECHNICAL=("f_name","f_phone","f_sms","wl_f_mail","wl_f_sms","wl_f_mobile","line","months","weekdays","at_time")
+GROUPS=[
+ ("Entwurf der MFA mit Terminliste","Die Antwort, die John der MFA vorschlägt und die sie selbst sendet.",
+  [("draft_intro","Anfang ohne bekannten Namen"),("draft_greeting","Anrede mit Namen"),("draft_offer","Satz vor der Terminliste"),
+   ("draft_deadline","Frist und Name"),("draft_contact","Frage nach Telefon und SMS"),("draft_closing","Gruß")]),
+ ("Angebot (Mail mit Terminvorschlägen)","Sätze rund um die Terminliste und die Links je Termin.",
+  [("until","Frist der Reservierung"),("one","Bitte um Auswahl"),("alternatives","Auswahl bei mehreren Gruppen"),("link_hint","Hinweis auf die Links"),
+   ("how","Antwort ohne Link"),("release","Termin nicht wahrnehmen"),("phone","Bitte um Telefonnummer"),("expire","Bestätigung und Freigabe nach Frist"),
+   ("ok_link","Link: Termin bestätigen"),("ok_nr_link","Link: bestätigen und Nachrückliste"),("no_link","Link: keiner passt")]),
+ ("Vorbereitete Mails der Patientin","Was sich öffnet, wenn sie auf einen Link klickt. Der Code im Betreff wird immer angehängt.",
+  [("mail_hello","Anrede"),("mail_bye","Gruß"),("ok_subject","Betreff Zusage"),("ok_body","Text Zusage"),("no_subject","Betreff keiner passt"),("no_body","Text keiner passt"),
+   ("cx_subject","Betreff Absage"),("cx_body","Text Absage"),("mv_subject","Betreff Verlegung"),("mv_body","Text Verlegung"),
+   ("wl_yes_subject","Betreff Nachrückliste ja"),("wl_yes_body","Text Nachrückliste ja"),("wl_no_subject","Betreff Nachrückliste nein"),("wl_no_body","Text Nachrückliste nein"),
+   ("no_ok_body","Text früheren Termin annehmen"),("no_no_body","Text früheren Termin ablehnen")]),
+ ("Buchungsbestätigung und Antworten von John","Mails, die John nach einer Zusage, Absage oder Nachfrage selbst sendet.",
+  [("subject","Betreff"),("hello","Anrede"),("bye","Gruß"),("booked","Termin bestätigt"),("moved","bisheriger Termin entfällt"),("released","bisheriger Termin freigegeben"),
+   ("extra_noted","Wunsch vermerkt"),("cancelled","Absage bestätigt"),("missing","Bitte um Telefon und SMS"),("name_ask","Bitte um Namen"),("lookup_line","Auskunft nächster Termin"),
+   ("confirm_line","Zusage auf eine Mail der MFA"),("phone_known","Telefon schon bekannt"),("sms_ask","Frage nach SMS"),("phone_ok","Telefon eingetragen"),("phone_sms","SMS vorgemerkt"),
+   ("sms_off","SMS abbestellt"),("staff_more","weitere Anliegen"),("change_hint","Hinweis Absage oder Verlegung"),("cx_link","Link: Termin absagen"),("mv_link","Link: anderer Termin")]),
+ ("Nachtrag mit Absage- und Verlegungslink","Für Bestätigungen, die die Links noch nicht hatten.",
+  [("fu_subject","Betreff"),("fu_intro","Text")]),
+ ("Nachrückliste","Aufnahme, Zustimmung und Austragen.",
+  [("wl_added","auf die Liste gesetzt"),("wl_keep","gebuchter Termin bleibt"),("wl_consent","nur mit Zustimmung"),("wl_yes_link","Link: Zustimmung"),("wl_no_link","Link: nicht auf die Liste"),
+   ("wl_subject","Betreff Rückmeldung"),("wl_ok","Zustimmung per E-Mail"),("wl_ok_sms","Zustimmung per E-Mail und SMS"),("wl_ok_only_sms","Zustimmung nur per SMS"),
+   ("wl_off","ausgetragen"),("wl_end","Hinweis zum Austragen"),("wl_leave_link","Link: austragen"),("wl_booked","gebucht und auf der Liste")]),
+ ("Angebot an Nachrücker","Früherer Termin für jemanden auf der Nachrückliste.",
+  [("no_offer_subject","Betreff"),("no_offer_intro","Angebot"),("no_offer_old","bisheriger Termin"),("no_offer_until","Frist"),("no_offer_keep","nichts tun"),
+   ("no_offer_none","Angebot ohne bisherigen Termin"),("no_ok_link","Link: annehmen"),("no_no_link","Link: bisherigen behalten"),("no_ok_link_new","Link: annehmen (ohne bisherigen)"),
+   ("no_no_link_new","Link: ablehnen (ohne bisherigen)"),("no_ok_done","angenommen"),("no_ok_old_freed","alter Termin freigegeben"),("no_ok_old_open","alter Termin noch offen"),
+   ("no_ok_old_changed","alter Termin geändert"),("no_expired","Angebot abgelaufen"),("no_kept","bisherigen behalten"),("no_already","schon geantwortet"),("no_now","jetzt gilt"),("no_none","kein Termin")]),
+]
+EDITABLE_TEXTS=tuple(key for _,_,items in GROUPS for key,_ in items)
+# Invented values for the preview, never real data.
+SAMPLE={"when":"Dienstag, 12. Januar 2027, um 15:30 Uhr","deadline":"Mittwoch, 9. Dezember, um 12:00 Uhr","name":"Erika Beispiel","clinic":"Dr. Muster",
+        "what":"Brustultraschall","last":"678","old":"Montag, 25. Januar 2027, um 9:00 Uhr","until":"Freitag, 11. Dezember, um 12:00 Uhr",
+        "url":"https://praxis.example.org/datenschutz","purpose":"Vorsorge"}
+
+def default_text(key):
+    return DRAFT_DEFAULT[key[6:]] if key.startswith("draft_") else DEFAULT[key]
+
+def text_fields(text):
+    """Names of the {placeholders}; ValueError for stray braces or a format spec."""
+    out=set()
+    for _,field,spec,conv in Formatter().parse(text):
+        if field is None:continue
+        if not re.fullmatch(r"[a-z_]{1,20}",field) or spec or conv:raise ValueError(field)
+        out.add(field)
+    return out
+
+def check_texts(values):
+    """J114 (4): only editable keys, plain text, every placeholder of the default and no other. ValueError for admins."""
+    if not isinstance(values,dict):raise ValueError("Mailvorlagen ungültig.")
+    labels={key:(group,label) for group,_,items in GROUPS for key,label in items}
+    for key,text in values.items():
+        if key not in labels:raise ValueError(f"Mailvorlage „{key}“ gibt es nicht oder sie ist nicht änderbar.")
+        name=" · ".join(labels[key])
+        if not isinstance(text,str) or not text.strip():raise ValueError(f"Mailvorlage {name}: Text fehlt. Zum Zurücksetzen „Standard“ wählen.")
+        if len(text)>1500 or any(ord(ch)<32 and ch!="\n" for ch in text):raise ValueError(f"Mailvorlage {name}: höchstens 1500 Zeichen Text.")
+        if (key.endswith("subject") or key.endswith("_link")) and "\n" in text:raise ValueError(f"Mailvorlage {name}: Betreff und Linktext in einer Zeile.")
+        try:found=text_fields(text)
+        except ValueError:raise ValueError(f"Mailvorlage {name}: geschweifte Klammern nur für Platzhalter wie {{when}}.") from None
+        wanted=text_fields(default_text(key))
+        if found-wanted:raise ValueError(f"Mailvorlage {name}: unbekannter Platzhalter "+", ".join("{"+f+"}" for f in sorted(found-wanted))+".")
+        if wanted-found:raise ValueError(f"Mailvorlage {name}: Platzhalter fehlt "+", ".join("{"+f+"}" for f in sorted(wanted-found))+".")
+    return True
+
+def clean_texts(values):
+    """Line ends unified; a text equal to its default is no change and is dropped."""
+    out={}
+    for key,text in (values or {}).items() if isinstance(values,dict) else ():
+        if isinstance(text,str):
+            text=text.replace("\r\n","\n").replace("\r","\n")
+            if key in EDITABLE_TEXTS and text==default_text(key):continue
+        out[key]=text
+    return out
+
+_applied={"texts":None}
+
+def sync(texts):
+    """Lay the admin texts over the defaults, in place and only when they changed. Invalid entries are skipped (the
+    admin page never saves them), so a broken file never breaks a mail."""
+    texts=texts if isinstance(texts,dict) else {}
+    if texts==_applied["texts"]:return
+    good={}
+    for key,text in texts.items():
+        try:
+            check_texts({key:text});good[key]=text
+        except ValueError:pass
+    for key,text in DEFAULT.items():DE[key]=good.get(key,text)
+    for key,text in DRAFT_DEFAULT.items():DRAFT_DE[key]=good.get("draft_"+key,text)
+    _draft_phrases.cache_clear()
+    _applied["texts"]=dict(texts)
+
+def refresh():
+    """The current admin texts, read from the settings overlay of the desk (cheap: one small file)."""
+    try:
+        import admin
+        sync(admin.overlay().get("settings",{}).get("mail_texts") or {})
+    except Exception:
+        pass
+
+def catalog():
+    """For the admin page: groups with key, label, default, placeholders; the fixed texts; the invented values."""
+    return {"groups":[{"title":title,"hint":hint,"items":[{"key":key,"label":label,"default":default_text(key),"fields":sorted(text_fields(default_text(key)))} for key,label in items]}
+                      for title,hint,items in GROUPS],
+            "fixed":[DEFAULT[key] for key in FIXED],"sample":SAMPLE}

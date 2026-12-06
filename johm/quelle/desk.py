@@ -1103,7 +1103,7 @@ def admin_state():
     base=admin_base()
     cfg=admin.effective(base)
     data=admin.overlay()
-    return {"settings":{k:cfg[k] for k in admin.EDITABLE if k in cfg},"sources":admin.sources(base),"rev":data.get("rev",0),
+    return {"settings":{k:cfg[k] for k in admin.EDITABLE if k in cfg},"sources":admin.sources(base),"rev":data.get("rev",0),"texts":wording.catalog(),
             "history":(data.get("history") or [])[-10:],
             "fixed":{"Nextcloud":base.get("calendar_home",""),"Benutzer":base.get("username",""),"Zeitzone":base.get("timezone",""),
                      "Hosts":", ".join(base.get("hosts",[])),"Datei":"/etc/nopaper-mail/kalender.json"}}

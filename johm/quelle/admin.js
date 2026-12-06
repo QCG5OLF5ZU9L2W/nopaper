@@ -56,33 +56,62 @@ function rasterCount(t) {
   return S.found.filter(c => (S_().calendars || []).some(x => x.path === c.path)).reduce((n, c) => n + (c.rasters[t] || 0), 0);
 }
 
-function renderOperation() {
+// J114 (1): the settings in areas with a menu. The fields are the same as before, only grouped; one Save for all.
+const PAGES = [["kalender", "Kalender"], ["terminarten", "Terminarten"], ["behandler", "Ärztinnen und Ärzte"],
+  ["nachrueckliste", "Nachrückliste"], ["vorlagen", "Mailvorlagen"], ["system", "System"]];
+const page = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) ? h : "kalender"; };
+function menu() {
+  return el("div", {class: "adminnav", role: "navigation", "aria-label": "Bereiche"}, PAGES.map(([key, title]) =>
+    el("button", {type: "button", "aria-current": page() === key ? "page" : false, text: title,
+      on: {click: () => { location.hash = key; }}})));
+}
+function modeField() {
   const s = S_();
-  return section("Betrieb", "Vorschau: John zeigt Vorschläge, reserviert und bucht aber nichts. Live: John reserviert beim Senden und wertet Antworten aus.", [
-    el("div", {class: "row"}, [
-      el("label", {}, [el("input", {type: "radio", name: "mode", checked: s.mode === "preview", on: {change: () => { s.mode = "preview"; changed(); }}}), " Vorschau"]),
-      el("label", {}, [el("input", {type: "radio", name: "mode", checked: s.mode === "live", on: {change: () => { s.mode = "live"; changed(); }}}), " Live"]),
-      source("mode")]),
-    el("label", {}, ["Postfächer mit Kalender (eine Adresse je Zeile) ", source("mailboxes"),
-      el("textarea", {rows: 2, on: {input: e => { s.mailboxes = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.mailboxes || []).join("\n"))]),
-    el("label", {}, ["Fachgebiet der Praxis (hilft John, Dringlichkeit einzuordnen, z. B. „Gynäkologie und Geburtshilfe“) ",
-      el("input", {type: "text", maxlength: 80, value: s.fachgebiet || "", on: {input: e => { s.fachgebiet = e.target.value; changed(); }}}), source("fachgebiet")]),
-    el("label", {}, [el("input", {type: "checkbox", checked: !!s.followup_links, on: {change: e => { s.followup_links = e.target.checked; changed(); }}}),
-      " Nachtrag mit Absage- und Verlegungslink an Patientinnen, deren Buchungsbestätigung die Links noch nicht hatte (höchstens 20 je Durchlauf, einmal je Termin) ", source("followup_links")]),
-    el("label", {}, ["Terminarten für die Nachrückliste von VisitPlan (je Zeile „terminart=Kürzel“, z. B. vorsorge=KV; ohne Zeile nimmt John das Kürzel, das als freies Raster der Terminart eingetragen ist) ", source("visitplan_types"),
-      el("textarea", {rows: 3, on: {input: e => { const m = {}; for (const line of e.target.value.split("\n")) { const [k, v] = line.split("=").map(x => (x || "").trim()); if (k && v) m[k] = v; } s.visitplan_types = m; changed(); }}},
-        Object.entries(s.visitplan_types || {}).map(([k, v]) => k + "=" + v).join("\n"))]),
-    el("label", {}, ["Datenschutzhinweise der Praxis im Web (Link in jeder Mail, die John selbst schreibt, z. B. https://praxis.example.org/datenschutz) ",
-      el("input", {type: "url", maxlength: 200, value: s.privacy_url || "", on: {input: e => { s.privacy_url = e.target.value.trim(); changed(); }}}), source("privacy_url")]),
-    el("label", {}, ["Farbe für frei gewordene Termine nach Absage per Mail (#RRGGBB oder Farbname, leer = keine) ",
+  return el("div", {class: "row"}, [
+    el("label", {}, [el("input", {type: "radio", name: "mode", checked: s.mode === "preview", on: {change: () => { s.mode = "preview"; changed(); }}}), " Vorschau"]),
+    el("label", {}, [el("input", {type: "radio", name: "mode", checked: s.mode === "live", on: {change: () => { s.mode = "live"; changed(); }}}), " Live"]),
+    source("mode")]);
+}
+function mailboxesField() {
+  const s = S_();
+  return el("label", {}, ["Postfächer mit Kalender (eine Adresse je Zeile) ", source("mailboxes"),
+    el("textarea", {rows: 2, on: {input: e => { s.mailboxes = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.mailboxes || []).join("\n"))]);
+}
+function areaField() {
+  const s = S_();
+  return el("label", {}, ["Fachgebiet der Praxis (hilft John, Dringlichkeit einzuordnen, z. B. „Gynäkologie und Geburtshilfe“) ",
+    el("input", {type: "text", maxlength: 80, value: s.fachgebiet || "", on: {input: e => { s.fachgebiet = e.target.value; changed(); }}}), source("fachgebiet")]);
+}
+function followupField() {
+  const s = S_();
+  return el("label", {}, [el("input", {type: "checkbox", checked: !!s.followup_links, on: {change: e => { s.followup_links = e.target.checked; changed(); }}}),
+    " Nachtrag mit Absage- und Verlegungslink an Patientinnen, deren Buchungsbestätigung die Links noch nicht hatte (höchstens 20 je Durchlauf, einmal je Termin) ", source("followup_links")]);
+}
+function visitplanField() {
+  const s = S_();
+  return el("label", {}, ["Terminarten für die Nachrückliste von VisitPlan (je Zeile „terminart=Kürzel“, z. B. vorsorge=KV; ohne Zeile nimmt John das Kürzel, das als freies Raster der Terminart eingetragen ist) ", source("visitplan_types"),
+    el("textarea", {rows: 3, on: {input: e => { const m = {}; for (const line of e.target.value.split("\n")) { const [k, v] = line.split("=").map(x => (x || "").trim()); if (k && v) m[k] = v; } s.visitplan_types = m; changed(); }}},
+      Object.entries(s.visitplan_types || {}).map(([k, v]) => k + "=" + v).join("\n"))]);
+}
+function privacyField() {
+  const s = S_();
+  return el("label", {}, ["Datenschutzhinweise der Praxis im Web (Link in jeder Mail, die John selbst schreibt, z. B. https://praxis.example.org/datenschutz) ",
+    el("input", {type: "url", maxlength: 200, value: s.privacy_url || "", on: {input: e => { s.privacy_url = e.target.value.trim(); changed(); }}}), source("privacy_url")]);
+}
+function colorFields() {
+  const s = S_();
+  return [el("label", {}, ["Farbe für frei gewordene Termine nach Absage per Mail (#RRGGBB oder Farbname, leer = keine) ",
       el("input", {type: "text", maxlength: 20, value: s.freed_color || "", on: {input: e => { s.freed_color = e.target.value.trim(); changed(); }}}), source("freed_color")]),
     el("label", {}, ["Farbe für Termine mit gemeldeter Verspätung (J63; #RRGGBB oder Farbname, leer = keine; ohne Eintrag orange) ",
-      el("input", {type: "text", maxlength: 20, value: s.late_color ?? "", on: {input: e => { s.late_color = e.target.value.trim(); changed(); }}}), source("late_color")]),
-    el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460),
-      numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120), el("label", {}, ["Kontrollfenster vor Fristende (Wochen, J109; leer = 4) ", el("input", {type: "number", min: 1, max: 12, value: S_().control_weeks ?? "",
-        on: {input: e => { if (e.target.value) S_().control_weeks = Number(e.target.value); else delete S_().control_weeks; changed(); }}}), source("control_weeks")])])]);
+      el("input", {type: "text", maxlength: 20, value: s.late_color ?? "", on: {input: e => { s.late_color = e.target.value.trim(); changed(); }}}), source("late_color")])];
 }
-
+function searchFields() {
+  return el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460)]);
+}
+function holdFields() {
+  return el("div", {class: "row"}, [numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120), el("label", {}, ["Kontrollfenster vor Fristende (Wochen, J109; leer = 4) ", el("input", {type: "number", min: 1, max: 12, value: S_().control_weeks ?? "",
+    on: {input: e => { if (e.target.value) S_().control_weeks = Number(e.target.value); else delete S_().control_weeks; changed(); }}}), source("control_weeks")])]);
+}
 function renderCalendars() {
   const s = S_();
   s.calendars = s.calendars || [];
@@ -150,6 +179,11 @@ function renderKinds() {
       el("button", {type: "button", text: "Terminart hinzufügen", on: {click: () => { const v = $("newkind").value.trim().toLowerCase();
         if (!/^[a-z0-9_]{1,20}$/.test(v) || v === "allgemein" || v === "manuell" || s.appointment_types[v]) { note("Kennung: Kleinbuchstaben, Ziffern, _; nicht doppelt.", "error"); return; }
         s.appointment_types[v] = {label: "", free_titles: []}; render(); changed(); }}}), source("appointment_types")]),
+    holdFields()]);
+}
+function renderPregnancy() {
+  const s = S_();
+  return section("Schwangerschaft, Rückfragen und Zusätze", null, [
     el("div", {class: "row"}, [
       el("span", {class: "hint", text: "Schwangerschaft (J69): John sucht nur im Raster der Terminart „Schwangerschaft“; ohne sie vergibt die MFA den Termin. Woche als Woche+Tag, gezählt ab dem ersten Tag der letzten Periode."}),
       el("label", {}, ["frühestens SSW ", el("input", {type: "text", maxlength: 5, size: 5, value: s.pregnancy_from ?? "6+1", on: {input: e => { s.pregnancy_from = e.target.value.trim(); changed(); }}}), source("pregnancy_from")]),
@@ -157,6 +191,16 @@ function renderKinds() {
       el("button", {type: "button", class: "quiet", text: "keine Terminart für Schwangere", on: {click: () => { Object.values(s.appointment_types).forEach(x => delete x.pregnancy); render(); changed(); }}})]),
     el("label", {}, ["Satz im Entwurf bei medizinischen Fragen (J69; John beantwortet sie nie; leer = Vorgabe) ",
       el("input", {type: "text", maxlength: 300, size: 80, placeholder: "Ihre Fragen besprechen wir gern mit Ihnen persönlich, beim Rückruf oder beim Termin.", value: s.medical_reply || "", on: {input: e => { s.medical_reply = e.target.value; changed(); }}}), source("medical_reply")]),
+    el("label", {}, ["Infolink Schwangerschaft (J70; steht im Entwurf bei Schwangerschaft und einer Frage zu Verhalten, Ernährung oder Sport; leer = kein Link) ",
+      el("input", {type: "url", maxlength: 300, size: 80, value: s.pregnancy_info_url || "", on: {input: e => { s.pregnancy_info_url = e.target.value.trim(); changed(); }}}), source("pregnancy_info_url")]),
+    el("label", {}, ["Satz mit Infolink ({link} steht für die Adresse; leer = Vorgabe) ",
+      el("input", {type: "text", maxlength: 400, size: 80, placeholder: "Allgemeine Informationen zu Ernährung und Bewegung in der Schwangerschaft finden Sie beim Netzwerk Gesund ins Leben: {link}. Ihre persönlichen Fragen besprechen wir gern mit Ihnen beim Termin.", value: s.pregnancy_info_text || "", on: {input: e => { s.pregnancy_info_text = e.target.value; changed(); }}}), source("pregnancy_info_text")]),
+    el("label", {}, ["Doppeltermin, wenn die Mail einen dieser Zusätze nennt (J64; je Zeile ein Wort, z. B. Brustultraschall; leer = nie) ", source("double_extras"),
+      el("textarea", {rows: 3, on: {input: e => { s.double_extras = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.double_extras || []).join("\n"))])]);
+}
+function renderCalendarWork() {
+  const s = S_();
+  return section("Suche und Kalenderkopie", null, [searchFields(),
     el("div", {class: "row"}, [
       el("label", {}, ["Kalenderkopie im Arbeitsspeicher (J78) ",
         el("select", {on: {change: e => { s.calendar_copy = e.target.value; changed(); }}}, [
@@ -164,23 +208,65 @@ function renderKinds() {
           .map(([v, t]) => el("option", {value: v, selected: (s.calendar_copy || "an") === v, text: t}))), source("calendar_copy")]),
       el("label", {}, ["Hintergrundprüfung alle (Minuten) ", el("input", {type: "number", min: 1, max: 15, value: s.background_minutes ?? 2, style: "width:5em",
         on: {input: e => { const m = parseInt(e.target.value, 10); if (m >= 1 && m <= 15) s.background_minutes = m; else delete s.background_minutes; changed(); }}}), source("background_minutes")])]),
-    el("label", {}, [el("input", {type: "checkbox", checked: s.chat_thinking !== false, on: {change: e => { s.chat_thinking = e.target.checked; changed(); }}}),
-      " Denkmodus im Chatfeld (J98; John denkt vor jeder Antwort im Chat nach: versteht mehr, antwortet aber langsamer; Arbeit im Hintergrund immer ohne) ", source("chat_thinking")]),
     el("label", {}, ["Sperrwörter für ganztägige Einträge (J94; ein ganztägiger Eintrag sperrt die Terminsuche in seinem Kalender nur, wenn er eines dieser Wörter enthält; sonst ist er ein Hinweis; eines je Zeile; leer = kein ganztägiger Eintrag sperrt) ", source("day_blocks"),
       el("textarea", {rows: 5, placeholder: "urlaub\ngeschlossen\npraxis zu\nbetriebsferien\nfortbildung\nkongress\nkrank\nabwesend\nnichts eintragen\nkeine termine\nkeine sprechstunde\nfeiertag\nbrückentag",
         on: {input: e => { const w = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); if (w.length) s.day_blocks = w; else delete s.day_blocks; changed(); }}}, (s.day_blocks || []).join("\n"))]),
-    el("label", {}, ["Regelwerk der Praxis (J89; Ordner des Kollektivs in den Dateien des Nextcloud-Kontos von John; leer = aus) ",
-      el("input", {type: "text", maxlength: 200, size: 60, value: s.rules_path ?? ".Kollektive/Praxis/Praxis-Regelwerk", on: {input: e => { s.rules_path = e.target.value.trim(); changed(); }}}), source("rules_path")]),
-    el("label", {}, ["Infolink Schwangerschaft (J70; steht im Entwurf bei Schwangerschaft und einer Frage zu Verhalten, Ernährung oder Sport; leer = kein Link) ",
-      el("input", {type: "url", maxlength: 300, size: 80, value: s.pregnancy_info_url || "", on: {input: e => { s.pregnancy_info_url = e.target.value.trim(); changed(); }}}), source("pregnancy_info_url")]),
-    el("label", {}, ["Satz mit Infolink ({link} steht für die Adresse; leer = Vorgabe) ",
-      el("input", {type: "text", maxlength: 400, size: 80, placeholder: "Allgemeine Informationen zu Ernährung und Bewegung in der Schwangerschaft finden Sie beim Netzwerk Gesund ins Leben: {link}. Ihre persönlichen Fragen besprechen wir gern mit Ihnen beim Termin.", value: s.pregnancy_info_text || "", on: {input: e => { s.pregnancy_info_text = e.target.value; changed(); }}}), source("pregnancy_info_text")]),
-    el("label", {}, ["Doppeltermin, wenn die Mail einen dieser Zusätze nennt (J64; je Zeile ein Wort, z. B. Brustultraschall; leer = nie) ", source("double_extras"),
-      el("textarea", {rows: 3, on: {input: e => { s.double_extras = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.double_extras || []).join("\n"))]),
     el("label", {}, ["Freie Tage zusätzlich zu den bundesweiten Feiertagen (je Zeile JJJJ-MM-TT, jährlich MM-TT) ", source("extra_holidays"),
-      el("textarea", {rows: 3, on: {input: e => { s.extra_holidays = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.extra_holidays || []).join("\n"))])]);
+      el("textarea", {rows: 3, on: {input: e => { s.extra_holidays = e.target.value.split(/\s*\n\s*/).map(x => x.trim()).filter(Boolean); changed(); }}}, (s.extra_holidays || []).join("\n"))]), ...colorFields()]);
 }
-
+function renderSystem() {
+  const s = S_();
+  return section("Betrieb", "Vorschau: John zeigt Vorschläge, reserviert und bucht aber nichts. Live: John reserviert beim Senden und wertet Antworten aus.", [
+    modeField(), mailboxesField(), areaField(), followupField(), privacyField(),
+    el("label", {}, [el("input", {type: "checkbox", checked: s.chat_thinking !== false, on: {change: e => { s.chat_thinking = e.target.checked; changed(); }}}),
+      " Denkmodus im Chatfeld (J98; John denkt vor jeder Antwort im Chat nach: versteht mehr, antwortet aber langsamer; Arbeit im Hintergrund immer ohne) ", source("chat_thinking")]),
+    el("label", {}, ["Regelwerk der Praxis (J89; Ordner des Kollektivs in den Dateien des Nextcloud-Kontos von John; leer = aus) ",
+      el("input", {type: "text", maxlength: 200, size: 60, value: s.rules_path ?? ".Kollektive/Praxis/Praxis-Regelwerk", on: {input: e => { s.rules_path = e.target.value.trim(); changed(); }}}), source("rules_path")])]);
+}
+function renderWaitlist() {
+  return section("Nachrückliste", "Wie John Nachrücker an VisitPlan übergibt. Die Texte der Mails zur Nachrückliste stehen unter Mailvorlagen.", [visitplanField()]);
+}
+// J114 (2): every mail of John as a template. Empty change = default; KI-Hinweis and privacy line always fixed.
+function preview(text) {
+  const sample = (S.texts && S.texts.sample) || {};
+  return String(text).replace(/\{([a-z_]+)\}/g, (m, k) => sample[k] ?? m);
+}
+function renderTemplates() {
+  const s = S_();
+  s.mail_texts = s.mail_texts || {};
+  const T = S.texts || {groups: [], fixed: []};
+  S.open = S.open || new Set();
+  const groups = T.groups.map(g => {
+    const changedCount = g.items.filter(i => i.key in s.mail_texts).length;
+    const box = el("details", {class: "vorlagen", open: S.open.has(g.title), on: {toggle: e => { if (e.target.open) S.open.add(g.title); else S.open.delete(g.title); }}}, [
+      el("summary", {text: g.title + (changedCount ? " · " + changedCount + " geändert" : "")}),
+      g.hint ? el("p", {class: "hint", text: g.hint}) : null,
+      ...g.items.map(i => {
+        const value = i.key in s.mail_texts ? s.mail_texts[i.key] : i.default;
+        const out = el("div", {class: "vorschau", text: preview(value)});
+        const single = /subject$|_link$/.test(i.key);
+        const input = single
+          ? el("input", {type: "text", maxlength: 1500, value, "aria-label": g.title + ": " + i.label, on: {input: e => { set(i, e.target.value, out); }}})
+          : el("textarea", {rows: Math.min(8, Math.max(2, Math.ceil(value.length / 90) + (value.match(/\n/g) || []).length)), "aria-label": g.title + ": " + i.label, on: {input: e => { set(i, e.target.value, out); }}}, value);
+        return el("div", {class: "card vorlage"}, [
+          el("div", {class: "row"}, [el("strong", {text: i.label}), i.key in s.mail_texts ? el("span", {class: "src", text: "geändert"}) : el("span", {class: "src", text: "Standard"}),
+            i.fields.length ? el("span", {class: "hint", text: "Platzhalter: " + i.fields.map(f => "{" + f + "}").join(" ")}) : null,
+            el("button", {type: "button", class: "quiet", text: "Standard", disabled: !(i.key in s.mail_texts), on: {click: () => { delete s.mail_texts[i.key]; render(); changed(); }}})]),
+          input, el("div", {class: "hint", text: "Vorschau mit erfundenen Daten:"}), out]);
+      })]);
+    return box;
+  });
+  function set(i, value, out) {
+    value = value.replace(/\r\n?/g, "\n");
+    if (value === i.default) delete s.mail_texts[i.key]; else s.mail_texts[i.key] = value;
+    out.textContent = preview(value);
+    changed();
+  }
+  return section("Mailvorlagen", "Die Texte, aus denen John seine Mails und die Entwürfe der MFA zusammensetzt. Platzhalter in geschweiften Klammern setzt John ein; jeder Platzhalter des Standardtexts muss bleiben. „Standard“ setzt einen Text zurück. Andere Sprachen übersetzt John aus dem deutschen Text; Englisch bleibt wie im Programm.", [
+    el("div", {class: "card"}, [el("strong", {text: "Immer angehängt, nicht änderbar (KI-Hinweis und Datenschutz, J43, J56)"}),
+      ...T.fixed.map(t => el("div", {class: "vorschau", text: preview(t)}))]),
+    ...groups, el("div", {class: "row"}, [source("mail_texts")])]);
+}
 function renderDoctors() {
   const s = S_();
   s.doctors = s.doctors || [];
@@ -206,21 +292,33 @@ function renderForward() {
     el("div", {class: "row"}, [el("button", {type: "button", text: "Empfänger hinzufügen", on: {click: () => { s.forward_recipients.push({name: "", address: ""}); render(); changed(); }}}), source("forward_recipients")])]);
 }
 
-function renderFooter() {
+function renderActions() {
+  return el("div", {class: "actions sticky"}, [el("button", {type: "button", text: "Prüfen", on: {click: () => run("pruefen")}}),
+    el("button", {type: "button", text: "Speichern", on: {click: () => run("speichern")}}), el("pre", {id: "report"})]);
+}
+function renderServer() {
   const fixed = Object.entries(S.fixed).filter(([, v]) => v).map(([k, v]) => el("li", {text: k + ": " + v}));
   const hist = S.history.slice().reverse().map(h => el("li", {text: new Date(h.at * 1000).toLocaleString("de-DE") + " · " + h.by + " · " + (h.keys.join(", ") || "keine Änderung")}));
   return [
-    el("div", {class: "actions sticky"}, [el("button", {type: "button", text: "Prüfen", on: {click: () => run("pruefen")}}),
-      el("button", {type: "button", text: "Speichern", on: {click: () => run("speichern")}}), el("pre", {id: "report"})]),
     section("Nur auf dem Server", "Diese Werte stehen in kalender.json und werden hier nicht geändert. Kennwörter und Schlüssel erscheinen nie auf dieser Seite.", [el("ul", {}, fixed)]),
     section("Letzte Änderungen", null, [hist.length ? el("ul", {}, hist) : el("p", {class: "hint", text: "Noch nichts hier gespeichert."})])];
 }
 
 function render() {
   const y = window.scrollY;
-  $("admin").replaceChildren(renderOperation(), renderCalendars(), renderRasters(), renderKinds(), renderDoctors(), renderForward(), ...renderFooter());
+  const views = {
+    kalender: () => [renderCalendars(), renderRasters(), renderCalendarWork()],
+    terminarten: () => [renderKinds(), renderPregnancy()],
+    behandler: () => [renderDoctors()],
+    nachrueckliste: () => [renderWaitlist()],
+    vorlagen: () => [renderTemplates()],
+    system: () => [renderSystem(), renderForward(), ...renderServer()]};
+  const report = $("report") ? $("report").textContent : "";
+  $("admin").replaceChildren(menu(), ...views[page()](), renderActions());
+  $("report").textContent = report;
   window.scrollTo(0, y);
 }
+window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
 
 async function discover() {
   note("Kalender werden aus Nextcloud gelesen …");
@@ -239,7 +337,7 @@ async function run(action) {
 }
 async function load(keep) {
   const r = await api("stand");
-  Object.assign(S, {settings: r.settings, rev: r.rev, sources: r.sources, fixed: r.fixed, history: r.history});
+  Object.assign(S, {settings: r.settings, rev: r.rev, sources: r.sources, fixed: r.fixed, history: r.history, texts: r.texts});
   render();
   if (!keep) note("Geladen. Zum Abgleich mit Nextcloud „Kalender aus Nextcloud lesen“.");
 }

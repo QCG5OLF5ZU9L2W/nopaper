@@ -27,7 +27,12 @@ from mail import HTTP, API, MODEL, FAX_ADDRESS, mailbody
 def settings():
     # The file is the base, what admins set under /johm/admin lies over it (admin.EDITABLE).
     import admin
-    return admin.effective(json.loads((Path(os.environ["CREDENTIALS_DIRECTORY"])/"nc-config").read_text()))
+    cfg=admin.effective(json.loads((Path(os.environ["CREDENTIALS_DIRECTORY"])/"nc-config").read_text()))
+    # J114: the mail templates admins changed, laid over the German texts (only when they changed).
+    # A problem with the texts never blocks the settings; the defaults stay.
+    try:wording.sync(cfg.get("mail_texts") or {})
+    except Exception:pass
+    return cfg
 
 def enabled():
     return bool(boxes.current.get()) and boxes.current.get()["config"]["username"].casefold() in [v.casefold() for v in settings()["mailboxes"]]
@@ -3050,7 +3055,7 @@ def link_changes(db,mailbox,now):
             log_reply(db,msg,now,"Absage per Link: Termin "+when+" freigegeben"+(" · Bestätigung gesendet" if told else " · Bestätigung nicht gesendet – bitte antworten"))
             with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,("KURZFRISTIG FREI: " if soon else "")+"Absage per Link: Termin am "+when+" ("+s.get("doctor",s["label"])+") freigegeben."+(" Nachrücker anrufen." if soon else "")+("" if told else " Die Bestätigung an die Patientin konnte nicht gesendet werden.")))
             text=plain_reply(msg)
-            sentences=[re.escape(w["cx_body"].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words)]+[re.escape(v).replace(re.escape("{when}"),".+") for v in wording.LEGACY["cx_body"]]
+            sentences=[re.escape(w["cx_body"].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.DEFAULT,wording.EN,words)]+[re.escape(v).replace(re.escape("{when}"),".+") for v in wording.LEGACY["cx_body"]]
             rest=" ".join(line for line in text.splitlines() if line.strip() and not SIGNATURE.match(line.strip()) and not any(re.fullmatch(x,line.strip(),re.I) for x in sentences))
             if told and not has_attachment(msg) and not MORE.search(rest) and len(rest)<=160:
                 file_done(c,drafts,uid,"Absage per Link")
@@ -3852,7 +3857,7 @@ def norm_sms(s):
 
 def ai_text(words,key):
     """J43 texts. Confirmations of offers made before 0.7.0 lack them: German if the offer was German, else English."""
-    return words.get(key) or (wording.DE if words.get("bye")==wording.DE["bye"] else wording.EN)[key]
+    return words.get(key) or (wording.DE if words.get("bye") in (wording.DE["bye"],wording.DEFAULT["bye"]) else wording.EN)[key]
 
 def ai_block(words):
     """J43: who wrote the mail, before the closing. J56: local processing, legal basis and the privacy notice (setting
