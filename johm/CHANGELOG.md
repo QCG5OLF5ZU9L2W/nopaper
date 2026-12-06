@@ -13,6 +13,16 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Knöpfe „Erledigt“ und „Löschen“** (J117, 2026-12-06): an jeder Mail; „Löschen“ verschiebt in den Papierkorb, ohne Rückfrage; Termine und Reservierungen bleiben unberührt.
 - **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
 
+## 0.10.89 (2026-12-06)
+
+VisitPlan als zusätzliche Quelle (J119). Nur offline geprüft (306 Tests), Seiten im Browser mit erfundenen Daten angesehen.
+
+- **Planungsdaten von VisitPlan** ergänzen `/admin`: Behandler mit ihren Kalendern, Terminarten, Schließtage und ganztägige Abwesenheiten der Praxis. Was in `/admin` steht, geht vor; ist VisitPlan nicht erreichbar, arbeitet John mit `/admin` allein.
+- **Ein Terminkalender je Behandler und Jahr:** Prüfen und Speichern lehnen zwei angehakte Terminkalender desselben Behandlers mit überschneidendem Jahr ab. Umgeschaltet wird durch Anhaken und Abhaken.
+- **In VisitPlan-Kalendern entscheidet der Kalender, wem ein Platz gehört**, nicht das Raster.
+- **Seiten:** Kalender aus VisitPlan gekennzeichnet; Behandler aus VisitPlan mit Verknüpfung und „Name in der Kartei“; Terminarten aus VisitPlan nach Versorgungsart gruppiert (`sKV:` zu `KV:`), neue übernehmen, einer Terminart hinzufügen oder ausblenden.
+- **Behoben:** Kürzel mit Doppelpunkt aus VisitPlan („KV:“) wurden zu „KV::“, freie VisitPlan-Plätze damit nie angeboten. Der Prüfbericht zählt freie Plätze jetzt je Kalender statt je Kürzel.
+
 ## 0.10.88 (2026-12-06)
 
 `/admin` mit Menü und Mailvorlagen (J114). Nur offline geprüft (299 Tests), Seite im Browser mit erfundenen Daten angesehen.

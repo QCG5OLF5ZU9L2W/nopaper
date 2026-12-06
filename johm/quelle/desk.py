@@ -982,6 +982,15 @@ async def calendar_worker(app):
     async def run():
         while True:
             catalog=list(boxes.catalog().values())
+            # J119: keep VisitPlan's planning data fresh for the settings (ten minutes cached; errors only logged).
+            for box in catalog:
+                with boxes.use(box):
+                    try:
+                        if not appointments.enabled():continue
+                        import nachruecker
+                        await asyncio.to_thread(nachruecker.planning,appointments.client())
+                    except Exception as e: print("Planungsdaten:",type(e).__name__,flush=True)
+                break
             # J82: the calendar copy is loaded at the start and each night, not at the first mail of the desk.
             try:
                 if appointments.copy_due():
@@ -1108,9 +1117,35 @@ def admin_state():
             "fixed":{"Nextcloud":base.get("calendar_home",""),"Benutzer":base.get("username",""),"Zeitzone":base.get("timezone",""),
                      "Hosts":", ".join(base.get("hosts",[])),"Datei":"/etc/nopaper-mail/kalender.json"}}
 
+def with_visitplan(cfg):
+    """J119: the settings with VisitPlan's planning data laid over them, if it can be read (fresh, for /admin)."""
+    if cfg.get("visitplan_source",True) is False:return cfg
+    import nachruecker
+    try:plan=nachruecker.planning(appointments.client())
+    except Exception:plan=nachruecker.last_plan()
+    return appointments.merge_visitplan(cfg,plan) if plan else cfg
+
+def visitplan_view():
+    """J119: what /admin shows from VisitPlan - practitioners with their calendars, appointment types, closed days.
+    Planning data only, no patient data."""
+    import nachruecker
+    try:plan=nachruecker.planning(appointments.client(),fresh=True)
+    except Exception as error:
+        return {"error":str(error) if isinstance(error,ValueError) else "Planungsdaten von VisitPlan nicht erreichbar ("+type(error).__name__+")."}
+    idents=appointments.vp_idents(plan)
+    names={t.get("id"):t.get("code") for t in plan.get("types") or [] if isinstance(t,dict)}
+    people=[{"id":p["id"],"name":str(p.get("name","")),"types":[names.get(i) for i in p.get("types") or [] if names.get(i)],
+             "calendars":{("" if y is None else str(y)):ident for ident,(q,y) in idents.items() if q is p}}
+            for p in plan.get("practitioners") or [] if isinstance(p,dict) and isinstance(p.get("id"),str)]
+    types=[{"code":str(t.get("code","")),"name":str(t.get("name","")),"duration":t.get("duration"),"color":str(t.get("color",""))}
+           for t in plan.get("types") or [] if isinstance(t,dict) and t.get("code")]
+    closed=len((plan.get("settings") or {}).get("closedDays") or [])
+    return {"practitioners":people,"types":types,"closed":closed,"rev":plan.get("rev")}
+
 def admin_test(values):
     base=admin_base()
     merged=dict(base);merged.update(admin.clean(values if isinstance(values,dict) else {}))
+    merged=with_visitplan(merged)
     password=(Path(os.environ["CREDENTIALS_DIRECTORY"])/"nc-pass").read_text().rstrip("\r\n")
     try:
         return admin.check(merged,password)
@@ -1125,13 +1160,14 @@ async def admin_api(req):
             try:return {"calendars":admin.discover(appointments.client())}
             except OSError:raise ValueError("Nextcloud hat nicht geantwortet.") from None
         value=await asyncio.to_thread(found)
+    elif action=="visitplan" and req.method=="GET":value=await asyncio.to_thread(visitplan_view)
     elif action in ("pruefen","speichern") and req.method=="POST":
         p=await req.json()
         if not isinstance(p,dict):raise ValueError("Ungültige Anfrage.")
         report=await asyncio.to_thread(admin_test,p.get("settings"))
         if action=="pruefen":value={"report":report}
         else:
-            rev,changed=await asyncio.to_thread(admin.save,admin_base(),p.get("settings"),p.get("rev"),req["user"].get("email") or req["user"].get("id",""))
+            rev,changed=await asyncio.to_thread(admin.save,admin_base(),p.get("settings"),p.get("rev"),req["user"].get("email") or req["user"].get("id",""),with_visitplan)
             print("Einstellungen gespeichert:",",".join(changed) or "-",flush=True)
             value={"report":report,"rev":rev,"changed":changed}
     else:raise web.HTTPNotFound()

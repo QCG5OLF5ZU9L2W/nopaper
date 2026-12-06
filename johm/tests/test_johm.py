@@ -751,6 +751,13 @@ class Kalender(unittest.TestCase):
         neu = C.vp_set("Kopf\nName: \nVorname: \nNotiz", {"name": "Muster", "anmerkung": "x"})
         self.assertEqual(neu, "Kopf\nName: Muster\nVorname: \nAnmerkung: x\nNotiz")
 
+    def test_j119_kuerzel_mit_doppelpunkt(self):
+        # VisitPlan führt in der Praxis Kürzel mit Doppelpunkt („KV:“); bis 0.10.88 wurde daraus „KV::“.
+        self.eintrag("UID:vp-1", "DTSTART:20270204T101500", "DTEND:20270204T103000", "SUMMARY:KV:", "X-VISITPLAN-KIND:slot",
+                     "X-VISITPLAN-STATE:free", "X-VISITPLAN-TYPE:KV:", "DESCRIPTION:" + self.VORLAGE)
+        ev = self.ereignis()
+        self.assertEqual((C.vp_code(ev), C.vp_title(ev), C.vp_free(ev)), ("KV", "KV:", True))
+
     def test_visitplan_frei_belegt_und_was_john_nie_als_platz_liest(self):
         self.visitplan()
         ev = self.ereignis()
@@ -4482,6 +4489,118 @@ class Mailvorlagen(unittest.TestCase):
         W.sync({"bye": "Herzliche Grüße\nIhr Praxisteam"})
         alt = {k: W.DEFAULT[k] for k in ("bye",)}
         self.assertTrue(W.polite(alt, "Text").startswith(W.DEFAULT["mail_hello"]))
+
+class VisitPlanQuelle(unittest.TestCase):
+    """J119: VisitPlan als zusätzliche Quelle, ein Terminkalender je Behandler und Jahr; nur erfundene Daten."""
+
+    PLAN = {"version": 1, "rev": 7,
+            "settings": {"closedDays": [{"date": "2027-05-07", "label": "Brückentag"}]},
+            "types": [{"id": "t1", "code": "KV:", "name": "Gyn-Termin", "duration": 15}, {"id": "t2", "code": "sKV:", "name": "Gyn-Termin_X", "duration": 15}],
+            "practitioners": [{"id": "p1", "name": "Dr. Erika Beispiel", "calendarMode": "yearly", "calendars": {"2027": "anna/visitplan-p1-2027"}, "types": ["t1"]},
+                              {"id": "p2", "name": "Dr. Max Neu", "calendarMode": "fixed", "calendar": "max/sprechzeiten", "calendars": {}, "types": ["t1", "t2"]}],
+            "vacations": [{"practitionerId": "", "from": "2027-08-02", "to": "2027-08-03", "allDay": True},
+                          {"practitionerId": "p1", "from": "2027-09-01", "to": "2027-09-01", "allDay": True}]}
+
+    def setUp(self):
+        import admin
+        self.A, self.admin = A, admin
+        self.cfg = json.loads(json.dumps(CFG))
+        self.cfg["calendars"] = [{"path": "termine_a", "label": "A", "year": 2026}, {"path": "termine_b", "label": "B"},
+                                 {"path": "visitplan-p1-2027_shared_by_anna", "label": "EB", "year": 2027},
+                                 {"path": "sprechzeiten_shared_by_max", "label": "MN"},
+                                 {"path": "personal", "label": "Sperrhinweise", "blocks_only": True}]
+
+    def test_zusammenfuehren_behandler_kalender_sperrtage(self):
+        cfg = dict(self.cfg, visitplan_links={"p1": "Dr. Beispiel"})
+        neu = self.A.merge_visitplan(cfg, self.PLAN)
+        self.assertEqual(neu["calendar_owner"], {"EB": "Dr. Beispiel", "MN": "Dr. Max Neu"})
+        beispiel = [d for d in neu["doctors"] if d["name"] == "Dr. Beispiel"][0]
+        self.assertEqual(beispiel["calendars"], ["A", "EB"])                                   # verknüpft: alt und neu zusammen
+        self.assertIn({"name": "Dr. Max Neu", "rasters": [], "calendars": ["MN"]}, neu["doctors"])  # ohne Verknüpfung: eigener Behandler
+        self.assertTrue({"2027-05-07", "2027-08-02", "2027-08-03"} <= set(neu["extra_holidays"]))
+        self.assertNotIn("2027-09-01", neu["extra_holidays"])                                   # Abwesenheit eines Behandlers sperrt nicht die Praxis
+        self.assertNotIn("calendar_owner", self.cfg)                                            # Einstellungen bleiben unverändert
+        # Im VisitPlan-Kalender entscheidet der Kalender, auch wenn das Raster einer anderen Ärztin gehört.
+        self.assertEqual(self.A.doctor_of(neu, "stermin:", "EB"), "Dr. Beispiel")
+        self.assertEqual(self.A.doctor_of(neu, "stermin:", "B"), "Dr. Muster")
+
+    def test_ein_terminkalender_je_behandler_und_jahr(self):
+        H = self.admin.highlander
+        cfg = self.A.merge_visitplan(dict(self.cfg, visitplan_links={"p1": "Dr. Beispiel"}), self.PLAN)
+        self.assertTrue(H(cfg))                                                                  # A 2026 und EB 2027: verschiedene Jahre
+        alt = dict(cfg, calendars=cfg["calendars"] + [{"path": "alt_2027", "label": "A", "year": 2027}])
+        with self.assertRaisesRegex(ValueError, "Dr. Beispiel: zwei Terminkalender für 2027 – visitplan-p1-2027_shared_by_anna und alt_2027"):
+            H(alt)
+        ohne_jahr = dict(cfg, calendars=cfg["calendars"] + [{"path": "alt", "label": "A"}])
+        with self.assertRaisesRegex(ValueError, "Es kann nur einen geben"):
+            H(ohne_jahr)                                                                         # „alle“ überschneidet jedes Jahr
+        sperre = dict(cfg, calendars=cfg["calendars"] + [{"path": "alt_2027", "label": "A", "year": 2027, "blocks_only": True}])
+        self.assertTrue(H(sperre))                                                               # Sperrhinweise zählen nicht
+        fremd = json.loads(json.dumps(cfg))
+        fremd["doctors"][1]["calendars"].append("EB")
+        with self.assertRaisesRegex(ValueError, "Kürzel EB gehört zu einem VisitPlan-Kalender"):
+            H(fremd)
+
+    def test_speichern_prueft_mit_visitplan(self):
+        ordner = Path(tempfile.mkdtemp(prefix="johm-vp-"))
+        alt = os.environ.get("STATE_DIRECTORY")
+        os.environ["STATE_DIRECTORY"] = str(ordner)
+        self.addCleanup(lambda: os.environ.__setitem__("STATE_DIRECTORY", alt) if alt else os.environ.pop("STATE_DIRECTORY", None))
+        werte = {k: json.loads(json.dumps(self.cfg[k])) for k in self.admin.EDITABLE if k in self.cfg}
+        werte["calendars"].append({"path": "alt_2027", "label": "A", "year": 2027})
+        werte["visitplan_links"] = {"p1": "Dr. Beispiel"}
+        ohne = self.admin.save(CFG, werte, 0, "a")                                                # ohne Planungsdaten kein Besitzer bekannt
+        self.assertEqual(ohne[0], 1)
+        with self.assertRaisesRegex(ValueError, "Es kann nur einen geben"):
+            self.admin.save(CFG, werte, 1, "a", lambda c: self.A.merge_visitplan(c, self.PLAN))
+
+    def test_pruefung_der_neuen_felder(self):
+        V = self.admin.validate
+        cfg = self.A.merge_visitplan(self.cfg, self.PLAN)
+        self.assertTrue(V(dict(cfg, visitplan_links={"p1": "Dr. Beispiel"}, visitplan_ignored=["MITP"], visitplan_source=False)))
+        for falsch, meldung in (({"visitplan_links": {"p1": "Dr. Niemand"}}, "kein Behandler"),
+                                ({"visitplan_links": {"p 1": ""}}, "ungültig"),
+                                ({"visitplan_ignored": ["zu lang für ein Kürzel"]}, "ungültig"),
+                                ({"visitplan_source": "ja"}, "an oder aus")):
+            with self.assertRaisesRegex(ValueError, meldung):
+                V(dict(cfg, **falsch))
+        lang = json.loads(json.dumps(cfg))
+        lang["doctors"][0]["kartei"] = "x" * 81
+        with self.assertRaisesRegex(ValueError, "Name in der Kartei"):
+            V(lang)
+
+    def test_einstellungen_nehmen_die_zuletzt_gelesenen_planungsdaten(self):
+        import nachruecker
+        alt = dict(nachruecker.LAST)
+        self.addCleanup(lambda: nachruecker.LAST.update(alt))
+        nachruecker.LAST.update(data=None, at=0.0)
+        self.assertNotIn("calendar_owner", self.A.settings())
+        nachruecker.LAST.update(data=self.PLAN, at=time.monotonic())
+        self.assertIn("2027-05-07", self.A.settings()["extra_holidays"])
+        nachruecker.LAST.update(at=time.monotonic() - 7200)                                      # zu alt: nicht verwenden
+        self.assertNotIn("2027-05-07", self.A.settings()["extra_holidays"])
+
+    def test_pruefbericht_zaehlt_je_kalender(self):
+        import caldav_slots
+        class Dav:
+            def __init__(self, cfg, password):
+                self.calendars = {e["path"]: e for e in cfg["calendars"]}
+            def request(self, *a, **k):
+                return (b'<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:propstat><d:prop>'
+                        b'<d:resourcetype><c:calendar/></d:resourcetype><d:current-user-privilege-set><d:privilege><d:write/></d:privilege>'
+                        b'</d:current-user-privilege-set></d:prop></d:propstat></d:response></d:multistatus>', {})
+            def collection(self, key):
+                return key
+            def scan(self, a, b):
+                return [{"cal": "termine_a", "label": "A", "title": "termin:"}] * 3 + [{"cal": "alt_2027", "label": "A", "title": "termin:"}]
+        alt = caldav_slots.DAV
+        caldav_slots.DAV = Dav
+        self.addCleanup(lambda: setattr(caldav_slots, "DAV", alt))
+        cfg = dict(CFG, calendars=[{"path": "termine_a", "label": "A", "year": 2026}, {"path": "alt_2027", "label": "A", "year": 2027},
+                                   {"path": "termine_b", "label": "B"}])
+        zeilen = self.admin.check(cfg, "x")
+        self.assertIn("A (termine_a): 3 freie Plätze in 14 Tagen", zeilen)
+        self.assertIn("A (alt_2027): 1 freie Plätze in 14 Tagen", zeilen)
 
 
 class Absagen(unittest.TestCase):

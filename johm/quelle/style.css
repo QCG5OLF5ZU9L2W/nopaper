@@ -64,3 +64,5 @@
 .admin .vorlage input[type=text]{width:100%}.admin .vorlage textarea{width:100%}
 .admin .vorschau{white-space:pre-wrap;background:#f4f8f6;border-left:3px solid #55998a;padding:6px 10px;margin:.3em 0;font-size:14px}
 .admin button.quiet:disabled{opacity:.4}
+/* J119: VisitPlan in /admin. */
+.admin .vp{font-size:13px;color:#1b6156;font-weight:600}.admin .card.neu{border-color:#e0a400;background:#fffaf0}.admin .hint.warn{color:#8a5a00}

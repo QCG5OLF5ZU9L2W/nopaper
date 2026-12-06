@@ -154,7 +154,8 @@ def vp_code(ev):
     """Kürzel of the appointment type: X-VISITPLAN-TYPE, else read from the title."""
     code=str(ev.get("X-VISITPLAN-TYPE","")).strip()
     if not code:code=str(ev.get("SUMMARY","")).split("·")[-1].split(":")[0].strip()
-    return code
+    # J119: VisitPlan codes may carry the colon of the raster title ("KV:"); John adds it himself (vp_title).
+    return code.rstrip(":").strip()
 
 def vp_free(ev):
     f=vp_fields(ev.get("DESCRIPTION",""))

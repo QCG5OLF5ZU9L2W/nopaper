@@ -32,6 +32,64 @@ def settings():
     # A problem with the texts never blocks the settings; the defaults stay.
     try:wording.sync(cfg.get("mail_texts") or {})
     except Exception:pass
+    # J119: VisitPlan's planning data as an additional source; only what was read last, never a network call here.
+    if cfg.get("visitplan_source",True) is not False:
+        try:
+            import nachruecker
+            plan=nachruecker.last_plan()
+            if plan:cfg=merge_visitplan(cfg,plan)
+        except Exception:pass
+    return cfg
+
+def vp_idents(plan):
+    """J119: calendar id -> (practitioner, year or None) from the planning data ("owner/id" keys)."""
+    out={}
+    for p in plan.get("practitioners") or []:
+        if not isinstance(p,dict) or not isinstance(p.get("id"),str):continue
+        keys=[(p.get("calendar"),None)] if p.get("calendarMode")=="fixed" else []
+        keys+=[(k,int(y)) for y,k in (p.get("calendars") or {}).items() if str(y).isdigit()]
+        for key,year in keys:
+            if isinstance(key,str) and key.count("/")==1 and key.split("/")[1]:
+                out[key.split("/")[1]]=(p,year)
+    return out
+
+def vp_calendar(path,idents):
+    """The practitioner and year of a calendar path of this account, or None (own calendar or shared by the owner)."""
+    for ident,hit in idents.items():
+        if path==ident or path.startswith(ident+"_shared_by_"):return hit
+    return None
+
+def merge_visitplan(cfg,plan):
+    """J119: lay VisitPlan's planning data over the settings. What admins set wins. A ticked VisitPlan calendar belongs
+    to its practitioner (linked to a doctor set by hand, or a doctor of its own) and that calendar decides whose slot
+    it is (calendar_owner). Closed days and all-day absences of the whole practice are added to the free days."""
+    cfg=copy.deepcopy(cfg)
+    links=cfg.get("visitplan_links") or {}
+    idents=vp_idents(plan)
+    docs=cfg.setdefault("doctors",[])
+    names={str(d.get("name","")).strip() for d in docs if isinstance(d,dict)}
+    owners={}
+    for entry in cfg.get("calendars") or []:
+        hit=vp_calendar(str(entry.get("path","")),idents)
+        if not hit or entry.get("blocks_only"):continue
+        p=hit[0]
+        name=links.get(p["id"]) if links.get(p["id"]) in names else str(p.get("name") or p["id"]).strip()
+        doc=next((d for d in docs if isinstance(d,dict) and str(d.get("name","")).strip()==name),None)
+        if doc is None:
+            doc={"name":name,"rasters":[],"calendars":[]};docs.append(doc);names.add(name)
+        if entry["label"] not in doc.setdefault("calendars",[]):doc["calendars"].append(entry["label"])
+        owners[entry["label"]]=name
+    cfg["calendar_owner"]=owners
+    days=set(cfg.get("extra_holidays") or [])
+    settings_=plan.get("settings") or {}
+    for c in settings_.get("closedDays") or []:
+        if isinstance(c,dict) and re.fullmatch(r"\d{4}-\d{2}-\d{2}",str(c.get("date",""))):days.add(c["date"])
+    for v in plan.get("vacations") or []:
+        if not isinstance(v,dict) or v.get("practitionerId") or not v.get("allDay"):continue
+        try:a,b=dt.date.fromisoformat(v["from"]),dt.date.fromisoformat(v["to"])
+        except (KeyError,TypeError,ValueError):continue
+        for n in range(min((b-a).days,366)+1):days.add((a+dt.timedelta(days=n)).isoformat())
+    cfg["extra_holidays"]=sorted(days)
     return cfg
 
 def enabled():
@@ -326,7 +384,10 @@ def doctors(cfg):
              "calendars":set(d.get("calendars",[]))} for d in cfg.get("doctors",[])]
 
 def doctor_of(cfg,raster,label):
-    """Whose slot this is. The raster title decides. The calendar decides only where no raster is assigned."""
+    """Whose slot this is. The raster title decides. The calendar decides only where no raster is assigned.
+    J119: in a VisitPlan calendar the calendar decides, because several practitioners offer the same code."""
+    owner=(cfg.get("calendar_owner") or {}).get(label)
+    if owner:return owner
     found=doctors(cfg)
     for d in found:
         if raster and raster in d["rasters"]:return d["name"]
