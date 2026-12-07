@@ -12,6 +12,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Sprechzeiten beachten** (J116, 2026-12-06): Sprechzeit aus den Rastern im Kalender, Regelwerk als Gegenprobe; Fristen laufen nur in der Sprechzeit; außerhalb der Sprechzeit eine kurze Eingangsbestätigung mit Hinweis für dringende Fälle; Chat nennt die Sprechzeiten und warnt beim Eintragen außerhalb.
 - **Knöpfe „Erledigt“ und „Löschen“** (J117, 2026-12-06): an jeder Mail; „Löschen“ verschiebt in den Papierkorb, ohne Rückfrage; Termine und Reservierungen bleiben unberührt.
 - **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
+- **Schein im Quartal in der Kartei** (J121, 2026-12-07): Spiegel um Quartal des letzten Kassenscheins, gelesene Karte und Versicherungsart erweitern; die Kartei-Karte zeigt „Schein Q4/2026“, „Kein Schein“ oder „Privat“, bei Rezept- und Überweisungswünschen hervorgehoben mit Hinweis für die MFA.
 
 ## 0.10.91 (2026-12-07)
 
