@@ -86,7 +86,19 @@ def planning(dav, fresh=False):
     if not isinstance(data.get("types"), list) or not isinstance(data.get("practitioners"), list):
         raise Fehler(what + ": Terminarten oder Behandler fehlen in der Antwort.")
     _cache[key] = (time.monotonic() + 600, data)
+    # J119: the last good planning data for the settings (appointments.settings), which must not ask the network.
+    LAST.update(data=data, at=time.monotonic())
     return data
+
+
+LAST = {"data": None, "at": 0.0}
+
+
+def last_plan(max_age=3600):
+    """J119: the planning data read last, if not older than max_age seconds; None otherwise. Never asks the network."""
+    if LAST["data"] is not None and time.monotonic() - LAST["at"] <= max_age:
+        return LAST["data"]
+    return None
 
 
 def collections(dav):

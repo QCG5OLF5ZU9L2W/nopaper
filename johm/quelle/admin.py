@@ -15,7 +15,8 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking", "control_weeks", "mail_texts")
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking", "control_weeks", "mail_texts",
+            "visitplan_source", "visitplan_links", "visitplan_ignored")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -165,6 +166,9 @@ def validate(cfg):
             fail(f"Behandler {d['name']}: Raster mit Doppelpunkt angeben.")
         if not set(v.strip() for v in d.get("calendars", [])) <= labels:
             fail(f"Behandler {d['name']}: nur ausgewählte Kalender zuordnen.")
+        # J119: the name of the doctor in the patient file (mirror, E87).
+        if "kartei" in d and not (isinstance(d["kartei"], str) and len(d["kartei"]) <= 80 and not any(ord(ch) < 32 for ch in d["kartei"])):
+            fail(f"Behandler {d['name']}: Name in der Kartei höchstens 80 Zeichen.")
     taken = {}
     for d in doctors:
         for r in d.get("rasters", []):
@@ -201,11 +205,54 @@ def validate(cfg):
     if "mail_texts" in cfg:
         import wording
         wording.check_texts(cfg["mail_texts"])
+    # J119: VisitPlan as an additional source.
+    if not isinstance(cfg.get("visitplan_source", True), bool):
+        fail("VisitPlan als Quelle: an oder aus.")
+    links = cfg.get("visitplan_links", {})
+    if not isinstance(links, dict) or len(links) > 50 or not all(
+            isinstance(k, str) and re.fullmatch(r"[\w-]{1,40}", k) and isinstance(v, str) and len(v) <= 60 for k, v in links.items()):
+        fail("Verknüpfung mit VisitPlan ungültig.")
+    for k, v in links.items():
+        if v and v not in names:
+            fail(f"Verknüpfung mit VisitPlan: „{v}“ ist kein Behandler.")
+    ignored = cfg.get("visitplan_ignored", [])
+    if not isinstance(ignored, list) or len(ignored) > 50 or not all(isinstance(c, str) and re.fullmatch(r"\S{1,16}", c) for c in ignored):
+        fail("Ausgeblendete Terminarten aus VisitPlan ungültig.")
+    highlander(cfg)
     for entry in cfg.get("forward_recipients", []):
         if not isinstance(entry, dict) or not isinstance(entry.get("address"), str) or not ADDRESS.fullmatch(entry["address"].strip()):
             fail("Weiterleiten: ungültige Adresse.")
         if not isinstance(entry.get("name", ""), str) or len(entry.get("name", "")) > 60:
             fail("Weiterleiten: Name zu lang.")
+    return True
+
+
+def highlander(cfg):
+    """J119 (2): one appointment calendar per doctor and year. Whose a calendar is: VisitPlan's practitioner
+    (calendar_owner, after merging), else the doctor it is assigned to, else the calendar's own label. A calendar
+    without a year overlaps every year. Calendars with blocking notes only do not count."""
+    owners = cfg.get("calendar_owner") or {}
+    def owner(entry):
+        label = entry["label"].strip()
+        if label in owners:
+            return owners[label]
+        for d in cfg.get("doctors", []):
+            if isinstance(d, dict) and label in [str(c).strip() for c in d.get("calendars", [])]:
+                return str(d.get("name", "")).strip()
+        return "Kalender " + label
+    slots = [e for e in cfg.get("calendars", []) if isinstance(e, dict) and not e.get("blocks_only")]
+    for i, a in enumerate(slots):
+        for b in slots[i + 1:]:
+            ya, yb = a.get("year"), b.get("year")
+            if owner(a) == owner(b) and (ya is None or yb is None or ya == yb):
+                year = ya or yb
+                fail = f"{owner(a)}: zwei Terminkalender für {year if year else 'dasselbe Jahr'} – {a['path']} und {b['path']}. " \
+                       "Es kann nur einen geben: einen abhaken oder beim alten Kalender das Jahr eintragen."
+                raise ValueError(fail)
+    for label, name in owners.items():
+        for d in cfg.get("doctors", []):
+            if isinstance(d, dict) and str(d.get("name", "")).strip() != name and label in [str(c).strip() for c in d.get("calendars", [])]:
+                raise ValueError(f"Kürzel {label} gehört zu einem VisitPlan-Kalender von {name}, ist aber auch {d['name']} zugeordnet. Anderes Kürzel wählen.")
     return True
 
 
@@ -227,7 +274,7 @@ def clean(values):
     return out
 
 
-def save(base, values, rev, who):
+def save(base, values, rev, who, prepare=None):
     """Validate against the base and write atomically. rev must be the revision the page loaded."""
     current = overlay()
     if rev != current.get("rev", 0):
@@ -235,7 +282,8 @@ def save(base, values, rev, who):
     values = clean(values)
     merged = dict(base)
     merged.update(values)
-    validate(merged)
+    # J119: prepare lays VisitPlan's planning data over the settings, so that the one-calendar rule sees its owners.
+    validate(prepare(merged) if prepare else merged)
     before = current.get("settings", {})
     changed = sorted(k for k in EDITABLE if (k in values) and values.get(k) != before.get(k, base.get(k)))
     history = (current.get("history") or [])[-49:]
@@ -310,14 +358,15 @@ def check(cfg, password, days=14):
             raise ValueError(f"Für den Kalender {key} fehlt das Schreibrecht.")
     now = int(time.time())
     slots = dav.scan(now, now + days * 86400)
-    by_label = {}
+    # J119: counted per calendar, not per label - two calendars with the same label showed the same sum twice.
+    by_cal = {}
     for s in slots:
-        by_label[s["label"]] = by_label.get(s["label"], 0) + 1
+        by_cal[s.get("cal")] = by_cal.get(s.get("cal"), 0) + 1
     for entry in cfg["calendars"]:
         if entry.get("blocks_only"):
             lines.append(f"{entry['label']} ({entry['path']}): nur Sperrhinweise")
         else:
-            lines.append(f"{entry['label']} ({entry['path']}): {by_label.get(entry['label'], 0)} freie Plätze in {days} Tagen")
+            lines.append(f"{entry['label']} ({entry['path']}): {by_cal.get(entry['path'], 0)} freie Plätze in {days} Tagen")
     for kind in cfg["appointment_types"].values():
         wanted = {t.strip().casefold() for t in kind["free_titles"]}
         lines.append(f"Terminart {kind['label']}: {sum(1 for s in slots if s['title'] in wanted)} freie Plätze")

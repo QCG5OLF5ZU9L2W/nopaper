@@ -1,7 +1,7 @@
 "use strict";
 // Settings of the calendar extension. Everything is built with DOM methods; no value is ever put into markup.
 const $ = id => document.getElementById(id);
-const S = {settings: null, rev: 0, sources: {}, fixed: {}, history: [], found: null, dirty: false};
+const S = {settings: null, rev: 0, sources: {}, fixed: {}, history: [], found: null, dirty: false, vp: null};
 
 function el(tag, attrs, kids) {
   const node = document.createElement(tag);
@@ -124,9 +124,14 @@ function renderCalendars() {
     const total = f ? Object.values(f.rasters).reduce((a, b) => a + b, 0) : null;
     rows.push(el("tr", {class: entry ? "" : "off"}, [
       el("td", {}, el("input", {type: "checkbox", checked: !!entry, "aria-label": "Kalender prüfen", on: {change: e => {
-        if (e.target.checked) s.calendars.push({path, label: (f && f.name || path).slice(0, 20)}); else s.calendars = s.calendars.filter(c => c.path !== path);
+        const v = vpCalendar(path);
+        if (e.target.checked) s.calendars.push(v ? Object.assign({path, label: vpLabel(v.p)}, v.year ? {year: Number(v.year)} : {}) : {path, label: (f && f.name || path).slice(0, 20)});
+        else s.calendars = s.calendars.filter(c => c.path !== path);
         render(); changed(); }}})),
-      el("td", {}, [swatch, " ", f ? f.name : path, el("div", {class: "hint", text: path})]),
+      el("td", {}, [swatch, " ", f ? f.name : path, el("div", {class: "hint", text: path}),
+        vpCalendar(path) ? el("div", {class: "vp", text: "VisitPlan: " + vpCalendar(path).p.name + ", " + (vpCalendar(path).year || "alle Jahre")}) : null,
+        entry && vpCalendar(path) && !(s.visitplan_links || {})[vpCalendar(path).p.id] && (s.doctors || []).length
+          ? el("div", {class: "hint warn", text: "Nicht mit einem Behandler verknüpft: Er gilt als eigener Behandler, und die Regel „ein Kalender je Jahr“ sieht seinen alten Kalender nicht. Unter „Ärztinnen und Ärzte“ verknüpfen."}) : null]),
       el("td", {}, entry ? el("input", {type: "text", maxlength: 20, value: entry.label, "aria-label": "Kürzel", on: {input: e => { entry.label = e.target.value; changed(); }}}) : ""),
       el("td", {}, entry ? el("select", {"aria-label": "Art", on: {change: e => { entry.blocks_only = e.target.value === "block"; if (!entry.blocks_only) delete entry.blocks_only; changed(); }}}, [
         el("option", {value: "slots", selected: !entry.blocks_only, text: "Termine"}), el("option", {value: "block", selected: !!entry.blocks_only, text: "nur Sperrhinweise"})]) : ""),
@@ -136,7 +141,8 @@ function renderCalendars() {
       el("td", {text: f ? (f.writable ? "ja" : "nein") : "?"}),
       el("td", {text: total == null ? "?" : String(total)})]));
   }
-  return section("Kalender", "Welche Nextcloud-Kalender John liest. Das Kürzel erscheint in Johns Vorschlägen und dient der Zuordnung zu Behandlern. „Nur Sperrhinweise“: Einträge dort sperren Zeiten, sind aber keine Plätze.", [
+  return section("Kalender", "Welche Nextcloud-Kalender John liest. Das Kürzel erscheint in Johns Vorschlägen und dient der Zuordnung zu Behandlern. „Nur Sperrhinweise“: Einträge dort sperren Zeiten, sind aber keine Plätze. Je Behandler und Jahr darf nur ein Terminkalender angehakt sein (J119): Umschalten auf VisitPlan heißt, den neuen Kalender anhaken und den alten abhaken.", [
+    vpNote(),
     el("div", {class: "row"}, [el("button", {type: "button", text: S.found ? "Erneut aus Nextcloud lesen" : "Kalender aus Nextcloud lesen", on: {click: discover}}), source("calendars")]),
     el("table", {class: "grid"}, [el("thead", {}, el("tr", {}, ["prüfen", "Kalender", "Kürzel", "Art", "Jahr", "Schreibrecht", "freie Raster (8 Wochen)"].map(t => el("th", {text: t})))), el("tbody", {}, rows)])]);
 }
@@ -231,6 +237,101 @@ function preview(text) {
   const sample = (S.texts && S.texts.sample) || {};
   return String(text).replace(/\{([a-z_]+)\}/g, (m, k) => sample[k] ?? m);
 }
+// J119: VisitPlan as an additional source. Its data is only shown; stored here are links and what only John needs.
+function vpIdents() {
+  const out = [];
+  for (const p of (S.vp && S.vp.practitioners) || []) for (const [year, ident] of Object.entries(p.calendars || {})) out.push({p, year, ident});
+  return out;
+}
+function vpCalendar(path) { return vpIdents().find(v => path === v.ident || path.startsWith(v.ident + "_shared_by_")) || null; }
+function vpLabel(p) {
+  const linked = (S_().visitplan_links || {})[p.id];
+  const doc = (S_().doctors || []).find(d => d.name === linked);
+  if (doc && (doc.calendars || []).length) return doc.calendars[0];
+  return p.name.split(/\s+/).filter(w => !/^(dr|prof|med|dipl)\.?$/i.test(w)).map(w => w[0]).join("").toUpperCase().slice(0, 20) || p.id.slice(0, 20);
+}
+function vpNote() {
+  if (!S.vp) return el("p", {class: "hint", text: "VisitPlan: Planungsdaten werden gelesen …"});
+  if (S.vp.error) return el("p", {class: "hint warn", text: "VisitPlan: " + S.vp.error + " John arbeitet mit den Angaben auf dieser Seite."});
+  return el("p", {class: "hint", text: "VisitPlan: " + S.vp.practitioners.length + " Behandler, " + S.vp.types.length + " Terminarten, " + S.vp.closed + (S.vp.closed === 1 ? " Schließtag" : " Schließtage") + " gelesen (zusätzlich zu dieser Seite)."});
+}
+const withColon = c => c.endsWith(":") ? c : c + ":";
+function isVariant(t, b) {
+  return t !== b && /^s[A-Z]/.test(t.code) && (fold(t.code.slice(1)) === fold(b.code) || (b.name && t.name.startsWith(b.name + "_")));
+}
+function vpFamilies() {
+  const types = (S.vp && S.vp.types) || [];
+  const fams = [];
+  for (const t of types) if (!types.some(b => isVariant(t, b))) fams.push({base: t, members: [t]});
+  for (const t of types) { const b = types.find(x => isVariant(t, x)); const f = b && fams.find(x => x.base === b); if (f) f.members.push(t); }
+  return fams;
+}
+function kindsOf(fam) {
+  const codes = fam.members.map(m => fold(withColon(m.code)));
+  return Object.entries(S_().appointment_types || {}).filter(([, k]) => (k.free_titles || []).some(t => codes.includes(fold(t))));
+}
+function addCodes(kind, fam) {
+  const s = S_();
+  s.free_titles = s.free_titles || [];
+  for (const m of fam.members) {
+    const c = withColon(m.code);
+    if (!(kind.free_titles || []).some(x => fold(x) === fold(c))) (kind.free_titles = kind.free_titles || []).push(c);
+    if (!s.free_titles.some(x => fold(x) === fold(c))) s.free_titles.push(c);
+  }
+}
+function renderVpTypes() {
+  const s = S_();
+  if (!S.vp || S.vp.error) return section("Terminarten aus VisitPlan", null, [vpNote()]);
+  s.visitplan_ignored = s.visitplan_ignored || [];
+  const offeredBy = fam => S.vp.practitioners.filter(p => fam.members.some(m => p.types.includes(m.code))).map(p => p.name).join(", ") || "niemand";
+  const fams = vpFamilies();
+  const open = fams.filter(f => !kindsOf(f).length && !s.visitplan_ignored.includes(f.base.code));
+  const kinds = Object.entries(s.appointment_types || {});
+  const rows = fams.map(f => {
+    const mapped = kindsOf(f), hidden = s.visitplan_ignored.includes(f.base.code);
+    const status = mapped.length ? "gehört zu: " + mapped.map(([k, v]) => (v.label || k) + " (" + k + ")").join(", ")
+      : hidden ? "nicht angeboten" : "neu aus VisitPlan, noch nicht zugeordnet – John bietet sie nicht per Mail an";
+    const pick = el("select", {"aria-label": "Terminart wählen"}, kinds.map(([k, v]) => el("option", {value: k, text: (v.label || k) + " (" + k + ")"})));
+    const actions = mapped.length ? [] : hidden
+      ? [el("button", {type: "button", class: "quiet", text: "wieder einblenden", on: {click: () => { s.visitplan_ignored = s.visitplan_ignored.filter(c => c !== f.base.code); render(); changed(); }}})]
+      : [el("button", {type: "button", text: "Als neue Terminart übernehmen", on: {click: () => {
+            let key = (f.base.name || f.base.code).toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 16) || "art";
+            if (key === "allgemein" || key === "manuell") key += "_vp";
+            let n = 2, unique = key; while (s.appointment_types[unique]) unique = key.slice(0, 17) + "_" + n++;
+            s.appointment_types[unique] = {label: (f.base.name || f.base.code).slice(0, 60), free_titles: []};
+            addCodes(s.appointment_types[unique], f); render(); changed(); }}}),
+         kinds.length ? pick : null,
+         kinds.length ? el("button", {type: "button", text: "Zu dieser Terminart hinzufügen", on: {click: () => { addCodes(s.appointment_types[pick.value], f); render(); changed(); }}}) : null,
+         el("button", {type: "button", class: "quiet", text: "nicht anbieten", on: {click: () => { s.visitplan_ignored.push(f.base.code); render(); changed(); }}})];
+    return el("div", {class: "card" + (mapped.length || hidden ? "" : " neu")}, [
+      el("div", {class: "row"}, [el("strong", {text: f.members.map(m => m.code).join(" · ")}), el("span", {text: f.base.name || ""}),
+        f.base.duration ? el("span", {class: "hint", text: f.base.duration + " Minuten"}) : null,
+        el("span", {class: "hint", text: "angeboten von: " + offeredBy(f)})]),
+      el("div", {class: "hint", text: status}), actions.length ? el("div", {class: "row"}, actions) : null]);
+  });
+  return section("Terminarten aus VisitPlan", "Kürzel, Name und Dauer kommen aus VisitPlan. Varianten mit vorangestelltem „s“ gehören zur selben Versorgungsart (J119). Jede Art gehört zu einer oder mehreren Terminarten unten; erst dann bietet John sie per Mail an." +
+    (open.length ? " " + open.length + " noch nicht zugeordnet." : ""), rows);
+}
+function renderVpDoctors() {
+  const s = S_();
+  if (!S.vp || S.vp.error) return section("Behandler aus VisitPlan", null, [vpNote()]);
+  s.visitplan_links = s.visitplan_links || {};
+  const names = (s.doctors || []).map(d => d.name).filter(Boolean);
+  return section("Behandler aus VisitPlan", "Name, Kalender und Terminarten kommen aus VisitPlan. Verknüpft mit einem Behandler unten gelten alte und neue Kalender als eine Person; ohne Verknüpfung ist er ein eigener Behandler.",
+    S.vp.practitioners.map(p => el("div", {class: "card"}, [
+      el("div", {class: "row"}, [el("strong", {text: p.name}),
+        el("label", {}, ["entspricht ", el("select", {on: {change: e => { if (e.target.value) s.visitplan_links[p.id] = e.target.value; else delete s.visitplan_links[p.id]; changed(); }}},
+          [el("option", {value: "", text: "(eigener Behandler)", selected: !s.visitplan_links[p.id]}), ...names.map(n => el("option", {value: n, text: n, selected: s.visitplan_links[p.id] === n}))])])]),
+      el("div", {class: "hint", text: "Kalender: " + (Object.entries(p.calendars).map(([y, c]) => (y || "alle Jahre") + ": " + c).join(", ") || "noch keiner")}),
+      el("div", {class: "hint", text: "Terminarten: " + (p.types.join(" · ") || "keine")}),
+      ...(() => {
+        if (s.visitplan_links[p.id]) return [];
+        const last = w => fold(String(w).trim().split(/\s+/).pop() || "");
+        const same = names.filter(n => last(n) === last(p.name));
+        return same.length === 1 ? [el("div", {class: "row"}, [el("span", {class: "hint warn", text: "Vorschlag: " + same[0]}),
+          el("button", {type: "button", text: "verknüpfen", on: {click: () => { s.visitplan_links[p.id] = same[0]; render(); changed(); }}})])] : [];
+      })()])));
+}
 function renderTemplates() {
   const s = S_();
   s.mail_texts = s.mail_texts || {};
@@ -272,9 +373,11 @@ function renderDoctors() {
   s.doctors = s.doctors || [];
   const labels = (s.calendars || []).map(c => c.label);
   const list = rasters();
-  return section("Behandler", "Wem ein Platz gehört, entscheidet sein Raster. Der Kalender zählt nur für Raster, die niemandem zugeordnet sind.", [
+  return section("Behandler", "Wem ein Platz gehört, entscheidet sein Raster. Der Kalender zählt nur für Raster, die niemandem zugeordnet sind. In Kalendern aus VisitPlan entscheidet immer der Kalender (J119).", [
     ...s.doctors.map((d, i) => el("div", {class: "card"}, [
       el("div", {class: "row"}, [el("label", {}, ["Name ", el("input", {type: "text", value: d.name || "", maxlength: 60, on: {input: e => { d.name = e.target.value; changed(); }}})]),
+        el("label", {}, ["Name in der Kartei (J119; wie der Arzt im Praxisverwaltungssystem heißt, z. B. „Muster, Erika“) ", el("input", {type: "text", value: d.kartei || "", maxlength: 80,
+          on: {input: e => { const v = e.target.value.trim(); if (v) d.kartei = v; else delete d.kartei; changed(); }}})]),
         el("button", {type: "button", class: "quiet", text: "entfernen", on: {click: () => { if (confirm("„" + (d.name || "Behandler") + "“ entfernen?")) { s.doctors.splice(i, 1); render(); changed(); } }}})]),
       el("div", {class: "hint", text: "Raster"}), chips(list, d.rasters || [], (t, on) => { d.rasters = (d.rasters || []).filter(x => fold(x) !== fold(t)); if (on) d.rasters.push(t); }, "Raster von " + d.name),
       el("div", {class: "hint", text: "Kalender"}), chips(labels, d.calendars || [], (t, on) => { d.calendars = (d.calendars || []).filter(x => x !== t); if (on) d.calendars.push(t); }, "Kalender von " + d.name)])),
@@ -308,8 +411,8 @@ function render() {
   const y = window.scrollY;
   const views = {
     kalender: () => [renderCalendars(), renderRasters(), renderCalendarWork()],
-    terminarten: () => [renderKinds(), renderPregnancy()],
-    behandler: () => [renderDoctors()],
+    terminarten: () => [renderVpTypes(), renderKinds(), renderPregnancy()],
+    behandler: () => [renderVpDoctors(), renderDoctors()],
     nachrueckliste: () => [renderWaitlist()],
     vorlagen: () => [renderTemplates()],
     system: () => [renderSystem(), renderForward(), ...renderServer()]};
@@ -340,6 +443,7 @@ async function load(keep) {
   Object.assign(S, {settings: r.settings, rev: r.rev, sources: r.sources, fixed: r.fixed, history: r.history, texts: r.texts});
   render();
   if (!keep) note("Geladen. Zum Abgleich mit Nextcloud „Kalender aus Nextcloud lesen“.");
+  if (!keep) api("visitplan").then(v => { S.vp = v; render(); }).catch(e => { S.vp = {error: e.message}; render(); });
 }
 window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
 load().catch(e => note(e.message, "error"));
