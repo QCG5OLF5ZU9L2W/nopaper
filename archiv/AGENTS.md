@@ -52,12 +52,12 @@ Repository der Praxis, nicht hier.
 
 ## 4. Betrieb
 
-- Windows-Rechner mit eingerichtetem Client des Praxisarchivs, 32-Bit-Python (die Bibliotheken des Clients sind 32 Bit).
+- Windows-Rechner mit eingerichtetem Client des Praxisarchivs, 32-Bit-Python (die Bibliotheken des Clients sind 32 Bit), installiert in einem Ordner, den normale Benutzer nicht ändern können (eingerichtet am 2026-12-07); der Dienst startet `python.exe` mit vollem Pfad.
 - Als Windows-Dienst, ohne angemeldeten Benutzer und ohne Dialog. **Geprüft am 2026-12-07** als geplante Aufgabe unter SYSTEM: Anmeldung am Praxisarchiv, Datenbankabfragen und Erreichbarkeit des Dokumentservers gelingen ohne angemeldeten Benutzer. Ebenso geprüft: das Holen einer Datei unter SYSTEM. Dabei lag die Kopie des Clients (A8) in einem anderen Unterordner seines Zwischenspeichers als beim angemeldeten Benutzer; der Dienst vergleicht deshalb den ganzen Zwischenspeicher vor und nach dem Holen.
 - HTTPS mit dem Let's-Encrypt-Zertifikat des Remotedesktop-Servers (A16); der Dienst lauscht nur auf der Adresse im Netz der Nutzer.
 
 ## 5. Offen
 
-1. Python für den Dienst unabhängig von einem Benutzerprofil installieren (für alle Benutzer).
+1. Name, den das Zertifikat abdeckt, und seine Auflösung bei den Nutzern (A16).
 
 Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16), Port und Laufzeit der Token (A18), Namen der Arten (A19), Gültigkeit der Kennungen (A20).
