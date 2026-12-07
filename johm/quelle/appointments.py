@@ -105,6 +105,8 @@ def journal():
     db.execute("""CREATE TABLE IF NOT EXISTS offer(code TEXT PRIMARY KEY,source TEXT,slot TEXT,label TEXT,
         name TEXT, recipient TEXT, mid TEXT, created INTEGER, deadline INTEGER, state TEXT, fingerprint TEXT)""")
     db.execute("CREATE TABLE IF NOT EXISTS reply_done(key TEXT PRIMARY KEY, seen INTEGER)")
+    # J113 (8): a further round allowed by staff for one dialogue (the first offer mail); only account and time.
+    db.execute("CREATE TABLE IF NOT EXISTS round_extra(root TEXT PRIMARY KEY, extra INTEGER, account TEXT, at INTEGER)")
     db.execute("CREATE TABLE IF NOT EXISTS notice(at INTEGER, text TEXT)")
     # A move whose existing appointment was released when the offer went out. Only the time of that appointment.
     db.execute("CREATE TABLE IF NOT EXISTS moved(source TEXT, old_when TEXT, at INTEGER, done INTEGER)")
@@ -1641,31 +1643,52 @@ def thread_offers(ctx,cfg):
             except (TypeError,ValueError):pass
     return sorted((g for g in groups.values() if g["slots"]),key=lambda g:g["created"])
 
-def apply_rounds(cfg,wants,groups):
-    """J113 (3)-(7), (9): which round the coming offer is, and what follows from it for the wishes. Round 1 without an
-    earlier offer. A new request without its own occasion takes the occasion of the earlier offer; a different occasion
-    starts the count anew. From round 2 on no doctor is bound and the period grows (setting round_weeks, default 4);
-    round 3 searches up to the limit for staff; after the last round (setting rounds, default 3) John proposes nothing.
-    Logged: only the round."""
-    limit=int(cfg.get("rounds",3));weeks=int(cfg.get("round_weeks",4))
-    out={"n":1,"max":limit,"weeks":weeks,"closed":False,"offered":0}
-    if not groups:return out
+def apply_rounds(cfg,wants,groups,home="",reasons=(),extra=0,today=None):
+    """J113 (1)-(9): which round the coming offer is, and what follows from it for the wishes. Round 1 without an
+    earlier offer, bound to the treating doctor from the file (home) when the mail names none. A new request without its
+    own occasion takes the occasion of the earlier offer; a different occasion starts the count anew. From round 2 on no
+    doctor is bound and the period grows (setting round_weeks, default 4); round 3 searches up to the limit for staff;
+    after the last round (setting rounds, default 3, plus rounds staff allowed) John proposes nothing. Fixed reasons of a
+    decline by link (J113 (2)) narrow the next search. Logged: only the round."""
+    limit=int(cfg.get("rounds",3))+int(extra or 0);weeks=int(cfg.get("round_weeks",4))
+    out={"n":1,"max":limit,"weeks":weeks,"closed":False,"offered":0,"reasons":sorted(reasons),"home":""}
     known=kinds(cfg)
-    earlier={s.get("kind") for s in groups[-1]["slots"] if s.get("kind")}
-    earlier=next(iter(earlier)) if len(earlier)==1 else ""
     movable=[w for w in wants if w["action"]=="neu" and not w.get("pregnant") and not w.get("preg")]
-    if not movable:return out
+    if groups and reasons and not movable and not any(w["action"] in NOSEARCH for w in wants):
+        # A decline by link with a reason is a request for new slots, also when the reading found none.
+        wants.append(dict(blank_wish("Absenderin"),windows=[],exceptions={},extras=[],waitlist_quote="",more=True,said={"day":0,"month":0,"from":"","to":""}))
+        movable=wants[-1:]
+    earlier=""
+    if groups:
+        kinds_seen={s.get("kind") for s in groups[-1]["slots"] if s.get("kind")}
+        earlier=next(iter(kinds_seen)) if len(kinds_seen)==1 else ""
+    n=1
+    if groups and movable:
+        n=len(groups)+1
+        for w in movable:
+            if w["kind"] in ("allgemein",ALL) and earlier and (earlier in known or earlier==ALL) and earlier!=w["kind"]:
+                w["kind"]=earlier
+                w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"Anlass aus dem früheren Angebot"
+            elif earlier and w["kind"] not in ("allgemein",ALL,"manuell",earlier):
+                # J113 (9): another occasion is another request; the count starts anew.
+                n=1
+                break
+    out.update(n=n,offered=sum(len(g["slots"]) for g in groups) if n>1 else 0,closed=n>limit)
+    if n==1:
+        # J113 (1): round 1 with the treating doctor from the file, if the mail names no doctor; "another doctor is fine"
+        # lifts it. Staff's own search replaces it (J16).
+        if home and "AA" not in reasons:
+            for w in movable:
+                if w.get("doctors") or w.get("staff") or w["kind"]=="manuell" or known.get(w["kind"],{}).get("urgent"):continue
+                w["doctors"]=[home];w["home"]=home
+                w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"Stammbehandlung laut Kartei: "+home
+            out["home"]=home if any(w.get("home") for w in movable) else ""
+        for w in movable:
+            w["round"]=1;w["last_round"]=limit<=1
+        if groups:apply_reasons(wants,movable,groups,reasons,today)
+        return out
     for w in movable:
-        if w["kind"] in ("allgemein",ALL) and earlier and (earlier in known or earlier==ALL) and earlier!=w["kind"]:
-            w["kind"]=earlier
-            w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"Anlass aus dem früheren Angebot"
-        elif earlier and w["kind"] not in ("allgemein",ALL,"manuell",earlier):
-            # J113 (9): another occasion is another request; the count starts anew.
-            return out
-    n=len(groups)+1
-    out.update(n=n,offered=sum(len(g["slots"]) for g in groups),closed=n>limit)
-    for w in movable:
-        w["round"]=n
+        w["round"]=n;w["last_round"]=n>=limit
         if out["closed"]:
             # J113 (7): no more proposals by John; the own search of staff stays possible (J16).
             w["kind"]="manuell";w["closed"]=True
@@ -1676,8 +1699,90 @@ def apply_rounds(cfg,wants,groups):
         if w.get("date_to"):
             w["date_to"]="" if n>=3 else (dt.date.fromisoformat(w["date_to"])+dt.timedelta(weeks=weeks)).isoformat()
         w["hint"]=(w["hint"]+" · " if w["hint"] else "")+f"Runde {n} von {limit}: alle Ärztinnen und Ärzte, Zeitraum erweitert"
-    print(f"Runden: Runde {n} von {limit}"+(" · abgeschlossen" if out["closed"] else ""),flush=True)
+    if not out["closed"]:apply_reasons(wants,movable,groups,reasons,today)
+    print(f"Runden: Runde {n} von {limit}"+(" · abgeschlossen" if out["closed"] else "")+(" · Grund "+",".join(sorted(reasons)) if reasons else ""),flush=True)
     return out
+
+def apply_reasons(wants,movable,groups,reasons,today=None):
+    """J113 (2): the fixed reasons of a decline by link, without a model: mornings, afternoons, later than the last slot
+    offered, earlier than the first one, any doctor."""
+    if not reasons or not groups:return
+    from zoneinfo import ZoneInfo
+    zone=ZoneInfo(settings_zone())
+    starts=sorted(s["start"] for s in groups[-1]["slots"] if s.get("start"))
+    if not starts:return
+    first=dt.datetime.fromtimestamp(starts[0],zone).date();last=dt.datetime.fromtimestamp(starts[-1],zone).date()
+    today=today or dt.date.today()
+    for w in movable:
+        if w.get("closed"):continue
+        said=[]
+        if "VM" in reasons:w.update({"from":"08:00","to":"12:00"});said.append(NO_REASONS["VM"])
+        elif "NM" in reasons:w.update({"from":"12:00","to":"18:00"});said.append(NO_REASONS["NM"])
+        if "SP" in reasons:
+            w["date_from"]=max(w.get("date_from") or "",(last+dt.timedelta(days=1)).isoformat());said.append(NO_REASONS["SP"])
+        elif "FR" in reasons and first-dt.timedelta(days=1)>=today:
+            w["date_to"]=(first-dt.timedelta(days=1)).isoformat();w["date_from"]="";said.append(NO_REASONS["FR"])
+        if "AA" in reasons:
+            w["doctors"]=[];w.pop("home",None);said.append(NO_REASONS["AA"])
+        if said:w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"Grund per Link: "+", ".join(said)
+
+def settings_zone():
+    try:return settings().get("timezone") or "Europe/Berlin"
+    except Exception:return "Europe/Berlin"
+
+def home_doctor(ctx,cfg):
+    """J113 (1): the doctor of this practice who treats the sure person of this mail in the file (stamm, J110/J120):
+    by the name set for the doctor in /admin ("Name in der Kartei", J119), else by a last name only one doctor has.
+    "" when the file is not sure or not set up."""
+    try:
+        import stamm
+        raw=stamm.sure_person(ctx.get("sender",""),ctx.get("original","")).get("doctor","")
+    except Exception as error:
+        print("Stammbehandlung:",type(error).__name__,flush=True);return ""
+    norm=lambda v:" ".join(stamm.doctor(v).casefold().split())
+    if not raw.strip():return ""
+    for d in cfg.get("doctors",[]):
+        if d.get("kartei") and norm(d["kartei"])==norm(raw):return str(d["name"])
+    last=norm(raw).split()[-1] if norm(raw) else ""
+    hits=[str(d["name"]) for d in cfg.get("doctors",[]) if last and last in re.findall(r"[^\W\d_]+",str(d["name"]).casefold())]
+    return hits[0] if len(hits)==1 else ""
+
+def round_extra(groups):
+    """J113 (8): how many further rounds staff allowed for this dialogue (keyed by its first offer mail)."""
+    if not groups:return 0
+    with contextlib.closing(journal()) as db:
+        row=db.execute("SELECT extra FROM round_extra WHERE root=?",(groups[0]["mid"],)).fetchone()
+    return int(row["extra"]) if row else 0
+
+def allow_round(ctx,account):
+    """J113 (8): staff allow one more round for the dialogue of this mail. Only account and time are noted."""
+    groups=thread_offers(ctx,settings())
+    if not groups:raise ValueError("Zu dieser Mail gibt es keine Terminabstimmung.")
+    account=str(account or "")[:80]
+    with contextlib.closing(journal()) as db:
+        with db:
+            db.execute("INSERT INTO round_extra VALUES(?,1,?,?) ON CONFLICT(root) DO UPDATE SET extra=extra+1,account=excluded.account,at=excluded.at",
+                       (groups[0]["mid"],account,int(time.time())))
+    _searches.clear()  # the next search must see the new limit, not the remembered result
+    print("Runden: weitere Runde erlaubt",flush=True)
+    return {"ok":True}
+
+def spread(options,count=3):
+    """J113 (6): up to three slots spread over the search period, in different weeks where possible: the best ranked
+    slot of the earliest, a middle and the latest week, then other days. The server's order decides within a week."""
+    weeks=[]
+    for o in options:
+        if o["week"] not in weeks:weeks.append(o["week"])
+    weeks.sort()
+    if not weeks:return []
+    chosen=[]
+    for at in sorted({0,len(weeks)//2,len(weeks)-1})[:count]:
+        hit=next(o for o in options if o["week"]==weeks[at])
+        chosen.append(hit)
+    for o in options:
+        if len(chosen)>=count:break
+        if o not in chosen and all(o["date"]!=c["date"] for c in chosen):chosen.append(o)
+    return [o["id"] for o in sorted(chosen,key=lambda o:o["start"] if "start" in o else o["date"])]
 
 def search(ctx,days=None,override=None,double=None,fresh=False):
     """The search for one mail. The same search within two minutes is answered from memory (J73): the chat answer, the
@@ -1735,7 +1840,11 @@ def _search_timed(ctx,days,override,double,dav,watch):
                 if not w.get("date_to") and preg["end"]:w["date_to"]=preg["end"]
     settle_wishes(ctx,dav,wants,int(today.timestamp()))
     # J113: answers to John's offers count as rounds; the occasion comes from the earlier offer.
-    rnd=apply_rounds(dav.cfg,wants,thread_offers(ctx,dav.cfg))
+    groups=thread_offers(ctx,dav.cfg)
+    try:extra=round_extra(groups)
+    except Exception as error:
+        print("Runden:",type(error).__name__,flush=True);extra=0
+    rnd=apply_rounds(dav.cfg,wants,groups,"" if groups else home_doctor(ctx,dav.cfg),no_reasons(ctx.get("subject","")),extra,today.date())
     if rnd["n"]==2:days=min(dav.cfg["max_days_mfa"],days+7*rnd["weeks"])
     elif rnd["n"]>=3:days=dav.cfg["max_days_mfa"]
     watch.lap("Runden")
@@ -1861,6 +1970,10 @@ def _search_timed(ctx,days,override,double,dav,watch):
         per_day=99
         total=400
         titles={v.strip().casefold() for v in (dav.cfg["free_titles"] if w["kind"]==ALL else kinds(dav.cfg)[w["kind"]]["free_titles"])}
+        # J113 (1): the treating doctor binds round 1 only while she has a free slot of this type in the search.
+        if w.get("home") and not any(s["doctor"]==w["home"] and s["title"] in titles for s in slots):
+            w["doctors"]=[];w["hint"]=w["hint"].replace("Stammbehandlung laut Kartei: "+w["home"],"bei der Stammbehandlung ("+w["home"]+") nichts frei – alle Ärztinnen und Ärzte")
+            w.pop("home",None)
         # J64: the second half of a double appointment: same calendar, same doctor, a slot of the same type that begins
         # exactly where the first ends (over all rasters: the same raster).
         follows={(x.get("cal"),x["start"]):x for x in slots}
@@ -1913,6 +2026,8 @@ def _search_timed(ctx,days,override,double,dav,watch):
                                      "doctor":s["doctor"] or s["label"],"raster":raster_label(dav.cfg,s["title"]),"date":start.date().isoformat(),"day":WEEKDAYS[start.weekday()]+start.strftime(" %d.%m."),"time":start.strftime("%H:%M"),
                                      "weekday":start.isoweekday(),"pm":start.hour>=12,"kw":week[1],"week":f"{week[0]}-{week[1]:02d}","color":s.get("color","")})
         w["fallback"]=w["fallback"] and bool(w["options"])
+        # J113 (6): John's suggestion of three slots spread over the period; staff choose.
+        w["spread"]=spread(w["options"])
     planned=getattr(dav,"planned",None)
     for w in wants:
         w["coverage"]=coverage(dav.cfg,w,today.date(),last_day,stop,planned if isinstance(planned,set) else None)
@@ -2495,16 +2610,37 @@ def offer_html(rows,zone,words,contact_in_body,address,patient=""):
     out.append("</ul>")
     decline=mail_link(address,words["no_subject"]+" [NO "+" ".join(r["code"] for r in rows)+"]",wording.polite(words,words["no_body"],"\n",rows[0]["name"] or patient))
     out.append('<p><a href="'+e(decline,quote=True)+'">'+e(words["no_link"])+"</a></p>")
+    # J113 (2): "none fits" with a fixed reason; not in the last round, "another doctor" only in round 1.
+    full=dict(wording.DE,**words)
+    rounds=[json.loads(r["slot"]).get("round") or 1 for r in rows]
+    last=json.loads(rows[0]["slot"]).get("last_round",False)
+    if not last:
+        reasons=[k for k in ("VM","NM","SP","FR","AA") if k!="AA" or max(rounds)==1]
+        items=[]
+        for k in reasons:
+            body=full["no_body_reason"].format(reason=full["no_reason_"+k.lower()])
+            link=mail_link(address,words["no_subject"]+" [NO "+k+" "+" ".join(r["code"] for r in rows)+"]",wording.polite(words,body,"\n",rows[0]["name"] or patient))
+            items.append('<li><a href="'+e(link,quote=True)+'">'+e(full["no_link_"+k.lower()])+"</a></li>")
+        out.append("<p>"+e(full["no_reasons_intro"])+"</p><ul>"+"".join(items)+"</ul>")
     tail=[words["link_hint"],words["how"]]
     if not contact_in_body:tail.append(words["phone"].format(sms_yes="",sms_no=""))
     tail.append(words["expire"])
     out.append("<p>"+"<br>\n".join(e(t) for t in tail)+"</p>")
     return "\n".join(out)
 
+# J113 (2): a decline by link can carry fixed reasons before the codes: VM mornings, NM afternoons, SP later, FR earlier,
+# AA another doctor is fine. Read without a model.
+NO_COMMAND=r"\[(OK|NO)(?:\s*\+?\s*NR)?((?:\s+(?:VM|NM|SP|FR|AA)(?=\s))*)((?:\s+[0-9A-F]{10})+)\s*\]"
+NO_REASONS={"VM":"vormittags","NM":"nachmittags","SP":"später","FR":"früher","AA":"andere Ärztin oder anderer Arzt in Ordnung"}
+
+def no_reasons(subject):
+    """J113 (2): the fixed reasons of a decline by link in the subject, e.g. {"VM","AA"}."""
+    return {r for verb,reasons,_codes in re.findall(NO_COMMAND,str(subject or "")) if verb=="NO" for r in reasons.split()}
+
 def subject_commands(subject):
     """Decisions carried by the subject of a prepared confirmation mail: [OK code] or [NO code code]."""
     found={}
-    for verb,codes in re.findall(r"\[(OK|NO)(?:\s*\+?\s*NR)?((?:\s+[0-9A-F]{10})+)\s*\]",subject):
+    for verb,_reasons,codes in re.findall(NO_COMMAND,subject):
         for code in codes.split():found[code]="?" if found.get(code,verb)!=verb else verb
     return found
 
@@ -2699,7 +2835,7 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                     second=around[ids[1]]
                     if second.get("cal")!=s.get("cal") or second["start"]!=s["end"]:raise ValueError("Doppeltermin nicht mehr zusammenhängend. Bitte Termine neu suchen.")
                     s=dict(s,pair=second)
-                s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],note=notes[p["index"]],
+                s=dict(s,doctor=doctor_of(cfg,s["title"],s["label"]) or s["label"],wish_index=p["index"],kind=w["kind"],note=notes[p["index"]],round=int(w.get("round") or 1),last_round=bool(w.get("last_round")),
                        nr=bool(w.get("waitlist",{}).get("offer")) and p.get("nr") is not False and not w.get("waitlist",{}).get("on_list"),purpose=purposes[str(nr)],phone_mail=mail_phone(ctx.get("original","")),name_mail="" if display_name(msg["To"]) else request_name(w),fields={"name":words["f_name"],"phone":words["f_phone"],"sms":words["f_sms"]},receipt={**{k:words[k] for k in ("subject","hello","bye","booked","missing","moved","cancelled","ai_note","staff_more","sms_ask","name_ask","phone_known","phone_ok","phone_sms","sms_off","cx_link","mv_link","cx_subject","mv_subject","cx_body","mv_body","change_hint","fu_subject","fu_intro","wl_booked","no_offer_subject","no_offer_intro","no_offer_old","no_offer_until","no_offer_keep","no_offer_none","no_ok_link","no_no_link","no_ok_link_new","no_no_link_new","no_ok_done","no_ok_old_freed","no_ok_old_open","no_ok_old_changed","no_expired","no_kept","no_already","no_now","no_none","no_ok_body","no_no_body","months","weekdays","at_time","wl_f_mail","wl_f_sms","wl_f_mobile","wl_subject","wl_end","ok_nr_link","wl_leave_link","wl_no_subject","wl_off") if k in words},"greeting":wording.draft_phrases(lang)["greeting"]})
                 # J64: both halves carry the note; VisitPlan shows which half it is.
                 if s.get("pair"):s["note"]=" · ".join(x for x in (s["note"],"Doppeltermin 1/2") if x)

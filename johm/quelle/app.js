@@ -545,6 +545,12 @@ async function loadCalendar(source,days,override,double){
     if(rnd.n>=2){
       el("calstatus").textContent+=rnd.closed?" Abstimmung abgeschlossen ("+rnd.max+" von "+rnd.max+"): John schlägt keine Termine mehr vor; die eigene Suche bleibt möglich.":" Runde "+rnd.n+" von "+rnd.max+": alle Ärztinnen und Ärzte, Zeitraum erweitert; bisher angeboten: "+rnd.offered+".";
       const ph=result.draftPhrases||{};
+      if(rnd.closed){
+        // J113 (8): staff allow one more round; only account and time are noted.
+        const more=document.createElement("button");more.type="button";more.textContent="Eine weitere Runde erlauben";
+        more.onclick=async()=>{more.disabled=true;try{await api("round-extra",{id:source.id,revision:source.revision});notice("Weitere Runde erlaubt.");loadCalendar(source,days,override,double);}catch(e){notice(e.message);more.disabled=false;}};
+        el("wishes").append(more);
+      }
       if(rnd.closed&&ph.round){
         const b=document.createElement("button");b.type="button";b.textContent="Abschlusstext einsetzen";
         b.onclick=()=>{el("draft").value=[ph.salutation||"",ph.round,ph.contact||"",ph.closing||""].filter(Boolean).join("\n\n");dirty=true;saveKey=null;b.remove();notice("Abschlusstext eingesetzt. Bitte prüfen und senden.");};
@@ -647,16 +653,22 @@ async function loadCalendar(source,days,override,double){
           buttons.get(option.id).push(button);
           return button;
         };
-        // The closest matches first, one per day, in the order the server ranked them.
-        const best=[];
-        for(const option of w.options){
+        // J113 (6): John's three slots spread over the period (different weeks); otherwise the closest, one per day.
+        const spreadIds=w.spread||[];
+        const best=spreadIds.map(id=>w.options.find(o=>o.id===id)).filter(Boolean);
+        if(!best.length)for(const option of w.options){
           if(!best.some(o=>o.date===option.date))best.push(option);
           if(best.length===3)break;
         }
         const bestLabel=document.createElement("p");bestLabel.className="hint";
-        bestLabel.textContent=w.hint?"Am nächsten am Wunsch":"Nächste freie Termine";
+        bestLabel.textContent=spreadIds.length?"Vorschlag von John, über den Zeitraum verteilt":w.hint?"Am nächsten am Wunsch":"Nächste freie Termine";
         const bestRow=document.createElement("div");bestRow.className="slots";
         best.forEach(option=>bestRow.append(chip(option,option.label+(option.minutes?" ("+option.minutes+" Min)":""))));
+        if(spreadIds.length>1){
+          const all=document.createElement("button");all.type="button";all.textContent="Diese "+best.length+" wählen";
+          all.onclick=()=>{for(const option of best)if(!picks.has(option.id))toggle(option);};
+          bestRow.append(all);
+        }
         section.append(bestLabel,bestRow);
         // Filters work on what is already loaded.
         const doctors=[...new Set(w.options.map(o=>o.doctor).filter(Boolean))];

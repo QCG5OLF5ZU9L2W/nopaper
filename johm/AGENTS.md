@@ -290,3 +290,16 @@ Absage oder Auskunft zählt nicht als Runde; nach der letzten Runde gibt es eine
 automatischen Entwurf. **Offen:** J113 (1) Stammbehandlerin in Runde 1, (2) Ablehnung per Klick, (6) Verteilung,
 (8) Knopf für eine weitere Runde; Akut nach der letzten Runde bleibt bei der MFA (keine Vorschläge).
 
+**Nachtrag 2026-12-07 (Rest von J113 gebaut, 0.10.98):** Freigabe des Verantwortlichen „BAU!“ für die vier offenen
+Teile. **(1)** `stamm.sure_person` liefert zusätzlich den Behandler aus dem Spiegel; `appointments.home_doctor` ordnet ihn
+über `doctors[].kartei` (J119), sonst über einen Nachnamen, den genau eine Ärztin trägt; `apply_rounds` bindet Runde 1
+daran (`w["home"]`), außer die Mail nennt eine Ärztin, Akut, „AA“ oder die MFA sucht selbst; ohne freien Platz dieser
+Art bei ihr im Suchzeitraum fällt die Bindung weg (Hinweis an die MFA). **(2) Abweichung von J113 (2):** keine Seite hinter
+dem Link, weil alle Links des Angebots vorbereitete Mails sind (`mailto:`); stattdessen je Grund ein eigener Link mit
+festem Kürzel im Betreff (`[NO VM|NM|SP|FR|AA code …]`, `NO_COMMAND`, `no_reasons`), Wochentage schreibt die Person in
+die vorbereitete Mail (Freitext, J58). Auswertung in `apply_reasons`: VM 08–12 Uhr, NM 12–18 Uhr, SP ab dem Tag nach dem
+letzten angebotenen Termin, FR bis zum Tag vor dem ersten, AA keine Ärztin gebunden. Der Grund wird im Termin-Slot nicht
+gespeichert; protokolliert werden Runde und Kürzel. **(6)** `spread`: früheste, mittlere und späteste Woche, sonst
+weitere Tage; Anzeige als Vorschlag mit Knopf, die MFA wählt. **(8)** Tabelle `round_extra` (erste Angebotsmail des
+Vorgangs, Zahl, Konto-ID aus Open WebUI, Zeit); Knopf „Eine weitere Runde erlauben“; per Chat noch nicht.
+

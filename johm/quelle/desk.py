@@ -594,7 +594,7 @@ async def _route(req,action):
                             "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(lambda:lights(list_mail()))
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
-    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book","history","history-mail") and req.method=="POST":
+    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book","history","history-mail","round-extra") and req.method=="POST":
         p=await req.json()
         item=p["id"]
         if action=="open":
@@ -662,6 +662,17 @@ async def _route(req,action):
             async with write_lock():
                 value=await asyncio.to_thread(booked)
             wake_background()
+        elif action=="round-extra":
+            # J113 (8): staff allow one more round for this dialogue; only account and time are noted.
+            if not appointments.enabled():raise web.HTTPForbidden()
+            account=str((await asyncio.to_thread(identity,req.cookies.get("token",""))).get("id",""))
+            def allowed():
+                with mailbox() as (c,cfg,folder):
+                    ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+                if ctx["revision"]!=p.get("revision"):raise Conflict("Mail inzwischen geändert.")
+                return appointments.allow_round(ctx,account)
+            async with write_lock():
+                value=await asyncio.to_thread(allowed)
         elif action=="chat":value=await asyncio.to_thread(discuss,item,p)
         elif action=="history":value=await asyncio.to_thread(mail_trail,item,p.get("revision"))
         elif action=="history-mail":value=await asyncio.to_thread(trail_mail,item,p.get("revision"),p.get("ref"))
