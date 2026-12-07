@@ -80,6 +80,12 @@ def merge_visitplan(cfg,plan):
         if entry["label"] not in doc.setdefault("calendars",[]):doc["calendars"].append(entry["label"])
         owners[entry["label"]]=name
     cfg["calendar_owner"]=owners
+    # 0.10.100: the colours of VisitPlan's appointment types, by raster ("skv:"), for slots without a colour of their own.
+    colors={}
+    for t in plan.get("types") or []:
+        if isinstance(t,dict) and t.get("code") and re.fullmatch(r"#[0-9a-fA-F]{3,8}|[A-Za-z]{3,30}",str(t.get("color","")).strip()):
+            colors[" ".join(str(t["code"]).strip().rstrip(":").casefold().split())+":"]=str(t["color"]).strip()
+    cfg["type_colors"]=colors
     days=set(cfg.get("extra_holidays") or [])
     settings_=plan.get("settings") or {}
     for c in settings_.get("closedDays") or []:
@@ -1701,6 +1707,8 @@ def apply_rounds(cfg,wants,groups,home="",reasons=(),extra=0,today=None):
             continue
         # J113 (4): from round 2 on every doctor; the period grows, round 3 up to the limit for staff.
         w["doctors"]=[]
+        # J113 (6): the period the person wished stays the place for John's three suggestions.
+        w["wish_to"]=w.get("date_to","")
         if w.get("date_to"):
             w["date_to"]="" if n>=3 else (dt.date.fromisoformat(w["date_to"])+dt.timedelta(weeks=weeks)).isoformat()
         w["hint"]=(w["hint"]+" · " if w["hint"] else "")+f"Runde {n} von {limit}: alle Ärztinnen und Ärzte, Zeitraum erweitert"
@@ -1772,22 +1780,21 @@ def allow_round(ctx,account):
     print("Runden: weitere Runde erlaubt",flush=True)
     return {"ok":True}
 
-def spread(options,count=3):
-    """J113 (6): up to three slots spread over the search period, in different weeks where possible: the best ranked
-    slot of the earliest, a middle and the latest week, then other days. The server's order decides within a week."""
-    weeks=[]
-    for o in options:
-        if o["week"] not in weeks:weeks.append(o["week"])
-    weeks.sort()
-    if not weeks:return []
-    chosen=[]
-    for at in sorted({0,len(weeks)//2,len(weeks)-1})[:count]:
-        hit=next(o for o in options if o["week"]==weeks[at])
-        chosen.append(hit)
-    for o in options:
+def spread(options,count=3,first="",last=""):
+    """J113 (6): up to three slots spread out: within the period the person wished (first..last) when it has enough
+    days, else over the whole search. Different weeks where there are enough (earliest, middle, latest), else different
+    days (first, middle, last). Within a week or day the server's order decides."""
+    inside=[o for o in options if (not first or o["date"]>=first) and (not last or o["date"]<=last)]
+    pool=inside if len({o["date"] for o in inside})>=min(count,len({o["date"] for o in options})) else options
+    if not pool:return []
+    weeks=sorted({o["week"] for o in pool})
+    key,groups=("week",weeks) if len(weeks)>=count else ("date",sorted({o["date"] for o in pool}))
+    picks=sorted({0,len(groups)//2,len(groups)-1}) if len(groups)>=count else list(range(len(groups)))
+    chosen=[next(o for o in pool if o[key]==groups[n]) for n in picks][:count]
+    for o in pool:
         if len(chosen)>=count:break
         if o not in chosen and all(o["date"]!=c["date"] for c in chosen):chosen.append(o)
-    return [o["id"] for o in sorted(chosen,key=lambda o:o["start"] if "start" in o else o["date"])]
+    return [o["id"] for o in sorted(chosen,key=lambda o:(o["date"],str(o.get("start",""))))]
 
 def search(ctx,days=None,override=None,double=None,fresh=False):
     """The search for one mail. The same search within two minutes is answered from memory (J73): the chat answer, the
@@ -2032,7 +2039,7 @@ def _search_timed(ctx,days,override,double,dav,watch):
                                      "weekday":start.isoweekday(),"pm":start.hour>=12,"kw":week[1],"week":f"{week[0]}-{week[1]:02d}","color":s.get("color","")})
         w["fallback"]=w["fallback"] and bool(w["options"])
         # J113 (6): John's suggestion of three slots spread over the period; staff choose.
-        w["spread"]=spread(w["options"])
+        w["spread"]=spread(w["options"],3,w.get("date_from",""),w.get("wish_to",w.get("date_to","")))
     planned=getattr(dav,"planned",None)
     for w in wants:
         w["coverage"]=coverage(dav.cfg,w,today.date(),last_day,stop,planned if isinstance(planned,set) else None)
