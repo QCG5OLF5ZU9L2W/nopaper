@@ -53,11 +53,11 @@ Repository der Praxis, nicht hier.
 ## 4. Betrieb
 
 - Windows-Rechner mit eingerichtetem Client des Praxisarchivs, 32-Bit-Python (die Bibliotheken des Clients sind 32 Bit).
-- Als Windows-Dienst, ohne angemeldeten Benutzer und ohne Dialog. **Noch nicht geprüft**, ob die Anmeldung am Praxisarchiv dann gelingt (Test als geplante Aufgabe unter SYSTEM steht aus).
+- Als Windows-Dienst, ohne angemeldeten Benutzer und ohne Dialog. **Geprüft am 2026-12-07** als geplante Aufgabe unter SYSTEM: Anmeldung am Praxisarchiv, Datenbankabfragen und Erreichbarkeit des Dokumentservers gelingen ohne angemeldeten Benutzer. Noch nicht unter SYSTEM geprüft: das Holen einer Datei.
 - HTTPS mit dem Let's-Encrypt-Zertifikat des Remotedesktop-Servers (A16); der Dienst lauscht nur auf der Adresse im Netz der Nutzer.
 
 ## 5. Offen
 
-1. Anmeldung am Praxisarchiv ohne angemeldeten Benutzer (Test unter SYSTEM, freigegeben am 2026-12-07).
+1. Holen einer Datei unter SYSTEM (die Anmeldung unter SYSTEM gelingt, siehe Abschnitt 4).
 
 Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16), Port und Laufzeit der Token (A18), Namen der Arten (A19), Gültigkeit der Kennungen (A20).
