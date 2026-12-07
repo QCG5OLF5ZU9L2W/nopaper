@@ -16,6 +16,26 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Verlegung mit ausdrücklicher Absage gibt den alten Termin sofort frei** (J122, 2026-12-07): wie eine Absage nach J120 (4); eine Verlegung ohne Absage hält den alten Termin weiter bis zum Senden.
 - **Rezeptwunsch ohne Schein: vollständige Antwort** (J123, 2026-12-07): Vorlage „Rezept ohne Schein“ (Karte im Quartal in der Praxis einlesen lassen, Sprechzeiten); nur bei grüner Kartei, Kasse, ohne medizinische Frage und ohne weiteres Anliegen; kein Wort zur Abgabe durch Dritte.
 
+## 0.10.97 (2026-12-07)
+
+J113 Teile (a) bis (c) gebaut. Nur offline geprüft. Befund am selben Tag: Auf „Leider passt mir keiner davon. Besser
+passen würde mir: der Freitag oder die Woche darauf“ schlug John einen Entwurf mit „… für Sie reserviert“, anderer
+Ärztin ohne Hinweis und Rasterkürzel statt Terminart vor.
+
+- **Der Verlauf zählt:** Eine Antwort auf Johns Angebot (im Mailverlauf oder mit dem Code im Betreff) übernimmt die
+  Terminart aus dem früheren Angebot, wenn sie selbst keine nennt. Die Lesung bekommt die zuletzt angebotenen Termine als
+  Hinweis der Praxis, damit „der Freitag“ oder „die Woche darauf“ sich auf sie bezieht. Schon angebotene Termine werden
+  wie bisher nicht erneut vorgeschlagen.
+- **Runden:** Runde 2 sucht bei allen Ärztinnen und Ärzten mit um vier Wochen erweitertem Zeitraum, Runde 3 bis zur
+  Obergrenze für die MFA. Nach der letzten Runde schlägt John nichts mehr vor; die MFA sieht „Abstimmung abgeschlossen
+  (3 von 3)“ und kann einen Abschlusstext einsetzen; die eigene Suche bleibt. Ein anderer Anlass oder eine Frist von
+  30 Tagen beginnt die Zählung neu. In `/admin` unter Kalender einstellbar (Runden, Wochen, Tage).
+- **Feste Texte:** Ab Runde 2 wird das Angebot nur aus Vorlagen gebaut (Anrede, Liste, Frist, Text der Runde, Gruß); ein
+  vorher vom Sprachmodell geschriebener Entwurf wird nicht verwendet. Die Texte der Runden stehen in `/admin` →
+  Mailvorlagen („Terminabstimmung in Runden“).
+- **Noch nicht:** Ablehnung per Klick mit Grund (J113 (2)), Bindung an die Stammbehandlerin in Runde 1 (J113 (1)),
+  Verteilen der drei Termine über den Zeitraum (J113 (6)), Knopf für eine weitere Runde (J113 (8)).
+
 ## 0.10.96 (2026-12-07)
 
 J125 gebaut. Nur offline geprüft.

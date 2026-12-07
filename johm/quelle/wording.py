@@ -226,6 +226,9 @@ def _draft_phrases(lang):
     if lang.split("-")[0]=="en":
         return {"deadline":"Please confirm your preferred appointment by {deadline} and include the patient’s first and last name in your reply. After that time the offer expires.","greeting":"Dear {name},","offer":"We can offer you the following appointments:","intro":"Hello,\n\nThank you for your appointment request.",
                 "contact":"What phone number can we reach you on? If you would like an appointment reminder by SMS, please include your mobile number and let us know that you would like a text reminder.","closing":"Kind regards,\nYour practice team",
+                "round2":"As none of the appointments offered so far suited you, we have extended the search to all doctors of our practice and to a longer period. This gives more options. So that we can offer all patients appointments soon, we ask you to choose from these suggestions.",
+                "round3":"We have extended the search once more to all doctors and to the whole period we can plan. The appointments from our earlier e-mails may still be free; you can still accept them with the link in that e-mail - they are booked if the slot is still free. We are also glad to put you on our waiting list for earlier appointments. We cannot arrange appointments by e-mail beyond this.",
+                "round_closed":"Thank you for your message. We have already offered you appointments three times. The appointments from our last e-mail may still be free; you can still accept them with the link in that e-mail - they are booked if the slot is still free. We are also glad to put you on our waiting list for earlier appointments. We cannot arrange further appointments by e-mail.",
                 "rezept":"Thank you for your message. For a prescription covered by statutory health insurance, including an e-prescription, your health insurance card has to be read at our practice once every quarter. We do not have it for this quarter yet. Please come to the practice during our consultation hours. After that we will take care of your prescription."}
     return translated(lang,dict(DRAFT_DE))
 
@@ -297,6 +300,10 @@ def addressed(text,lang,address):
 # current German text as before (J24); the English texts stay as written.
 DRAFT_DE={"deadline":"Bitte bestätigen Sie Ihren Wunschtermin bis spätestens {deadline}. Nennen Sie in Ihrer Antwort den Vor- und Nachnamen der Person, für die der Termin bestimmt ist. Nach dieser Frist verfällt das Angebot.","greeting":"Guten Tag {name},","offer":"Folgende Termine können wir Ihnen anbieten:","intro":"Guten Tag,\n\nvielen Dank für Ihre Terminanfrage.",
           "contact":"Unter welcher Telefonnummer können wir Sie für Rückfragen erreichen? Wenn Sie eine Terminerinnerung per SMS wünschen, teilen Sie uns bitte Ihre Mobilnummer mit und geben Sie an, dass wir Sie per SMS erinnern dürfen.","closing":"Freundliche Grüße\nIhr Praxisteam",
+          # J113: the text of rounds 2 and 3 and after the last round (templates, J114).
+          "round2":"Da keiner der bisher angebotenen Termine gepasst hat, haben wir die Suche auf alle Ärztinnen und Ärzte unserer Praxis und einen längeren Zeitraum erweitert. Dadurch bestehen mehr Möglichkeiten. Damit wir allen Patientinnen zeitnah Termine anbieten können, bitten wir Sie, aus diesen Vorschlägen zu wählen.",
+          "round3":"Wir haben die Suche noch einmal auf alle Ärztinnen und Ärzte und den gesamten planbaren Zeitraum erweitert. Die Termine aus unseren früheren Mails können noch frei sein; Sie können sie weiterhin über den Link in der jeweiligen Mail annehmen – gebucht wird, wenn der Platz noch frei ist. Gern nehmen wir Sie auch auf unsere Nachrückliste. Eine weitere Terminabstimmung per Mail ist danach leider nicht möglich.",
+          "round_closed":"vielen Dank für Ihre Nachricht. Wir haben Ihnen bereits dreimal Termine angeboten. Die Termine aus unserer letzten Mail können noch frei sein; Sie können sie weiterhin über den Link in dieser Mail annehmen – gebucht wird, wenn der Platz noch frei ist. Gern nehmen wir Sie auch auf unsere Nachrückliste. Eine weitere Terminabstimmung per Mail ist leider nicht möglich.",
           # J123: complete reply to a prescription wish without the card read this quarter (statutory insurance only).
           "rezept":"vielen Dank für Ihre Nachricht. Für ein Kassenrezept, auch ein E-Rezept, muss Ihre Gesundheitskarte in jedem Quartal einmal bei uns in der Praxis eingelesen werden. Für dieses Quartal liegt sie uns noch nicht vor. Bitte kommen Sie dazu während unserer Sprechzeiten in die Praxis. Danach kümmern wir uns um Ihr Rezept."}
 DEFAULT=dict(DE)
@@ -309,6 +316,8 @@ GROUPS=[
  ("Entwurf der MFA mit Terminliste","Die Antwort, die John der MFA vorschlägt und die sie selbst sendet.",
   [("draft_intro","Anfang ohne bekannten Namen"),("draft_greeting","Anrede mit Namen"),("draft_offer","Satz vor der Terminliste"),
    ("draft_deadline","Frist und Name"),("draft_contact","Frage nach Telefon und SMS"),("draft_closing","Gruß")]),
+ ("Terminabstimmung in Runden","Texte der Angebote ab Runde 2 und nach der letzten Runde (J113). Sie stehen unter der Terminliste; Anrede, Frist und Gruß kommen dazu.",
+  [("draft_round2","Runde 2"),("draft_round3","Runde 3"),("draft_round_closed","Nach der letzten Runde")]),
  ("Rezeptwunsch ohne Schein","Vollständige Antwort, die John der MFA vorschlägt, wenn eine Kassenpatientin ein Rezept möchte und ihre Karte in diesem Quartal noch nicht eingelesen ist (J123). Anrede und Gruß kommen dazu.",
   [("draft_rezept","Karte im Quartal einlesen")]),
  ("Angebot (Mail mit Terminvorschlägen)","Sätze rund um die Terminliste und die Links je Termin.",

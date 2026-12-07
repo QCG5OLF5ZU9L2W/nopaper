@@ -105,8 +105,16 @@ function colorFields() {
     el("label", {}, ["Farbe für Termine mit gemeldeter Verspätung (J63; #RRGGBB oder Farbname, leer = keine; ohne Eintrag orange) ",
       el("input", {type: "text", maxlength: 20, value: s.late_color ?? "", on: {input: e => { s.late_color = e.target.value.trim(); changed(); }}}), source("late_color")])];
 }
+function optionalNumber(text, key, low, high) {
+  return el("label", {}, [text + " ", el("input", {type: "number", min: low, max: high, value: S_()[key] ?? "",
+    on: {input: e => { if (e.target.value) S_()[key] = Number(e.target.value); else delete S_()[key]; changed(); }}}), source(key)]);
+}
 function searchFields() {
-  return el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460)]);
+  return el("div", {}, [el("div", {class: "row"}, [numberField("Suchzeitraum (Tage)", "default_days", 1, 1460), numberField("Obergrenze für die MFA (Tage)", "max_days_mfa", 1, 1460)]),
+    // J113: the appointment dialogue by mail in rounds.
+    el("div", {class: "row"}, [optionalNumber("Runden der Terminabstimmung (J113; leer = 3)", "rounds", 1, 6),
+      optionalNumber("Erweiterung ab Runde 2 (Wochen; leer = 4)", "round_weeks", 1, 26),
+      optionalNumber("Neubeginn der Zählung nach (Tagen; leer = 30)", "round_restart_days", 1, 365)])]);
 }
 function holdFields() {
   return el("div", {class: "row"}, [numberField("Bestätigungsfrist (Stunden)", "hold_hours", 1, 120), el("label", {}, ["Kontrollfenster vor Fristende (Wochen, J109; leer = 4) ", el("input", {type: "number", min: 1, max: 12, value: S_().control_weeks ?? "",

@@ -334,6 +334,8 @@ function applySlots(base,phrases){
   const list=rows.map(r=>(groups.size>1?"["+String(r.index+1)+"] ":"")+"• "+r.label).join("\n");
   draftBlock=list?phrases.offer+"\n"+list+"\n\n"+((earliest()||{}).deadlineLabel||phrases.deadline):"";
   let body=base.trim() || phrases.intro;
+  // J113 (c): from round 2 on the offer is built from the templates only; a draft the model wrote before is not used.
+  if(list && phrases.round && !body.includes(slotToken))body=phrases.intro;
   if(list && phrases.salutation && /^(?:guten tag|hallo|hello|dear sir or madam)[,!]?(?:\n|$)/i.test(body)){
     body=body.replace(/^[^\n]+/,()=>phrases.salutation);
   }
@@ -345,6 +347,8 @@ function applySlots(base,phrases){
     }else body+="\n\n"+slotToken;
   }
   body=body.replace(slotToken,draftBlock).replace(/\n{3,}/g,"\n\n").trim();
+  // J113: the text of the round stands right after the list (outside the list block, so it is sent as written).
+  if(list && phrases.round && !body.includes(phrases.round))body=body.replace(draftBlock,draftBlock+"\n\n"+phrases.round);
   // J69: a medical question gets the sentence of the practice, never an answer.
   if(list && phrases.medical && !body.includes(phrases.medical)){
     if(phrases.contact && body.includes(phrases.contact))body=body.replace(phrases.contact,phrases.medical+"\n\n"+phrases.contact);
@@ -536,6 +540,17 @@ async function loadCalendar(source,days,override,double){
     const onlyLookup=result.wishes.every(w=>w.action==="auskunft");
     const onlyLate=result.wishes.every(w=>w.action==="verspaetet");
     el("calstatus").textContent=onlyLookup?"Frage nach einem bestehenden Termin. Es werden keine freien Plätze gesucht.":onlyLate?"Verspätung erkannt. Der Termin bleibt bestehen; es werden keine neuen Termine gesucht.":onlyCancel?"Absage erkannt. Es werden keine neuen Termine gesucht.":"Suchzeitraum: "+result.days+" Tage. "+(result.live?"Reservierung beim Senden.":"Vorschau · Kalenderbuchung ausgeschaltet.")+(result.skipped?" Bereits angebotene Termine werden nicht erneut vorgeschlagen.":"")+(calOverride?" Suche nach Vorgabe der MFA.":"")+(result.capped?" Gesucht wurden höchstens drei Monate am Stück.":"")+(result.untranslated?" Die Standardtexte ließen sich nicht in die Sprache der Mail übersetzen und stehen auf Englisch.":"");
+    // J113 (10): the round for staff; after the last round the closing text can be put in by button.
+    const rnd=result.round||{};
+    if(rnd.n>=2){
+      el("calstatus").textContent+=rnd.closed?" Abstimmung abgeschlossen ("+rnd.max+" von "+rnd.max+"): John schlägt keine Termine mehr vor; die eigene Suche bleibt möglich.":" Runde "+rnd.n+" von "+rnd.max+": alle Ärztinnen und Ärzte, Zeitraum erweitert; bisher angeboten: "+rnd.offered+".";
+      const ph=result.draftPhrases||{};
+      if(rnd.closed&&ph.round){
+        const b=document.createElement("button");b.type="button";b.textContent="Abschlusstext einsetzen";
+        b.onclick=()=>{el("draft").value=[ph.salutation||"",ph.round,ph.contact||"",ph.closing||""].filter(Boolean).join("\n\n");dirty=true;saveKey=null;b.remove();notice("Abschlusstext eingesetzt. Bitte prüfen und senden.");};
+        el("wishes").append(b);
+      }
+    }
     result.wishes.forEach((w,index)=>{
       const section=document.createElement("div");
       const heading=document.createElement("h4");

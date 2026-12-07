@@ -276,3 +276,17 @@ J115 (1)–(3): `stamm.sure_person` (dieselbe sichere Person wie J120, dazu `SEL
 Nummer im Spiegel statt „Bitte um Telefon und SMS“ nur die Frage nach der SMS (J115 (5)). Offen bleiben J115 (4)–(6):
 Nummer in den Termin übernehmen (bei mehreren eine Mobilnummer), Hinweis „Telefon aus der Kartei übernommen“.
 
+**Nachtrag 2026-12-07 (J113 (a)–(c) gebaut, 0.10.97):** Befund des Verantwortlichen am selben Tag: „die regelen zur
+Abstimmungsmail funktionieren nicht?“ – J113 war entschieden, aber nicht gebaut; Freigabe „bau“ für (a) Verlauf,
+(b) Runden, (c) feste Texte. **Gebaut:** `appointments.thread_offers` (Angebote im Verlauf über `ctx["refs"]` oder Code im
+Betreff, an dieselbe Adresse, nicht älter als `round_restart_days`), `apply_rounds` (Runde, Anlass aus dem früheren Angebot
+bei `allgemein`/`alle`, anderer Anlass beginnt neu, ab Runde 2 `doctors=[]` und `date_to` plus `round_weeks`, Runde 3 ohne
+`date_to` und Suchzeitraum bis `max_days_mfa`, danach `manuell` mit `closed`), `read_text` (Hinweis der Praxis mit den
+zuletzt angebotenen Terminen für die Lesung; in allen Lesestellen, damit Wünsche und Indizes gleich bleiben), Vorlagen
+`round2`, `round3`, `round_closed` (`/admin` → Mailvorlagen), Einstellungen `rounds` (3), `round_weeks` (4),
+`round_restart_days` (30). **Entscheidungen beim Bau** (offene Punkte von J113): Erweiterung 4 Wochen, Neubeginn nach
+30 Tagen (die Vorschläge aus J113); „anderes Anliegen“ = eine andere ausdrücklich gelesene Terminart; eine Verlegung,
+Absage oder Auskunft zählt nicht als Runde; nach der letzten Runde gibt es einen Abschlusstext per Knopf, keinen
+automatischen Entwurf. **Offen:** J113 (1) Stammbehandlerin in Runde 1, (2) Ablehnung per Klick, (6) Verteilung,
+(8) Knopf für eine weitere Runde; Akut nach der letzten Runde bleibt bei der MFA (keine Vorschläge).
+

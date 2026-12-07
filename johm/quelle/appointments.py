@@ -430,7 +430,7 @@ def warm(ctx):
     if not enabled():return
     from zoneinfo import ZoneInfo
     cfg=settings()
-    read=ctx["subject"]+"\n"+(info["translation"] or ctx["original"])
+    read=read_text(ctx,info,cfg)
     wishes(read,dt.datetime.now(ZoneInfo(cfg["timezone"])),cfg,info.get("appointment")!="none")
 
 def wish_key(text,today,cfg,hinted=False):
@@ -442,7 +442,7 @@ def remembered_name(ctx,info):
     if not enabled():return ""
     from zoneinfo import ZoneInfo
     cfg=settings()
-    read=ctx["subject"]+"\n"+(info.get("translation") or ctx["original"])
+    read=read_text(ctx,dict(info,translation=info.get("translation")),cfg)
     hit=_wishes.get(wish_key(read,dt.datetime.now(ZoneInfo(cfg["timezone"])),cfg,info.get("appointment")!="none"))
     if not hit or hit[0]<=time.monotonic():return ""
     return next((request_name(w) for w in json.loads(hit[1])["wishes"] if request_name(w)),"")
@@ -503,6 +503,9 @@ aktion: neu für einen neuen Termin, verschieben für die Verlegung oder das Vor
 absagen für die Absage, verspaetet, wenn die Person zu einem bestehenden Termin kommt, aber später (Stau, Verspätung),
 auskunft, wenn die Person nur wissen will, wann, ob oder bei wem sie schon einen Termin hat.
 Ein bestehender Termin, der nur erwähnt wird, ist kein Eintrag.
+Ein Absatz am Ende, der mit „[Hinweis der Praxis“ beginnt, stammt von der Praxis, nicht von der Person: Er nennt die zuvor
+angebotenen Termine. Relative Angaben der Person („der Freitag“, „die Woche darauf“, „einen Tag später“) beziehen sich auf
+diese Termine; setze daraus tag/monat oder datum_von/datum_bis. Die angebotenen Termine selbst sind kein Zeitwunsch.
 Lehnt die Person angebotene Termine ab, ohne den Terminwunsch aufzugeben (Beispiel: „Beide Termine passen leider nicht“),
 ist das ein Eintrag mit aktion neu. Die Art ergibt sich dann aus dem zitierten Angebot. Die abgelehnten oder nur im
 zitierten Verlauf genannten Zeiten sind kein Zeitwunsch.
@@ -1342,7 +1345,7 @@ def mark_late_choice(ctx,index,choice):
     if dav.cfg["mode"]!="live":raise ValueError("Vorschau aktiv. Änderungen im Kalender sind ausgeschaltet.")
     today=dt.datetime.now(dav.zone)
     info=reading.analyse(ctx)
-    wants=wishes(ctx["subject"]+"\n"+(info["translation"] or ctx["original"]),today,dav.cfg,info.get("appointment")!="none")
+    wants=wishes(read_text(ctx,info,dav.cfg),today,dav.cfg,info.get("appointment")!="none")
     if type(index) is not int or not 0<=index<len(wants) or wants[index]["action"]!="verspaetet" or not isinstance(choice,str):
         raise ValueError("Verspätung nicht mehr eindeutig. Bitte die Mail neu öffnen.")
     now=int(today.timestamp())
@@ -1602,6 +1605,80 @@ def preload_copy():
     client().preload()
     print(f"Kalenderkopie vorab geladen: {int((time.monotonic()-began)*1000)} ms",flush=True)
 
+def read_text(ctx,info,cfg):
+    """What the wish reading reads: subject and mail (or its translation), and - J113 - a note of the practice with the
+    slots John offered earlier in this thread, so that "der Freitag" or "die Woche darauf" refers to them."""
+    read=ctx["subject"]+"\n"+(info["translation"] or ctx["original"])
+    try:groups=thread_offers(ctx,cfg)
+    except Exception as error:
+        print("Runden:",type(error).__name__,flush=True);groups=[]
+    if not groups:return read
+    from zoneinfo import ZoneInfo
+    zone=ZoneInfo(cfg["timezone"])
+    shown=[]
+    for s in groups[-1]["slots"]:
+        at=dt.datetime.fromtimestamp(s["start"],zone)
+        shown.append(WEEKDAYS_LONG[at.weekday()]+at.strftime(", %d.%m.%Y, %H:%M Uhr"))
+    return read+"\n\n[Hinweis der Praxis: In diesem Vorgang hat die Praxis zuletzt diese Termine angeboten: "+"; ".join(shown)+".]"
+
+def thread_offers(ctx,cfg):
+    """J113: John's earlier offers in the thread this mail answers (In-Reply-To/References or the code in the subject),
+    to the sender of this mail, not older than the restart period (setting round_restart_days, default 30). One entry per
+    offer mail, oldest first: {"mid", "created", "slots": [slot, ...]}. Nothing else is read."""
+    from email.utils import parseaddr
+    address=parseaddr(str(ctx.get("sender","")))[1].casefold()
+    refs=set(ctx.get("refs") or [])
+    subject=str(ctx.get("subject","")).upper()
+    if not address or (not refs and not re.search(r"[0-9A-F]{10}",subject)):return []
+    since=int(time.time())-int(cfg.get("round_restart_days",30))*86400
+    groups={}
+    with contextlib.closing(journal()) as db:
+        for r in db.execute("SELECT code,mid,slot,recipient,created,state FROM offer WHERE created>=? ORDER BY created",(since,)).fetchall():
+            if str(r["recipient"]).casefold()!=address or r["state"]=="preparing":continue
+            if r["mid"] not in refs and r["code"] not in subject:continue
+            g=groups.setdefault(r["mid"],{"mid":r["mid"],"created":r["created"],"slots":[]})
+            try:g["slots"].append(json.loads(r["slot"]))
+            except (TypeError,ValueError):pass
+    return sorted((g for g in groups.values() if g["slots"]),key=lambda g:g["created"])
+
+def apply_rounds(cfg,wants,groups):
+    """J113 (3)-(7), (9): which round the coming offer is, and what follows from it for the wishes. Round 1 without an
+    earlier offer. A new request without its own occasion takes the occasion of the earlier offer; a different occasion
+    starts the count anew. From round 2 on no doctor is bound and the period grows (setting round_weeks, default 4);
+    round 3 searches up to the limit for staff; after the last round (setting rounds, default 3) John proposes nothing.
+    Logged: only the round."""
+    limit=int(cfg.get("rounds",3));weeks=int(cfg.get("round_weeks",4))
+    out={"n":1,"max":limit,"weeks":weeks,"closed":False,"offered":0}
+    if not groups:return out
+    known=kinds(cfg)
+    earlier={s.get("kind") for s in groups[-1]["slots"] if s.get("kind")}
+    earlier=next(iter(earlier)) if len(earlier)==1 else ""
+    movable=[w for w in wants if w["action"]=="neu" and not w.get("pregnant") and not w.get("preg")]
+    if not movable:return out
+    for w in movable:
+        if w["kind"] in ("allgemein",ALL) and earlier and (earlier in known or earlier==ALL) and earlier!=w["kind"]:
+            w["kind"]=earlier
+            w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"Anlass aus dem früheren Angebot"
+        elif earlier and w["kind"] not in ("allgemein",ALL,"manuell",earlier):
+            # J113 (9): another occasion is another request; the count starts anew.
+            return out
+    n=len(groups)+1
+    out.update(n=n,offered=sum(len(g["slots"]) for g in groups),closed=n>limit)
+    for w in movable:
+        w["round"]=n
+        if out["closed"]:
+            # J113 (7): no more proposals by John; the own search of staff stays possible (J16).
+            w["kind"]="manuell";w["closed"]=True
+            w["hint"]=f"Abstimmung abgeschlossen ({limit} von {limit}) – keine weiteren Vorschläge von John"
+            continue
+        # J113 (4): from round 2 on every doctor; the period grows, round 3 up to the limit for staff.
+        w["doctors"]=[]
+        if w.get("date_to"):
+            w["date_to"]="" if n>=3 else (dt.date.fromisoformat(w["date_to"])+dt.timedelta(weeks=weeks)).isoformat()
+        w["hint"]=(w["hint"]+" · " if w["hint"] else "")+f"Runde {n} von {limit}: alle Ärztinnen und Ärzte, Zeitraum erweitert"
+    print(f"Runden: Runde {n} von {limit}"+(" · abgeschlossen" if out["closed"] else ""),flush=True)
+    return out
+
 def search(ctx,days=None,override=None,double=None,fresh=False):
     """The search for one mail. The same search within two minutes is answered from memory (J73): the chat answer, the
     list of slots, the suggested reply and sending ask for it in turn. fresh=True reads the calendar again."""
@@ -1630,7 +1707,7 @@ def _search_timed(ctx,days,override,double,dav,watch):
     if not 1<=days<=dav.cfg["max_days_mfa"]:raise ValueError("Suchzeitraum außerhalb des konfigurierten Bereichs.")
     info=reading.analyse(ctx)
     watch.lap("Lesehilfe")
-    read=ctx["subject"]+"\n"+(info["translation"] or ctx["original"])
+    read=read_text(ctx,info,dav.cfg)
     wants=wishes(read,today,dav.cfg,info.get("appointment")!="none")
     facts=mail_facts(read,today,dav.cfg,info.get("appointment")!="none")
     watch.lap("Terminwünsche")
@@ -1657,13 +1734,18 @@ def _search_timed(ctx,days,override,double,dav,watch):
                 pregnancy_floor(w,preg)
                 if not w.get("date_to") and preg["end"]:w["date_to"]=preg["end"]
     settle_wishes(ctx,dav,wants,int(today.timestamp()))
+    # J113: answers to John's offers count as rounds; the occasion comes from the earlier offer.
+    rnd=apply_rounds(dav.cfg,wants,thread_offers(ctx,dav.cfg))
+    if rnd["n"]==2:days=min(dav.cfg["max_days_mfa"],days+7*rnd["weeks"])
+    elif rnd["n"]>=3:days=dav.cfg["max_days_mfa"]
+    watch.lap("Runden")
     # Urgency is read with its quote in the reading step and shown to staff. Here it only selects the slots:
     # the urgent type and the earliest free ones.
     urgent=urgent_kind(dav.cfg) if any(h.get("id")=="urgent" for h in info.get("hits",[])) else ""
     if urgent and info["pregnancy"]=="none":
         if not wants:wants=[blank_wish("Absenderin")]
         for w in wants:
-            if w.get("pregnant") or w["action"] in NOSEARCH:continue
+            if w.get("pregnant") or w["action"] in NOSEARCH or w.get("closed"):continue
             if w.get("after_cancel"):
                 # The reason for a cancellation does not make the new appointment urgent (J37, J42). Staff decide.
                 w["hint"]=(w["hint"]+" · " if w["hint"] else "")+"Dringlichkeit laut Lesehilfe – Terminart bitte prüfen"
@@ -1872,12 +1954,19 @@ def _search_timed(ctx,days,override,double,dav,watch):
         if phone_known(ctx):phrases["contact"]=""
         # J69: a medical question is never answered; the draft gets the sentence of the practice.
         if facts.get("medical"):phrases["medical"]=medical_sentence(dav.cfg,info["lang"],info["pregnancy"]!="none")
+    # J113 (4), (5), (7): the text of the round comes from a fixed template (J114), never from the model.
+    if rnd["n"]>=2:
+        words=wording.draft_phrases(info["lang"])
+        if not phrases:
+            phrases={"salutation":wording.salutation(info["lang"],ctx.get("to","")),"intro":wording.addressed(words["intro"],info["lang"],ctx.get("to","")),
+                     "closing":words["closing"]}
+        phrases["round"]=words["round_closed" if rnd["closed"] else "round3" if rnd["n"]>=3 else "round2"]
     callback=callback_of(ctx,dav,facts,int(today.timestamp()))
     watch.lap("Telefon, Rückruf")
     # J107: name and number John takes from the request (shown to staff only).
     taken={"phone":mail_phone(ctx.get("original",""))}
     if not display_name(ctx.get("to","") or ctx.get("sender","")):taken["name"]=next((request_name(w) for w in wants if request_name(w)),"")
-    return {"fromRequest":{k:v for k,v in taken.items() if v},"pregnancyInfo":preg["line"] if preg else "","callback":callback,"medical":facts.get("medical",""),"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
+    return {"fromRequest":{k:v for k,v in taken.items() if v},"pregnancyInfo":preg["line"] if preg else "","callback":callback,"medical":facts.get("medical",""),"deadline":deadline,"draftPhrases":phrases,"urgent":bool(urgent),"urgentColor":urgent_color,"skipped":skipped,"capped":capped,"untranslated":info["lang"] in wording.FALLBACK,"pregnancy":info["pregnancy"],"wishes":wants,"days":days,"round":rnd,"maxDays":dav.cfg["max_days_mfa"],"live":dav.cfg["mode"]=="live","lang":info["lang"]}
 
 def medical_sentence(cfg,lang,pregnant=False):
     link=str(cfg.get("pregnancy_info_url") or "").strip()
@@ -2015,7 +2104,7 @@ def release_cancel(ctx,index,choice):
     if dav.cfg["mode"]!="live":raise ValueError("Vorschau aktiv. Freigaben im Kalender sind ausgeschaltet.")
     today=dt.datetime.now(dav.zone)
     info=reading.analyse(ctx)
-    wants=wishes(ctx["subject"]+"\n"+(info["translation"] or ctx["original"]),today,dav.cfg,info.get("appointment")!="none")
+    wants=wishes(read_text(ctx,info,dav.cfg),today,dav.cfg,info.get("appointment")!="none")
     if type(index) is not int or not 0<=index<len(wants) or wants[index]["action"]!="absagen" or not isinstance(choice,str):
         raise ValueError("Absage nicht mehr eindeutig. Bitte die Mail neu öffnen.")
     now=int(today.timestamp())
