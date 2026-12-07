@@ -16,6 +16,14 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Verlegung mit ausdrücklicher Absage gibt den alten Termin sofort frei** (J122, 2026-12-07): wie eine Absage nach J120 (4); eine Verlegung ohne Absage hält den alten Termin weiter bis zum Senden.
 - **Rezeptwunsch ohne Schein: vollständige Antwort** (J123, 2026-12-07): Vorlage „Rezept ohne Schein“ (Karte im Quartal in der Praxis einlesen lassen, Sprechzeiten); nur bei grüner Kartei, Kasse, ohne medizinische Frage und ohne weiteres Anliegen; kein Wort zur Abgabe durch Dritte.
 
+## 0.10.96 (2026-12-07)
+
+J125 gebaut. Nur offline geprüft.
+
+- **Keine Videosprechstunde in Mails:** Erster Entwurf und Antwortentwurf im Chat bieten keine Video- oder
+  Online-Sprechstunde mehr an; ein Satz, der sie trotzdem nennt, wird aus dem Entwurf gestrichen. Fragt die Mail selbst
+  nach Video, bleibt der Satz für die MFA stehen. Schon erzeugte Entwürfe bleiben, wie sie sind.
+
 ## 0.10.95 (2026-12-07)
 
 J115 Schritt 1 gebaut. Nur offline geprüft.

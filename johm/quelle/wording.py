@@ -231,6 +231,26 @@ def _draft_phrases(lang):
 
 CLOSING=r"(?im)^(?:(?:mit |besten |vielen )?freundlichen grüßen|freundliche grüße|beste grüße|herzliche grüße|liebe grüße|viele grüße|kind regards|best regards|sincerely|yours sincerely|best wishes)[,! .]*$"
 
+# J125: the practice offers no video consultation by mail. A sentence of a model draft that names one is removed,
+# unless the writer asked about it herself (then staff answer it; the sentence stays for them to judge).
+VIDEO=re.compile(r"(?i)video|online-?sprechstunde|telemedizin|tele-?konsultation|fernbehandlung|teleconsult|telehealth|telemedicine")
+NO_VIDEO_RULE=(" Biete nie eine Videosprechstunde, Online-Sprechstunde oder Fernbehandlung an und erwähne sie nicht,"
+               " auch wenn Praxiswissen oder Regelwerk sie nennen.")
+
+def without_video(text,original=""):
+    """J125: drop every sentence of a draft that offers or names a video consultation, unless the mail asked about one."""
+    text=str(text or "")
+    if not VIDEO.search(text) or VIDEO.search(str(original or "")):return text
+    lines=[]
+    for line in text.split("\n"):
+        if VIDEO.search(line):
+            line=" ".join(s for s in re.split(r"(?<=[.!?])\s+",line) if not VIDEO.search(s))
+            if not line.strip():
+                if lines and not lines[-1].strip():continue
+                lines.append("");continue
+        lines.append(line)
+    return re.sub(r"\n{3,}","\n\n","\n".join(lines)).strip()+("\n" if text.endswith("\n") else "")
+
 def with_contact(text,contact):
     # Insert before a conventional sign-off. Keep user wording and line breaks intact.
     if contact in text:return text

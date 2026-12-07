@@ -44,6 +44,7 @@ medizinisch dringliche oder nicht sicher einzuordnende Fälle. Im Zweifel pruefe
 Für entwurf: Verfasse nur den kurzen, höflichen Antworttext in der Sprache der aktuellen Originalnachricht (einschließlich Anrede und Gruß, unabhängig von deutschsprachigem Praxiswissen, PDF-Anhängen oder zitiertem Verlauf) zur Prüfung durch die MFA.
 Keine Diagnosen oder Behandlungsempfehlungen. Keine Zusagen über Termine, Befunde, Rezepte
 oder erfolgte Änderungen. Fehlen interne Angaben, setze [VON DER MFA ZU ERGÄNZEN].
+Biete nie eine Videosprechstunde, Online-Sprechstunde oder Fernbehandlung an und erwähne sie nicht, auch wenn das Praxiswissen sie nennt.
 Gib lang als ISO-Sprachcode der Mail an. Die allgemeine Rückfrage nach Telefon und SMS-Erinnerung wird vom System ergänzt. Keine erfundenen Kontaktdaten, Links oder Signaturen. Für andere Kategorien bleibt text leer."""
 CATEGORIES = ["entwurf", "information", "spamverdacht", "pruefen"]
 SCHEMA = {"type":"object","properties":{"kategorie":{"type":"string","enum":CATEGORIES},
@@ -110,8 +111,10 @@ def model_result(msg, body, rules):
         if category in CATEGORIES and isinstance(text,str) and len(text) <= 6000:
             if category != "entwurf":return category,text.strip()
             if text.strip():
-                from wording import draft_phrases,with_contact,addressed
+                from wording import draft_phrases,with_contact,addressed,without_video
                 to=str(msg.get("Reply-To") or msg.get("From") or "")
+                # J125: no video consultation in a draft unless the mail asked about one.
+                text=without_video(text,body)
                 # J66: no question for a phone number the practice already has.
                 try:
                     import appointments
