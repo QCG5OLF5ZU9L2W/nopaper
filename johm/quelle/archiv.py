@@ -26,7 +26,7 @@ KENNUNG = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 DATUM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ZEIGEN = 8          # J127 (19): höchstens 8 Treffer unter dem Suchfeld
 HOLEN = 51          # mehr als 50 heißt „über 50“
-DOKUMENTE = 50      # höchstens so viele je Suche (Grenze des Dienstes)
+DOKUMENTE = 1000    # J127 (29), archiv A22: alle Dokumente einer Person in einer Antwort
 MAX_DATEI = 60 << 20
 SPALTEN = ("p.patid_ext, p.nachname, p.vorname, p.namensvorsatz, p.titel, p.geburtsdatum, p.letzter_besuch, "
            "p.behandler, p.stand")
@@ -296,34 +296,321 @@ def datei_oeffnen(kennung):
 
 # ---------------------------------------------------------------- Vorschau nur im Arbeitsspeicher (J127 (12))
 
-def vorschau(daten, typ, groesse=360):
-    """PNG der ersten Seite, klein; nichts auf der Platte. PDF über pdftoppm (Eingabe und Ausgabe über Pipes),
-    Bilder mit Pillow. None, wenn es keine Vorschau gibt."""
-    groesse = max(120, min(int(groesse), 1400))
-    if typ == "application/pdf" or daten[:5] == b"%PDF-":
-        r = subprocess.run(["pdftoppm", "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", str(groesse), "fd://0"],
-                           input=daten, capture_output=True, timeout=60)
-        if r.returncode == 0 and r.stdout[:8] == b"\x89PNG\r\n\x1a\n":
-            return r.stdout
-        print(f"Archiv: Vorschau nicht möglich pdftoppm {r.returncode}", flush=True)
+# ---------------------------------------------------------------- Bilder (J127 (12), (28))
+
+def art_erkennen(daten):
+    """Format am Inhalt, nicht am Typ aus dem Archiv (J127 (28)): DICOM steht dort z. B. als TIFF."""
+    if daten[:5] == b"%PDF-":
+        return "pdf"
+    if daten[128:132] == b"DICM":
+        return "dicom"
+    if daten[:4] in (b"II*\x00", b"MM\x00*"):
+        return "tiff"
+    if daten[:3] == b"\xff\xd8\xff":
+        return "jpeg"
+    if daten[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if daten[:4] in (b"GIF8",):
+        return "gif"
+    if daten[:2] == b"BM":
+        return "bmp"
+    return "anders"
+
+
+def kennung_bytes(daten):
+    """Für das Protokoll: die ersten 4 Bytes als Formatkennung (kein Inhalt)."""
+    return daten[:4].hex()
+
+
+def _pdf_seite(daten, nummer=1, groesse=None, dpi=None, grau=False):
+    """Eine Seite einer PDF als PNG, Ein- und Ausgabe über Pipes."""
+    arg = ["pdftoppm", "-png", "-f", str(nummer), "-l", str(nummer), "-singlefile"]
+    if grau:
+        arg.append("-gray")
+    arg += ["-scale-to", str(groesse)] if groesse else ["-r", str(dpi or 150)]
+    r = subprocess.run(arg + ["fd://0"], input=daten, capture_output=True, timeout=120)
+    return r.stdout if r.returncode == 0 and r.stdout[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
+def pdf_seiten(daten):
+    """Seitenzahl einer PDF (pdfinfo über eine Pipe); 0, wenn unbekannt."""
+    try:
+        r = subprocess.run(["pdfinfo", "fd://0"], input=daten, capture_output=True, timeout=60)
+        m = re.search(rb"^Pages:\s+(\d+)", r.stdout, re.M)
+        return int(m.group(1)) if m else 0
+    except Exception:
+        return 0
+
+
+# DICOM: nur, was für das Bild gebraucht wird; Name, Datum und Kennungen der Person werden nie gelesen.
+_DCM = {(0x0002, 0x0010): "syntax", (0x0028, 0x0002): "kanaele", (0x0028, 0x0004): "farbe", (0x0028, 0x0006): "planar",
+        (0x0028, 0x0008): "bilder", (0x0028, 0x0010): "zeilen", (0x0028, 0x0011): "spalten", (0x0028, 0x0100): "bits",
+        (0x0028, 0x0103): "vorzeichen"}
+_LANG = (b"OB", b"OW", b"OF", b"OD", b"OL", b"SQ", b"UT", b"UN", b"UC", b"UR", b"OV", b"SV", b"UV")
+
+
+def dicom_kopf(d):
+    """Bildangaben und Lage der Pixeldaten einer DICOM-Datei (Little Endian, explizit oder implizit)."""
+    import struct
+    out, p = {}, 132
+    while p + 8 <= len(d):
+        g, e = struct.unpack("<HH", d[p:p + 4])
+        implizit = g != 2 and out.get("syntax") == "1.2.840.10008.1.2"
+        vr = d[p + 4:p + 6]
+        if not implizit and len(vr) == 2 and vr.isalpha() and vr.isupper():
+            if vr in _LANG:
+                n, kopf = struct.unpack("<I", d[p + 8:p + 12])[0], 12
+            else:
+                n, kopf = struct.unpack("<H", d[p + 6:p + 8])[0], 8
+        else:
+            vr, n, kopf = b"", struct.unpack("<I", d[p + 4:p + 8])[0], 8
+        if (g, e) == (0x7FE0, 0x0010):
+            out["pixel"], out["laenge"] = p + kopf, n
+            return out
+        if n == 0xFFFFFFFF:   # Sequenz mit unbestimmter Länge: bis zu ihrem Ende überspringen
+            ende = d.find(b"\xfe\xff\xdd\xe0\x00\x00\x00\x00", p + kopf)
+            if ende < 0:
+                return out
+            p = ende + 8
+            continue
+        wert = d[p + kopf:p + kopf + n]
+        if (g, e) in _DCM:
+            name = _DCM[(g, e)]
+            if vr in (b"US", b"") and n == 2:
+                out[name] = struct.unpack("<H", wert)[0]
+            else:
+                out[name] = wert.decode("ascii", "replace").strip("\0 ")
+        p += kopf + n
+    return out
+
+
+def dicom_bild(d):
+    """Erstes Bild einer DICOM-Datei als Pillow-Bild: unkomprimiert (RGB, YBR_FULL, MONOCHROME1/2, 8/16 Bit) oder
+    gekapseltes JPEG. None, wenn nicht lesbar."""
+    import struct
+    from PIL import Image, ImageOps
+    k = dicom_kopf(d)
+    if "pixel" not in k:
         return None
-    if typ.startswith("image/"):
+    try:
+        z, s = int(k.get("zeilen") or 0), int(k.get("spalten") or 0)
+        kan, bits = int(k.get("kanaele") or 1), int(k.get("bits") or 8)
+    except ValueError:
+        return None
+    farbe = str(k.get("farbe") or "MONOCHROME2").upper()
+    if k["laenge"] == 0xFFFFFFFF:   # gekapselt: erstes Fragment nach der Offset-Tabelle
+        p, stuecke = k["pixel"], []
+        while p + 8 <= len(d) and len(stuecke) < 2:
+            g, e, n = struct.unpack("<HHI", d[p:p + 8])
+            if (g, e) != (0xFFFE, 0xE000):
+                break
+            stuecke.append(d[p + 8:p + 8 + n])
+            p += 8 + n
+        if len(stuecke) < 2:
+            return None
+        bild = Image.open(io.BytesIO(stuecke[1]))
+        bild.load()
+        return bild
+    if not (z and s):
+        return None
+    groesse = z * s * kan * (bits // 8)
+    roh = d[k["pixel"]:k["pixel"] + groesse]
+    if len(roh) < groesse:
+        return None
+    if kan == 3 and bits == 8:
+        if str(k.get("planar")) in ("1",):
+            ebene = z * s
+            bild = Image.merge("RGB", [Image.frombytes("L", (s, z), roh[i * ebene:(i + 1) * ebene]) for i in range(3)])
+        else:
+            bild = Image.frombytes("RGB", (s, z), roh)
+        if farbe.startswith("YBR_FULL"):
+            bild = Image.frombytes("YCbCr", (s, z), bild.tobytes()).convert("RGB")
+        return bild
+    if kan == 1 and bits == 8:
+        bild = Image.frombytes("L", (s, z), roh)
+    elif kan == 1 and bits == 16:
+        bild = Image.frombytes("I", (s, z), roh, "raw", "I;16S" if str(k.get("vorzeichen")) == "1" else "I;16")
+        lo, hi = bild.getextrema()
+        bild = bild.point(lambda v, lo=lo, hi=hi: (v - lo) * 255.0 / max(hi - lo, 1)).convert("L")
+    else:
+        return None
+    return ImageOps.invert(bild) if farbe == "MONOCHROME1" else bild
+
+
+def _g4_pdf(daten):
+    """Fax-TIFF (CCITT G3/G4) verlustfrei als PDF; PDF kennt CCITT selbst (Rückfall, wenn Pillow die Datei nicht
+    öffnet). Jeder Streifen wird ein eigenes Bild auf der Seite."""
+    import struct
+    end = "<" if daten[:2] == b"II" else ">"
+    groesse = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8}
+
+    def werte(typ, cnt, roh):
+        g = groesse.get(typ, 4)
+        quelle = roh if g * cnt <= 4 else daten[struct.unpack(end + "I", roh)[0]:][:g * cnt]
+        f = {3: "H", 4: "I"}.get(typ)
+        return list(struct.unpack(end + f * cnt, quelle[:g * cnt])) if f else []
+
+    seiten, off = [], struct.unpack(end + "I", daten[4:8])[0]
+    while off and len(seiten) < 2000:
+        n = struct.unpack(end + "H", daten[off:off + 2])[0]
+        t = {}
+        for i in range(n):
+            tag, typ, cnt = struct.unpack(end + "HHI", daten[off + 2 + 12 * i: off + 10 + 12 * i])
+            t[tag] = werte(typ, min(cnt, 100000), daten[off + 10 + 12 * i: off + 14 + 12 * i])
+        eins = lambda tag, vorgabe=None: (t.get(tag) or [vorgabe])[0]  # noqa: E731
+        komp = eins(259)
+        if komp not in (3, 4) or not t.get(273) or len(t.get(273)) != len(t.get(279) or []):
+            return None
+        b, h = eins(256), eins(257)
+        rps = min(eins(278, h) or h, h)
+        streifen = []
+        for i, (o, l) in enumerate(zip(t[273], t[279])):
+            zeilen = min(rps, h - i * rps)
+            if zeilen > 0:
+                streifen.append((zeilen, daten[o:o + l]))
+        seiten.append({"b": b, "h": h, "k": -1 if komp == 4 else (1 if eins(292, 0) & 1 else 0),
+                       "schwarz1": eins(262, 0) == 1, "streifen": streifen})
+        off = struct.unpack(end + "I", daten[off + 2 + 12 * n: off + 6 + 12 * n])[0]
+    if not seiten:
+        return None
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", None]
+    kinder = []
+    for s in seiten:
+        w, h = s["b"] * 72 / 200, s["h"] * 72 / 200
+        namen, inhalt, y = [], b"", s["h"]
+        for zeilen, roh in s["streifen"]:
+            parm = b"<< /K %d /Columns %d /Rows %d /BlackIs1 %s >>" % (s["k"], s["b"], zeilen, b"true" if s["schwarz1"] else b"false")
+            objs.append(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray "
+                        b"/BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms %s /Length %d >>\nstream\n"
+                        % (s["b"], zeilen, parm, len(roh)) + roh + b"\nendstream")
+            name = b"I%d" % len(namen)
+            namen.append((name, len(objs)))
+            y -= zeilen
+            inhalt += b"q %.2f 0 0 %.2f 0 %.2f cm /%s Do Q\n" % (w, zeilen * 72 / 200, y * 72 / 200, name)
+        objs.append(b"<< /Length %d >>\nstream\n" % len(inhalt) + inhalt + b"\nendstream")
+        inhalt_nr = len(objs)
+        res = b" ".join(b"/%s %d 0 R" % (nm, nr) for nm, nr in namen)
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Contents %d 0 R "
+                    b"/Resources << /XObject << %s >> >> >>" % (w, h, inhalt_nr, res))
+        kinder.append(len(objs))
+    objs[1] = b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in kinder) + b"] /Count %d >>" % len(kinder)
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+
+
+def bilder(daten, nur_erste=False):
+    """Seiten eines Bildes als Pillow-Bilder (alle Formate außer PDF). Fax-TIFF, die Pillow nicht öffnet, gehen über
+    eine PDF im Speicher. Liste, leer, wenn nichts lesbar ist."""
+    from PIL import Image, ImageSequence
+    art = art_erkennen(daten)
+    if art == "dicom":
+        b = dicom_bild(daten)
+        return [b] if b is not None else []
+    try:
+        with Image.open(io.BytesIO(daten)) as bild:
+            out = []
+            for seite in ImageSequence.Iterator(bild):
+                out.append(seite.copy())
+                if nur_erste or len(out) >= 2000:
+                    break
+            return out
+    except Exception as fehler:
+        if art == "tiff":
+            pdf = _g4_pdf(daten)
+            if pdf:
+                n = 1 if nur_erste else max(pdf_seiten(pdf), 1)
+                out = []
+                for i in range(1, n + 1):
+                    png = _pdf_seite(pdf, i, dpi=150)
+                    if png:
+                        out.append(Image.open(io.BytesIO(png)))
+                if out:
+                    return out
+        print(f"Archiv: Bild nicht lesbar kennung={kennung_bytes(daten)} {type(fehler).__name__}", flush=True)
+        return []
+
+
+def vorschau(daten, typ, groesse=360):
+    """PNG der ersten Seite, klein; nichts auf der Platte. PDF über pdftoppm (Pipes), alles andere über bilder().
+    None, wenn es keine Vorschau gibt; dann steht die Formatkennung im Protokoll."""
+    groesse = max(120, min(int(groesse), 1400))
+    if art_erkennen(daten) == "pdf":
+        png = _pdf_seite(daten, 1, groesse=groesse)
+        if not png:
+            print(f"Archiv: Vorschau nicht möglich kennung={kennung_bytes(daten)} pdftoppm", flush=True)
+        return png
+    try:
+        seiten = bilder(daten, nur_erste=True)
+        if not seiten:
+            return None
+        bild = seiten[0]
+        bild = bild.convert("L" if bild.mode in ("1", "L", "I;16", "I", "LA") else "RGB")
+        bild.thumbnail((groesse, groesse))
+        aus = io.BytesIO()
+        bild.save(aus, "PNG")
+        return aus.getvalue()
+    except Exception as e:
+        print(f"Archiv: Vorschau nicht möglich kennung={kennung_bytes(daten)} {type(e).__name__}", flush=True)
+        return None
+
+
+def anzeige_pdf(daten):
+    """J127 (28): „Ansehen“ – PDF bleibt PDF; jedes andere Bild wird im Speicher zu einer PDF aus allen Seiten, die der
+    Browser anzeigen kann. Nur Anzeige: Herunterladen liefert weiter das Original (A17). None, wenn nicht lesbar."""
+    art = art_erkennen(daten)
+    if art == "pdf":
+        return daten
+    if art == "tiff":
         try:
             from PIL import Image
-        except ImportError:
-            return None
-        try:
-            with Image.open(io.BytesIO(daten)) as bild:
-                bild.seek(0)
-                bild = bild.convert("L" if bild.mode in ("1", "L", "I;16", "I") else "RGB")
-                bild.thumbnail((groesse, groesse))
-                aus = io.BytesIO()
-                bild.save(aus, "PNG")
-                return aus.getvalue()
-        except Exception as e:
-            print("Archiv: Vorschau nicht möglich " + type(e).__name__, flush=True)
-            return None
-    return None
+            with Image.open(io.BytesIO(daten)) as b:
+                b.load()
+        except Exception:
+            pdf = _g4_pdf(daten)
+            if pdf:
+                return pdf
+    seiten = bilder(daten)
+    if not seiten:
+        return None
+    seiten = [s if s.mode == "1" else s.convert("L" if s.mode in ("L", "I;16", "I", "LA") else "RGB") for s in seiten]
+    aus = io.BytesIO()
+    seiten[0].save(aus, "PDF", save_all=True, append_images=seiten[1:], resolution=200.0)
+    return aus.getvalue()
+
+
+# ---------------------------------------------------------------- Texterkennung (J127 (30))
+
+def ocr_seiten(daten):
+    """Seitenbilder (PNG, Graustufen) für die Texterkennung; [] für DICOM und Unlesbares."""
+    art = art_erkennen(daten)
+    if art == "dicom":
+        return []
+    if art == "pdf":
+        return [p for p in (_pdf_seite(daten, i, dpi=300, grau=True) for i in range(1, pdf_seiten(daten) + 1)) if p]
+    out = []
+    for s in bilder(daten):
+        s = s.convert("L")
+        aus = io.BytesIO()
+        s.save(aus, "PNG")
+        out.append(aus.getvalue())
+    return out
+
+
+def ocr(png):
+    """Text einer Seite mit Tesseract (deu), von stdin nach stdout; ein Thread je Aufruf, die Parallelität kommt von
+    außen. "" bei Fehlern."""
+    try:
+        r = subprocess.run(["tesseract", "stdin", "stdout", "-l", "deu", "--psm", "3"], input=png, capture_output=True,
+                           timeout=180, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+    except Exception as e:
+        print("Archiv: Texterkennung nicht möglich " + type(e).__name__, flush=True)
+        return ""
+    return " ".join(r.stdout.decode("utf-8", "replace").split()).lower() if r.returncode == 0 else ""
 
 
 # ---------------------------------------------------------------- Sitzung der Seite (J127 (22)–(27))
@@ -349,12 +636,13 @@ class Sitzung:
         self.dateien = {}     # kennung -> (typ, bytes)
         self.vorschauen = {}  # (kennung, groesse) -> png
         self.texte = {}       # kennung -> kleingeschriebener Volltext ("" = keine Textschicht)
+        self.anzeigen = {}    # kennung -> PDF für „Ansehen“ (J127 (28))
         self.personen = set()
         self.holen = {}       # pid -> {"gesamt": n, "geholt": n, "fertig": bool}
 
     def groesse(self):
         return (sum(len(d) for _t, d in self.dateien.values()) + sum(len(b) for b in self.vorschauen.values())
-                + sum(len(t) for t in self.texte.values()))
+                + sum(len(t) for t in self.texte.values()) + sum(len(a) for a in self.anzeigen.values()))
 
 
 class Sitzungen:
@@ -432,7 +720,8 @@ class Sitzungen:
     def _verworfen(self, s, grund):
         n, b = len(s.dateien), s.groesse()
         p = len(s.personen)
-        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.personen.clear(); s.holen.clear()
+        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear()
+        s.personen.clear(); s.holen.clear()
         print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
 
     def platz(self, s, n):

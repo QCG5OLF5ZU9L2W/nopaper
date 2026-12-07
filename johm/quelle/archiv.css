@@ -60,3 +60,4 @@ dialog#gross{max-width:95vw;max-height:95vh;border:1px solid #9aaea8;border-radi
 dialog#gross img{max-width:90vw;max-height:85vh;display:block}
 .schliessen{float:right;background:transparent;color:#415c55;font-size:20px;padding:0 8px}
 @media(max-width:800px){.zeile{grid-template-columns:1fr 1fr}.kacheln.liste-an .doc{flex-wrap:wrap}}
+.blaettern{display:flex;gap:12px;align-items:center;justify-content:center}

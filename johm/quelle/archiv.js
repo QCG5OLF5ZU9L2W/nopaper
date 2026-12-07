@@ -8,7 +8,8 @@ const $ = (id) => document.getElementById(id);
 const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b", "#2a6b6b", "#5a5a1f"];
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
-            sid: "", vt: {}, vtNr: 0, holen: null };
+            sid: "", vt: {}, vtNr: 0, holen: null, seite: 0 };
+const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
   const e = document.createElement(tag);
@@ -192,11 +193,12 @@ async function laden() {
   catch (e) { if (nr === S.ladeNr) { S.docs = []; zeigeDocs(); status(e.message); } return; }
   if (nr !== S.ladeNr) return;
   S.docs = (d.dokumente || []).map((x) => ({ ...x, schluessel: schluessel(x) }));
+  S.seite = 0;
   S.gesamt = d.gesamt || 0;
   status(d.unbekannt ? "Diese Person ist im Praxisarchiv nicht abgelegt." : "");
   const k = $("kuerzung");
   k.hidden = !d.gekuerzt;
-  k.textContent = d.gekuerzt ? "Gezeigt werden die neuesten " + S.docs.length + " von " + S.gesamt + " – mit Art oder Zeitraum eingrenzen." : "";
+  k.textContent = d.gekuerzt ? "Geladen sind die neuesten " + S.docs.length + " von " + S.gesamt + " – mit Art oder Zeitraum eingrenzen." : "";
   const typen = [...new Set(S.docs.flatMap((x) => x.dateien.map((f) => f.endung)))].sort();
   const sel = $("ftyp"), alt = sel.value;
   sel.replaceChildren(el("option", { value: "" }, "alle"), ...typen.map((t) => el("option", { value: t }, t)));
@@ -206,7 +208,7 @@ async function laden() {
 }
 
 let vtWarte = null, vtTakt = null;
-function volltextSpaeter() { clearTimeout(vtWarte); zeigeDocs(); vtWarte = setTimeout(volltextFragen, 250); }
+function volltextSpaeter() { clearTimeout(vtWarte); S.seite = 0; zeigeDocs(); vtWarte = setTimeout(volltextFragen, 250); }
 
 async function volltextFragen() {
   if (!S.person) return;
@@ -217,8 +219,10 @@ async function volltextFragen() {
   if (nr !== S.vtNr || S.person !== p) return;
   S.vt = d.treffer || {};
   const h = d.holen || {};
-  $("vorab").textContent = h.gesamt ? (h.fertig ? "Alle Dateien geladen (" + h.geholt + "/" + h.gesamt + ")"
-                                                 : "Dateien werden geladen: " + h.geholt + "/" + h.gesamt) : "";
+  const teile = [];
+  if (h.gesamt) teile.push(h.geholt >= h.gesamt ? "Dateien geladen (" + h.geholt + "/" + h.gesamt + ")" : "Dateien werden geladen: " + h.geholt + "/" + h.gesamt);
+  if (h.seiten) teile.push(h.erkannt >= h.seiten && h.fertig ? "Text erkannt (" + h.seiten + " Seiten)" : "Text wird erkannt: " + h.erkannt + "/" + h.seiten + " Seiten");
+  $("vorab").textContent = teile.join(" · ");
   zeigeDocs();
   if (h.gesamt && !h.fertig) vtTakt = setTimeout(volltextFragen, 2000);
 }
@@ -258,9 +262,28 @@ function zeigeDocs() {
     for (const e of es) if (e.isIntersecting) { const img = e.target; img.src = img.dataset.src; beobachter.unobserve(img); }
   }, { rootMargin: "300px" }) : null;
   const liste = sichtbar();
+  const seiten = Math.max(1, Math.ceil(liste.length / JE_SEITE));
+  S.seite = Math.min(S.seite, seiten - 1);
+  const von = S.seite * JE_SEITE, teil = liste.slice(von, von + JE_SEITE);
   $("anzahl").textContent = liste.length + (liste.length === 1 ? " Dokument" : " Dokumente") + (liste.length !== S.docs.length ? " (von " + S.docs.length + ")" : "");
-  for (const d of liste) box.append(kachel(d));
+  for (const d of teil) box.append(kachel(d));
+  blaettern(liste.length, von, teil.length, seiten);
 }
+
+function blaettern(n, von, anzahl, seiten) {
+  for (const id of ["blaettern-oben", "blaettern-unten"]) {
+    const b = $(id);
+    b.replaceChildren();
+    b.hidden = seiten <= 1;
+    if (seiten <= 1) continue;
+    b.append(
+      el("button", { type: "button", class: "umriss", disabled: S.seite === 0, onclick: () => { S.seite--; zeigeDocs(); } }, "‹ Zurück"),
+      el("span", {}, (von + 1) + "–" + (von + anzahl) + " von " + n + " · Seite " + (S.seite + 1) + "/" + seiten),
+      el("button", { type: "button", class: "umriss", disabled: S.seite >= seiten - 1, onclick: () => { S.seite++; zeigeDocs(); } }, "Weiter ›"));
+  }
+}
+
+function aktuelleSeite() { const l = sichtbar(); return l.slice(S.seite * JE_SEITE, S.seite * JE_SEITE + JE_SEITE); }
 
 function kachel(d) {
   const erste = d.dateien[0];
@@ -294,7 +317,7 @@ function kachel(d) {
       akt));
 }
 
-function ansehen(f) { window.open(mitSitzung(API + "datei/" + f.kennung), "_blank", "noopener"); }
+function ansehen(f) { window.open(mitSitzung(API + "datei/" + f.kennung + "?anzeige=1"), "_blank", "noopener"); }
 function herunterladen(f) {
   const a = el("a", { href: mitSitzung(API + "datei/" + f.kennung + "?laden=1"), download: "" });
   document.body.append(a); a.click(); a.remove();
@@ -333,14 +356,14 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("click", (e) => { if (!e.target.closest(".suche")) $("liste").hidden = true; });
   $("leeren").addEventListener("click", leeren);
   $("ftext").addEventListener("input", volltextSpaeter);
-  for (const id of ["ftyp", "sort"]) $(id).addEventListener("input", zeigeDocs);
+  for (const id of ["ftyp", "sort"]) $(id).addEventListener("input", () => { S.seite = 0; zeigeDocs(); });
   for (const id of ["fvon", "fbis"]) $(id).addEventListener("change", () => S.person && laden());
   $("freset").addEventListener("click", () => {
     $("ftext").value = ""; $("ftyp").value = ""; $("fvon").value = ""; $("fbis").value = "";
     S.artwahl.clear(); document.querySelectorAll("#fart-liste input").forEach((c) => { c.checked = false; }); artSumme();
     if (S.person) laden();
   });
-  $("selseite").addEventListener("click", () => alleWaehlen(sichtbar()));
+  $("selseite").addEventListener("click", () => alleWaehlen(aktuelleSeite()));
   $("selalle").addEventListener("click", () => alleWaehlen(S.docs));
   $("selkeine").addEventListener("click", () => { S.sel.clear(); zeigeAuswahl(); zeigeDocs(); });
   $("ansicht").addEventListener("click", () => {
