@@ -156,6 +156,9 @@ function ampel(st,focusable){
   const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
   const dot=make("span","amp");dot.dataset.state=st.state;
   const tip=make("span","amp-tip");tip.append(make("strong","",st.title||st.line||""));
+  // J121: a wish for a prescription puts the quarter's case first; without a case this quarter with the hint.
+  const sc=st.schein,scLine=sc?make("span","amp-line"+(sc.warn?" amp-warn":""),sc.text+(sc.hint?" – "+sc.hint:"")):null;
+  if(sc&&sc.rezept)tip.append(scLine);
   if(st.state==="found"||st.state==="check"){
     const l=make("span","amp-line");
     l.append("zuletzt da ",make("strong","",st.visit||"noch kein Besuch erfasst")," · Arzt beim letzten Besuch ",make("strong","",st.doctor||"nicht hinterlegt"));
@@ -163,6 +166,7 @@ function ampel(st,focusable){
     // J118: found by one name only while the other read name does not fit - show both, text only.
     if(st.kartei_first)tip.append(make("span","amp-line","Vorname in der Kartei: "+st.kartei_first+" · gelesen: "+(st.read_first||"")));
     if(st.read_last)tip.append(make("span","amp-line","gelesener Nachname passt nicht: "+st.read_last));
+    if(sc&&!sc.rezept)tip.append(scLine);
   }
   for(const p of st.people||[])tip.append(make("span","amp-line",p.first+(p.year?", *"+p.year:"")+" · "+(p.visit?"zuletzt da "+p.visit:"noch kein Besuch")+" · "+(p.doctor||"Arzt nicht hinterlegt")));
   const notes=[];
@@ -178,7 +182,9 @@ function ampel(st,focusable){
 }
 function stammCard(st){
   const box=el("stamm"),dot=ampel(st,true);
-  box.replaceChildren(...(dot?[dot]:[]));box.hidden=!dot;
+  // J121: for a prescription wish the quarter's case is visible next to the light, not only on hover.
+  const sc=st&&st.schein,badge=sc&&sc.rezept?Object.assign(document.createElement("span"),{className:"schein"+(sc.warn?" warn":""),textContent:sc.text+(sc.hint?" – "+sc.hint:"")}):null;
+  box.replaceChildren(...(dot?[dot]:[]),...(badge?[badge]:[]));box.hidden=!dot;
 }
 async function loadReading(source){
   const pane=el("translation"), output=el("translated");

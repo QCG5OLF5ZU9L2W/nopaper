@@ -5314,5 +5314,82 @@ class PdfAnzeigen(unittest.TestCase):
         self.assertEqual(anhaenge.clean_name("", 2), "Anhang 2.pdf")
 
 
+class ScheinImQuartal(StammAnzeige):
+    """J121: Kassenschein im Quartal aus dem Spiegel; Hinweis nur bei Rezeptwunsch ohne Schein; ohne die neuen Spalten
+    (alter Spiegel, GRANT fehlt) wie bisher. Nur erfundene Daten."""
+
+    def setUp(self):
+        super().setUp()
+        self.S._extra["off_until"] = 0.0
+        self.jetzt = self.S.quarter(dt.date.today())
+
+    def voll(self, q, karte=1, vers="gkv"):
+        return self.zeile() + (q, karte, vers)
+
+    def test_quartal_und_text(self):
+        S = self.S
+        self.assertEqual(S.quarter(dt.date(2026, 12, 7)), "2026Q4")
+        self.assertEqual(S.quarter(dt.date(2027, 1, 1)), "2027Q1")
+        self.assertEqual(S.quarter_label("2026Q3"), "Q3/2026")
+        heute = dt.date(2026, 12, 7)
+        z = lambda q, k=1, v="gkv": ("E", "B", None, None, None, None, q, k, v)
+        self.assertEqual(S.schein(z("2026Q4"), False, heute)["text"], "Schein Q4/2026")
+        self.assertEqual(S.schein(z("2026Q4", 0), False, heute)["text"], "Schein Q4/2026, Karte nicht gelesen")
+        ohne = S.schein(z("2026Q3"), True, heute)
+        self.assertEqual((ohne["text"], ohne["warn"]), ("Kein Schein in Q4/2026 (zuletzt Q3/2026)", True))
+        self.assertIn("Karte einlesen lassen", ohne["hint"])
+        self.assertFalse(S.schein(z("2026Q3"), False, heute)["warn"])
+        self.assertEqual(S.schein(z(None), False, heute)["text"], "Kein Schein in Q4/2026")
+        privat = S.schein(z(None, 0, "pkv"), True, heute)
+        self.assertEqual((privat["text"], privat["warn"]), ("Privat", False))
+        self.assertIsNone(S.schein(("E", "B", None, None, None, None), True, heute))
+
+    def test_rezeptwunsch_ohne_schein_vorne_mit_hinweis(self):
+        self.spiegel({"adresse": [self.voll("2001Q1")]})
+        r = self.S.lookup(self.ctx(text="Ich brauche ein Folgerezept für mein Medikament."), {"patient": "eigen", "appointment": "none"})
+        self.assertEqual(r["state"], "found")
+        self.assertTrue(r["schein"]["warn"])
+        self.assertTrue(r["line"].startswith("Kartei: Kein Schein in "), r["line"])
+        self.assertIn("Karte einlesen lassen", r["line"])
+
+    def test_terminwunsch_mit_schein_hinten_ohne_hinweis(self):
+        self.spiegel({"adresse": [self.voll(self.jetzt)]})
+        r = self.S.lookup(self.ctx(), {"patient": "eigen", "appointment": "new"})
+        self.assertFalse(r["schein"]["rezept"])
+        self.assertTrue(r["line"].startswith("Kartei: zuletzt da"), r["line"])
+        self.assertIn("Schein " + self.S.quarter_label(self.jetzt), r["line"])
+
+    def test_alter_spiegel_ohne_spalten_wie_bisher(self):
+        self.spiegel({"adresse": [self.zeile()]})
+        echt = self.S.connect
+
+        class Fehlt(Exception):
+            pass
+
+        def connect(cfg):
+            conn = echt(cfg)
+            cur = conn.cursor()
+            ausfuehren = cur.execute
+
+            def execute(sql, args=()):
+                if "schein_quartal" in sql:
+                    raise Fehlt(1054, "Unknown column 'p.schein_quartal'")
+                return ausfuehren(sql, args)
+            cur.execute = execute
+            return types.SimpleNamespace(cursor=lambda: cur, close=lambda: None)
+        self.S.connect = connect
+        r, log = self.protokoll(self.ctx(text="Bitte ein Rezept."), {"patient": "eigen", "appointment": "none"})
+        self.assertEqual(r["state"], "found")
+        self.assertNotIn("schein", r)
+        self.assertIn("Spalten für den Schein", log)
+        self.assertGreater(self.S._extra["off_until"], 0)
+
+    def test_anzeige_im_browser(self):
+        app = (Path(__file__).resolve().parents[1] / "quelle" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("st.schein", app)
+        self.assertIn('className:"schein"', app)
+        self.assertNotIn("innerHTML", app[app.index("function ampel"):app.index("async function loadReading")])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -161,7 +161,7 @@ FIRST_ONLY = ("SELECT {cols} FROM patient p WHERE p.geloescht = 0 /* einzeln vor
               "AND (p.vorname = %s OR p.vorname LIKE %s OR p.vorname LIKE %s) LIMIT 2")
 
 
-def search(conn, address, names, number, singles=()):
+def _search(conn, address, names, number, singles=(), COLS=None):
     """(a) address, (b) each name exactly, then each name wider (first given name, part of a double name), J118: then
     the last name alone and the first name alone of each name, and of each one-word name (singles) as last and as first
     name; (c) one phone number. The first stage with hits counts, later ones do not run; a J118 stage counts only with
@@ -169,18 +169,18 @@ def search(conn, address, names, number, singles=()):
     rows, log) with log entries (stage, hits or "-" when there was nothing to look for)."""
     stages, log = [], []
     if address:
-        stages.append(("adresse", f"SELECT {COLUMNS} FROM patient p WHERE p.geloescht = 0 AND LOWER(p.email) = LOWER(%s) LIMIT 10", (address,)))
+        stages.append(("adresse", f"SELECT {COLS} FROM patient p WHERE p.geloescht = 0 AND LOWER(p.email) = LOWER(%s) LIMIT 10", (address,)))
     else:
         stages.append(("adresse", None, None))
     if not names:
         stages.append(("name", None, None))
     for source, (full, first, last) in names:
-        stages.append((source, f"SELECT {COLUMNS} FROM patient p WHERE p.geloescht = 0 AND p.nachname = %s AND (p.vorname = %s OR p.vorname = %s) LIMIT 10",
+        stages.append((source, f"SELECT {COLS} FROM patient p WHERE p.geloescht = 0 AND p.nachname = %s AND (p.vorname = %s OR p.vorname = %s) LIMIT 10",
                        (last, full, first)))
     for source, (full, first, last) in names:
         f, l = plain(first), plain(last)
         stages.append((source + "-weit",
-                       f"SELECT {COLUMNS} FROM patient p WHERE p.geloescht = 0 "
+                       f"SELECT {COLS} FROM patient p WHERE p.geloescht = 0 "
                        "AND (p.nachname = %s OR p.nachname LIKE %s OR p.nachname LIKE %s OR %s LIKE CONCAT(p.nachname, '-%%') OR %s LIKE CONCAT('%%-', p.nachname)) "
                        "AND (p.vorname = %s OR p.vorname LIKE %s OR p.vorname LIKE %s OR %s LIKE CONCAT(p.vorname, ' %%')) LIMIT 10",
                        (l, l + "-%", "%-" + l, l, l, f, f + " %", f + "-%", plain(full))))
@@ -188,15 +188,15 @@ def search(conn, address, names, number, singles=()):
     # one fits); with "-allein" no other part was read (green).
     for source, (full, first, last) in names:
         f, l = plain(first), plain(last)
-        stages.append((source + "-nachname", LAST_ONLY.format(cols=COLUMNS), (l, l + "-%", "%-" + l, l, l)))
-        stages.append((source + "-vorname", FIRST_ONLY.format(cols=COLUMNS), (f, f + " %", f + "-%")))
+        stages.append((source + "-nachname", LAST_ONLY.format(cols=COLS), (l, l + "-%", "%-" + l, l, l)))
+        stages.append((source + "-vorname", FIRST_ONLY.format(cols=COLS), (f, f + " %", f + "-%")))
     for source, word in singles:
         w = plain(word)
-        stages.append((source + "-nachname-allein", LAST_ONLY.format(cols=COLUMNS), (w, w + "-%", "%-" + w, w, w)))
-        stages.append((source + "-vorname-allein", FIRST_ONLY.format(cols=COLUMNS), (w, w + " %", w + "-%")))
+        stages.append((source + "-nachname-allein", LAST_ONLY.format(cols=COLS), (w, w + "-%", "%-" + w, w, w)))
+        stages.append((source + "-vorname-allein", FIRST_ONLY.format(cols=COLS), (w, w + " %", w + "-%")))
     stages.append(("telefon", None, None))
     if number:
-        stages[-1] = ("telefon", f"SELECT DISTINCT {COLUMNS} FROM telefon t JOIN patient p ON p.patid_ext = t.patid_ext "
+        stages[-1] = ("telefon", f"SELECT DISTINCT {COLS} FROM telefon t JOIN patient p ON p.patid_ext = t.patid_ext "
                                   "WHERE t.nummer = %s AND p.geloescht = 0 LIMIT 10", (number,))
     with conn.cursor() as q:
         for via, sql, args in stages:
@@ -219,6 +219,26 @@ HOW = {"adresse": "Mailadresse", "anzeigename": "Name im Absender", "signatur": 
 WHERE = {"anzeigename": "im Absender", "signatur": "in Gruß oder Signatur", "modell": "aus dem Terminwunsch"}
 
 
+
+# J121: Kassenschein im Quartal und Versicherungsart, wenn der Spiegel sie schon hat und johm sie lesen darf.
+EXTRA = ", p.schein_quartal, p.schein_karte, p.versicherung"
+_extra = {"off_until": 0.0}
+
+
+def search(conn, address, names, number, singles=()):
+    """J121: with the three columns of the quarter's case where the mirror has them; without them (column missing or
+    not granted yet) as before, and the columns are not tried again for ten minutes. Never "not found" because of this."""
+    if _extra["off_until"] <= time.monotonic():
+        try:
+            return _search(conn, address, names, number, singles, COLUMNS + EXTRA)
+        except Exception as error:
+            code = getattr(error, "args", [None])[0]
+            if code not in (1054, 1142, 1143):
+                raise
+            _extra["off_until"] = time.monotonic() + 600
+            print("Stamm: Spalten für den Schein noch nicht im Spiegel oder nicht freigegeben", flush=True)
+    return _search(conn, address, names, number, singles, COLUMNS)
+
 def how_found(via):
     """Text for "gefunden über …", and whether the hit is by one name only with the other part read (yellow)."""
     for part, word in (("-nachname", "Nachname"), ("-vorname", "Vorname")):
@@ -230,7 +250,40 @@ def how_found(via):
     return (how + ", ähnliche Schreibweise" if how and wide else how), wide, ""
 
 
-def card(via, rows, relation, other, names=()):
+# J121: a wish for a prescription, a referral or a medicine in the writer's own text (fixed words, no model).
+REZEPT = re.compile(r"(?i)rezept|verordnung|\bverordne|überweisung|ueberweisung|medikament")
+
+
+def quarter(day_):
+    """2026Q4 for a day in October to December 2026."""
+    return f"{day_.year}Q{(day_.month - 1) // 3 + 1}"
+
+
+def quarter_label(q):
+    """Q4/2026 for 2026Q4; the value as it is when it is not of that form."""
+    m = re.fullmatch(r"(\d{4})Q([1-4])", str(q or ""))
+    return f"Q{m.group(2)}/{m.group(1)}" if m else str(q or "")
+
+
+def schein(row, rezept, today=None):
+    """J121: the quarter's case of one person from the mirror - None when the mirror has no such columns yet.
+    Private patients need no case. "warn" only for a wish for a prescription without a case this quarter."""
+    if len(row) < 9:
+        return None
+    q, card_read, insurance = (str(row[6] or "").strip(), row[7], str(row[8] or "").strip())
+    now = quarter(today or dt.date.today())
+    if insurance == "pkv":
+        text, missing = "Privat", False
+    elif q == now:
+        text, missing = "Schein " + quarter_label(now) + ("" if card_read in (1, "1", True) else ", Karte nicht gelesen"), False
+    else:
+        text, missing = "Kein Schein in " + quarter_label(now) + (f" (zuletzt {quarter_label(q)})" if q else ""), True
+    warn = bool(rezept and missing)
+    return {"text": text, "missing": missing, "rezept": bool(rezept), "warn": warn,
+            "hint": "Ohne Schein in diesem Quartal kein Kassenrezept: Karte einlesen lassen." if warn else ""}
+
+
+def card(via, rows, relation, other, names=(), rezept=False):
     """J111: the fields for the display, and the same as one line of text (J110). J112: a traffic light - green
     (`found`) for one person by address, phone number or full name, yellow (`check`) for one person by a similar
     spelling only, yellow (`several`) for more than one person, red (`none`) for no one although the mail concerns a
@@ -242,7 +295,7 @@ def card(via, rows, relation, other, names=()):
     how, wide, alone = how_found(via)
     base = {"stand": stand_text, "via": how, "other": bool(other)}
     if len(hits) == 1:
-        first, last, born, treating, visit, _ = hits[0]
+        first, last, born, treating, visit, _ = hits[0][:6]
         state = "check" if wide else "found"
         seen = day(visit) or ""
         compare = ""
@@ -256,14 +309,20 @@ def card(via, rows, relation, other, names=()):
             elif read:
                 base.update(read_last=read[2])
                 compare = f"; gelesener Nachname {read[2]} passt nicht"
-        text = ("Kartei: " + (f"zuletzt da am {seen}" if seen else "noch kein Besuch erfasst")
+        case = schein(hits[0], rezept)
+        if case:
+            base["schein"] = case
+        quarter_text = (case["text"] + (" – " + case["hint"] if case["hint"] else "")) if case else ""
+        text = ("Kartei: " + (quarter_text + " · " if case and rezept else "")
+                + (f"zuletzt da am {seen}" if seen else "noch kein Besuch erfasst")
                 + f" · Arzt beim letzten Besuch {doctor(treating) or 'nicht hinterlegt'}"
-                + (f" (über {how} – bitte prüfen{compare})" if state == "check" else f" (über {how})" if via != "adresse" else "") + note)
+                + (f" (über {how} – bitte prüfen{compare})" if state == "check" else f" (über {how})" if via != "adresse" else "")
+                + (" · " + quarter_text if case and not rezept else "") + note)
         return dict(base, state=state, line=text, title="In der Kartei" if state == "found" else "Bitte prüfen",
                     visit=seen, doctor=doctor(treating))
     if hits:
         people = [{"first": first or "?", "year": born.year if isinstance(born, (dt.date, dt.datetime)) else "",
-                   "doctor": doctor(treating), "visit": day(visit)} for first, last, born, treating, visit, _ in hits]
+                   "doctor": doctor(treating), "visit": day(visit)} for first, last, born, treating, visit, _ in (h[:6] for h in hits)]
         text = (f"Kartei: {len(hits)} Personen über {how}: "
                 + "; ".join(p["first"] + (f", *{p['year']}" if p["year"] else "") + (f", Arzt {p['doctor']}" if p["doctor"] else "")
                             + (f", zuletzt da am {p['visit']}" if p["visit"] else ", noch kein Besuch erfasst") for p in people) + note)
@@ -343,7 +402,9 @@ def lookup(ctx, info):
             via, rows, log = search(conn, address, names, number, singles)
         finally:
             conn.close()
-        result = card(via, rows, relation, patient == "andere", names)
+        # J121: a prescription wish puts the quarter's case first.
+        rezept = bool(REZEPT.search(appointments.own_text(str(ctx.get("subject", "")) + "\n" + str(ctx.get("original", "")))))
+        result = card(via, rows, relation, patient == "andere", names, rezept)
         # J111: every stage with its hits, "-" when there was nothing to look for; never a value.
         print("Stamm: " + " · ".join(f"{s} {n}" for s, n in log) + f" · {int((time.monotonic()-began)*1000)} ms", flush=True)
     except Exception as error:
