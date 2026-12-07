@@ -4534,8 +4534,13 @@ class VisitPlanQuelle(unittest.TestCase):
         self.assertTrue({"2027-05-07", "2027-08-02", "2027-08-03"} <= set(neu["extra_holidays"]))
         self.assertNotIn("2027-09-01", neu["extra_holidays"])                                   # Abwesenheit eines Behandlers sperrt nicht die Praxis
         self.assertNotIn("calendar_owner", self.cfg)                                            # Einstellungen bleiben unverändert
-        # Im VisitPlan-Kalender entscheidet der Kalender, auch wenn das Raster einer anderen Ärztin gehört.
-        self.assertEqual(self.A.doctor_of(neu, "stermin:", "EB"), "Dr. Beispiel")
+        # 0.10.99 (ändert J119): ein Raster, das in /admin genau einer Ärztin gehört, entscheidet auch im VisitPlan-Kalender
+        # einer anderen (Befund 2026-12-07: „sKV:“-Plätze von Dr. S erschienen als Plätze von Dr. F). Ein Raster ohne
+        # Zuordnung oder mit mehreren: der Kalender entscheidet.
+        self.assertEqual(self.A.doctor_of(neu, "stermin:", "EB"), "Dr. Muster")
+        self.assertEqual(self.A.doctor_of(neu, "kv:", "EB"), "Dr. Beispiel")
+        geteilt = dict(neu, doctors=neu["doctors"] + [{"name": "Dr. Zweit", "rasters": ["sTermin:"], "calendars": []}])
+        self.assertEqual(self.A.doctor_of(geteilt, "stermin:", "EB"), "Dr. Beispiel")
         self.assertEqual(self.A.doctor_of(neu, "stermin:", "B"), "Dr. Muster")
 
     def test_ein_terminkalender_je_behandler_und_jahr(self):

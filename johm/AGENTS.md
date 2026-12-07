@@ -303,3 +303,13 @@ gespeichert; protokolliert werden Runde und Kürzel. **(6)** `spread`: früheste
 weitere Tage; Anzeige als Vorschlag mit Knopf, die MFA wählt. **(8)** Tabelle `round_extra` (erste Angebotsmail des
 Vorgangs, Zahl, Konto-ID aus Open WebUI, Zeit); Knopf „Eine weitere Runde erlauben“; per Chat noch nicht.
 
+**Nachtrag 2026-12-07 (0.10.99, ändert J119):** Befund des Verantwortlichen: John suchte scheinbar nur Termine bei einer
+Ärztin. Die Terminart enthielt beide Raster; die freien Plätze der zweiten Ärztin wurden gefunden, aber der ersten
+zugeordnet, weil seit J119 in einem VisitPlan-Kalender der Kalender entschied (`calendar_owner`). **Neu:** In `doctor_of`
+geht ein Raster vor, das in `/admin` genau einer Ärztin zugeordnet ist; erst danach der Kalender und die Zuordnung der
+Kalender. Gestützt auf die Vorgabe vom 2026-12-06, dass das Raster mit vorangestelltem „s“ nur für eine Ärztin steht und
+der klaren Unterscheidbarkeit dient. Ein Code, den mehrere Ärztinnen anbieten, gehört in `/admin` keiner oder mehreren;
+dann entscheidet weiter der Kalender. **Gesehen, nicht geändert:** In den Einstellungen tragen je zwei Kalender dasselbe
+Kürzel ohne Jahr; nach J119 (2) verlangt `/admin` beim nächsten Speichern ein Jahr am alten Kalender oder das Abhaken
+eines der beiden.
+
