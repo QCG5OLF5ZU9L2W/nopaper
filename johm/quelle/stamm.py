@@ -361,7 +361,8 @@ def sure_person(sender, text=""):
             via, rows, _log = _search(conn, address, names, e164(appointments.mail_phone(text)), (), COLUMNS + ", p.patid_ext")
             sure = via == "adresse" or via == "telefon" or via in {s for s, _ in names}
             if sure and len(rows) == 1 and rows[0][0] and rows[0][1]:
-                out = {"names": [str(rows[0][0]), str(rows[0][1])], "phone": False}
+                # J113 (1): the treating doctor as the file names him, to find the doctor for round 1.
+                out = {"names": [str(rows[0][0]), str(rows[0][1])], "phone": False, "doctor": str(rows[0][3] or "")}
                 # J115: a failed phone question never costs the names (J120).
                 try:
                     with conn.cursor() as cur:

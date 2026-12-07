@@ -12,6 +12,12 @@ DE = {
  "ok_subject":"Terminbestätigung", "no_subject":"Rückmeldung zu den Terminvorschlägen", "mail_hello":"Guten Tag,", "mail_bye":"Viele Grüße",
  "ok_body":"vielen Dank für Ihr Angebot. Gern bestätige ich den Termin am {when}.",
  "no_body":"vielen Dank für Ihre Terminvorschläge. Leider passt mir keiner davon. Besser passen würde mir:",
+ "no_reasons_intro":"Oder mit Grund, damit wir besser passende Termine finden:", "no_body_reason":"vielen Dank für Ihre Terminvorschläge. Leider passt mir keiner davon. {reason} Außerdem wichtig (z. B. Wochentage):",
+ "no_link_vm":"Keiner passt – vormittags wäre besser", "no_reason_vm":"Vormittags würde mir besser passen.",
+ "no_link_nm":"Keiner passt – nachmittags wäre besser", "no_reason_nm":"Nachmittags würde mir besser passen.",
+ "no_link_sp":"Keiner passt – später wäre besser", "no_reason_sp":"Ein späterer Termin würde mir besser passen.",
+ "no_link_fr":"Keiner passt – früher wäre besser", "no_reason_fr":"Ein früherer Termin würde mir besser passen.",
+ "no_link_aa":"Keiner passt – gern auch bei einer anderen Ärztin oder einem anderen Arzt", "no_reason_aa":"Gern auch bei einer anderen Ärztin oder einem anderen Arzt.",
  "f_name":"Vor- und Nachname", "f_phone":"Telefon", "f_sms":"SMS-Erinnerung (ja/nein)",
  "link_hint":"Am einfachsten klicken Sie beim gewünschten Termin auf den Link. Es öffnet sich eine vorbereitete E-Mail, die Sie nur noch ergänzen und absenden.",
  "line":"• {when} · {purpose} · {clinic}",
@@ -90,6 +96,12 @@ EN = {
  "ok_subject":"Appointment confirmation", "no_subject":"Reply to the suggested appointments", "mail_hello":"Hello,", "mail_bye":"Kind regards",
  "ok_body":"Thank you for your offer. I am happy to confirm the appointment on {when}.",
  "no_body":"Thank you for the suggested appointments. Unfortunately none of them suits me. A better time for me would be:",
+ "no_reasons_intro":"Or with a reason, so that we can find better appointments:", "no_body_reason":"Thank you for the suggested appointments. Unfortunately none of them suits me. {reason} Also important (e.g. weekdays):",
+ "no_link_vm":"None fits – mornings would be better", "no_reason_vm":"Mornings would suit me better.",
+ "no_link_nm":"None fits – afternoons would be better", "no_reason_nm":"Afternoons would suit me better.",
+ "no_link_sp":"None fits – later would be better", "no_reason_sp":"A later appointment would suit me better.",
+ "no_link_fr":"None fits – earlier would be better", "no_reason_fr":"An earlier appointment would suit me better.",
+ "no_link_aa":"None fits – another doctor is fine too", "no_reason_aa":"Another doctor is fine too.",
  "f_name":"First and last name", "f_phone":"Phone", "f_sms":"SMS reminder (yes/no)",
  "link_hint":"The easiest way is to click the link next to the appointment you want. A prepared email opens, which you only need to complete and send.",
  "line":"• {when} · {purpose} · {clinic}",
@@ -323,9 +335,13 @@ GROUPS=[
  ("Angebot (Mail mit Terminvorschlägen)","Sätze rund um die Terminliste und die Links je Termin.",
   [("until","Frist der Reservierung"),("one","Bitte um Auswahl"),("alternatives","Auswahl bei mehreren Gruppen"),("link_hint","Hinweis auf die Links"),
    ("how","Antwort ohne Link"),("release","Termin nicht wahrnehmen"),("phone","Bitte um Telefonnummer"),("expire","Bestätigung und Freigabe nach Frist"),
-   ("ok_link","Link: Termin bestätigen"),("ok_nr_link","Link: bestätigen und Nachrückliste"),("no_link","Link: keiner passt")]),
+   ("ok_link","Link: Termin bestätigen"),("ok_nr_link","Link: bestätigen und Nachrückliste"),("no_link","Link: keiner passt"),
+   # J113 (2): "none fits" with a fixed reason.
+   ("no_reasons_intro","Einleitung: keiner passt mit Grund"),("no_link_vm","Link: vormittags"),("no_link_nm","Link: nachmittags"),
+   ("no_link_sp","Link: später"),("no_link_fr","Link: früher"),("no_link_aa","Link: andere Ärztin in Ordnung")]),
  ("Vorbereitete Mails der Patientin","Was sich öffnet, wenn sie auf einen Link klickt. Der Code im Betreff wird immer angehängt.",
-  [("mail_hello","Anrede"),("mail_bye","Gruß"),("ok_subject","Betreff Zusage"),("ok_body","Text Zusage"),("no_subject","Betreff keiner passt"),("no_body","Text keiner passt"),
+  [("mail_hello","Anrede"),("mail_bye","Gruß"),("ok_subject","Betreff Zusage"),("ok_body","Text Zusage"),("no_subject","Betreff keiner passt"),("no_body","Text keiner passt"),("no_body_reason","Text keiner passt mit Grund"),
+   ("no_reason_vm","Grund vormittags"),("no_reason_nm","Grund nachmittags"),("no_reason_sp","Grund später"),("no_reason_fr","Grund früher"),("no_reason_aa","Grund andere Ärztin"),
    ("cx_subject","Betreff Absage"),("cx_body","Text Absage"),("mv_subject","Betreff Verlegung"),("mv_body","Text Verlegung"),
    ("wl_yes_subject","Betreff Nachrückliste ja"),("wl_yes_body","Text Nachrückliste ja"),("wl_no_subject","Betreff Nachrückliste nein"),("wl_no_body","Text Nachrückliste nein"),
    ("no_ok_body","Text früheren Termin annehmen"),("no_no_body","Text früheren Termin ablehnen")]),
@@ -350,7 +366,7 @@ EDITABLE_TEXTS=tuple(key for _,_,items in GROUPS for key,_ in items)
 # Invented values for the preview, never real data.
 SAMPLE={"when":"Dienstag, 12. Januar 2027, um 15:30 Uhr","deadline":"Mittwoch, 9. Dezember, um 12:00 Uhr","name":"Erika Beispiel","clinic":"Dr. Muster",
         "what":"Brustultraschall","last":"678","old":"Montag, 25. Januar 2027, um 9:00 Uhr","until":"Freitag, 11. Dezember, um 12:00 Uhr",
-        "url":"https://praxis.example.org/datenschutz","purpose":"Vorsorge"}
+        "url":"https://praxis.example.org/datenschutz","purpose":"Vorsorge","reason":"Vormittags würde mir besser passen."}
 
 def default_text(key):
     return DRAFT_DEFAULT[key[6:]] if key.startswith("draft_") else DEFAULT[key]

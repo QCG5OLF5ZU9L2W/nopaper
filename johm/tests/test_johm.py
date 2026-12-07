@@ -5661,5 +5661,105 @@ class TerminabstimmungInRunden(unittest.TestCase):
         admin.validate(dict(CFG, rounds=3, round_weeks=4, round_restart_days=30))
 
 
+class TerminabstimmungRest(TerminabstimmungInRunden):
+    """J113 (1), (2), (6), (8): Stammbehandlung in Runde 1, Ablehnung per Link mit festem Grund, drei Termine über den
+    Zeitraum verteilt, weitere Runde per Knopf. Erfundene Daten."""
+
+    def test_ablehnung_mit_grund_im_betreff(self):
+        self.assertEqual(A.subject_commands("Rückmeldung [NO VM AA ABCDEF0123 ABCDEF0124]"), {"ABCDEF0123": "NO", "ABCDEF0124": "NO"})
+        self.assertEqual(A.no_reasons("Re: Rückmeldung [NO VM AA ABCDEF0123]"), {"VM", "AA"})
+        self.assertEqual(A.no_reasons("Rückmeldung [NO ABCDEF0123]"), set())
+        self.assertEqual(A.no_reasons("[OK ABCDEF0123]"), set())
+        self.assertEqual(A.subject_commands("Terminbestätigung [OK ABCDEF0123]"), {"ABCDEF0123": "OK"})
+
+    def test_links_mit_grund_im_angebot(self):
+        from urllib.parse import unquote
+        zeile = lambda runde, letzte=False: {"code": "ABCDEF0123", "label": "A", "name": "", "deadline": int(time.time()) + 3600,
+                                             "slot": json.dumps({"start": stempel(2027, 1, 11, 9, 0), "label": "A", "round": runde, "last_round": letzte})}
+        html = unquote(A.offer_html([zeile(1)], ZONE, dict(wording.DE), False, "praxis@example.org"))
+        for code in ("[NO VM ABCDEF0123]", "[NO NM ABCDEF0123]", "[NO SP ABCDEF0123]", "[NO FR ABCDEF0123]", "[NO AA ABCDEF0123]"):
+            self.assertIn(code, html)
+        self.assertIn("Keiner passt – vormittags wäre besser", html)
+        self.assertIn("Vormittags würde mir besser passen.", html)
+        html = unquote(A.offer_html([zeile(2)], ZONE, dict(wording.DE), False, "praxis@example.org"))
+        self.assertIn("[NO VM ABCDEF0123]", html)
+        self.assertNotIn("[NO AA ABCDEF0123]", html)                                   # ab Runde 2 ohnehin alle
+        html = unquote(A.offer_html([zeile(3, True)], ZONE, dict(wording.DE), False, "praxis@example.org"))
+        self.assertNotIn("[NO VM ", html)                                              # letzte Runde: kein Grund mehr
+        self.assertIn("[NO ABCDEF0123]", html)                                         # „keiner passt“ bleibt
+
+    def test_grund_engt_die_naechste_suche_ein(self):
+        self.angebot("<m1@x>", ["AAAAAAAAA1", "AAAAAAAAA2"], tage=(30, 37))
+        gruppen = A.thread_offers(self.ctx(["<m1@x>"]), CFG)
+        erster = dt.datetime.fromtimestamp(self.jetzt + 30 * 86400, ZONE).date()
+        letzter = dt.datetime.fromtimestamp(self.jetzt + 37 * 86400, ZONE).date()
+        w = [self.wunsch(kind="allgemein")]
+        A.apply_rounds(CFG, w, gruppen, "", {"NM", "SP"}, 0, dt.date.today())
+        self.assertEqual((w[0]["from"], w[0]["to"]), ("12:00", "18:00"))
+        self.assertEqual(w[0]["date_from"], (letzter + dt.timedelta(days=1)).isoformat())
+        self.assertIn("Grund per Link: nachmittags, später", w[0]["hint"])
+        w = [self.wunsch(kind="allgemein")]
+        A.apply_rounds(CFG, w, gruppen, "", {"FR"}, 0, dt.date.today())
+        self.assertEqual((w[0]["date_from"], w[0]["date_to"]), ("", (erster - dt.timedelta(days=1)).isoformat()))
+        w = []                                                                          # Lesung fand nichts: Grund genügt
+        r = A.apply_rounds(CFG, w, gruppen, "", {"VM"}, 0, dt.date.today())
+        self.assertEqual((r["n"], len(w), w[0]["kind"], w[0]["from"]), (2, 1, "vorsorge", "08:00"))
+
+    def test_stammbehandlung_in_runde_eins(self):
+        w = [self.wunsch(kind="vorsorge")]
+        r = A.apply_rounds(CFG, w, [], "Dr. A")
+        self.assertEqual((r["n"], r["home"], w[0]["doctors"], w[0]["round"]), (1, "Dr. A", ["Dr. A"], 1))
+        self.assertIn("Stammbehandlung laut Kartei: Dr. A", w[0]["hint"])
+        w = [self.wunsch(kind="vorsorge", doctors=["Dr. B"])]                          # genannte Ärztin geht vor
+        A.apply_rounds(CFG, w, [], "Dr. A")
+        self.assertEqual(w[0]["doctors"], ["Dr. B"])
+        w = [self.wunsch(kind="akut")]                                                   # Akut: keine Bindung
+        A.apply_rounds(CFG, w, [], "Dr. A")
+        self.assertEqual(w[0]["doctors"], [])
+
+    def test_name_in_der_kartei_zum_arzt(self):
+        import stamm
+        alt = stamm.sure_person
+        self.addCleanup(lambda: setattr(stamm, "sure_person", alt))
+        cfg = dict(CFG, doctors=[{"name": "Dr. Anna Muster", "kartei": "Muster, Anna"}, {"name": "Dr. Bernd Probe"}])
+        for roh, erwartet in (("Muster, Anna", "Dr. Anna Muster"), ("Anna Muster", "Dr. Anna Muster"), ("Probe, Bernd", "Dr. Bernd Probe"),
+                              ("Fremd, Fritz", ""), ("", "")):
+            stamm.sure_person = lambda sender, text="", roh=roh: {"names": ["E", "B"], "phone": False, "doctor": roh}
+            self.assertEqual(A.home_doctor(self.ctx(), cfg), erwartet, roh)
+        stamm.sure_person = lambda sender, text="": {}
+        self.assertEqual(A.home_doctor(self.ctx(), cfg), "")
+
+    def test_drei_termine_verteilt(self):
+        tag = lambda d: {"id": d, "date": d, "week": dt.date.fromisoformat(d).strftime("%G-%V"), "start": d}
+        optionen = [tag(d) for d in ("2027-02-01", "2027-02-02", "2027-02-03", "2027-02-09", "2027-02-16", "2027-02-23", "2027-03-02")]
+        self.assertEqual(A.spread(optionen), ["2027-02-01", "2027-02-16", "2027-03-02"])
+        self.assertEqual(A.spread(optionen[:3]), ["2027-02-01", "2027-02-02", "2027-02-03"])   # eine Woche: drei Tage
+        self.assertEqual(A.spread([]), [])
+
+    def test_weitere_runde_per_knopf(self):
+        for mid in ("<m1@x>", "<m2@x>", "<m3@x>"):
+            self.angebot(mid, ["A" + mid[2] * 9])
+        ctx = self.ctx(["<m1@x>", "<m2@x>", "<m3@x>"])
+        gruppen = A.thread_offers(ctx, CFG)
+        with contextlib.closing(A.journal()) as db:
+            with db:
+                db.execute("DELETE FROM round_extra")
+        self.assertTrue(A.apply_rounds(CFG, [self.wunsch(kind="allgemein")], gruppen, extra=A.round_extra(gruppen))["closed"])
+        alt = A.settings
+        A.settings = lambda: CFG
+        self.addCleanup(lambda: setattr(A, "settings", alt))
+        A.allow_round(ctx, "konto-1")
+        self.assertEqual(A.round_extra(gruppen), 1)
+        r = A.apply_rounds(CFG, [self.wunsch(kind="allgemein")], gruppen, extra=A.round_extra(gruppen))
+        self.assertEqual((r["n"], r["max"], r["closed"]), (4, 4, False))
+        with contextlib.closing(A.journal()) as db:
+            zeile = db.execute("SELECT * FROM round_extra").fetchone()
+        self.assertEqual(sorted(zeile.keys()), ["account", "at", "extra", "root"])     # nur Konto und Zeit
+        with self.assertRaises(ValueError):
+            A.allow_round(self.ctx([]), "konto-1")
+        desk = (Path(__file__).resolve().parents[1] / "quelle" / "desk.py").read_text(encoding="utf-8")
+        self.assertIn("appointments.allow_round(ctx,account)", desk)
+
+
 if __name__ == "__main__":
     unittest.main()

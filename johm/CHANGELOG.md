@@ -16,6 +16,23 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Verlegung mit ausdrücklicher Absage gibt den alten Termin sofort frei** (J122, 2026-12-07): wie eine Absage nach J120 (4); eine Verlegung ohne Absage hält den alten Termin weiter bis zum Senden.
 - **Rezeptwunsch ohne Schein: vollständige Antwort** (J123, 2026-12-07): Vorlage „Rezept ohne Schein“ (Karte im Quartal in der Praxis einlesen lassen, Sprechzeiten); nur bei grüner Kartei, Kasse, ohne medizinische Frage und ohne weiteres Anliegen; kein Wort zur Abgabe durch Dritte.
 
+## 0.10.98 (2026-12-07)
+
+Rest von J113 gebaut (Freigabe „BAU!“). Nur offline geprüft.
+
+- **Stammbehandlung in Runde 1 (J113 (1)):** Findet die Kartei die Person sicher, sucht Runde 1 bei der Ärztin oder dem
+  Arzt aus der Kartei (Zuordnung über „Name in der Kartei“ in `/admin`, sonst über einen eindeutigen Nachnamen). Hat sie
+  im Suchzeitraum keinen passenden freien Platz, sucht John bei allen und sagt es. Eine in der Mail genannte Ärztin, Akut
+  und die eigene Suche der MFA gehen vor.
+- **Ablehnung per Link mit Grund (J113 (2)):** Das Angebot hat neben „Keiner dieser Termine passt“ Links mit festem Grund:
+  vormittags, nachmittags, später, früher und (nur in Runde 1) „gern auch bei einer anderen Ärztin“. Der Grund steht im
+  Betreff (`[NO VM …]`) und wird ohne Sprachmodell ausgewertet; Freitext darunter liest John wie bisher. In der letzten
+  Runde gibt es keine Gründe mehr. Alle Linktexte sind Vorlagen in `/admin`.
+- **Drei Termine verteilt (J113 (6)):** John schlägt je Wunsch drei Termine aus verschiedenen Wochen vor (früheste,
+  mittlere, späteste Woche) mit Knopf „Diese 3 wählen“; die MFA entscheidet.
+- **Weitere Runde per Knopf (J113 (8)):** Nach der letzten Runde „Eine weitere Runde erlauben“; vermerkt werden nur
+  Konto und Zeit.
+
 ## 0.10.97 (2026-12-07)
 
 J113 Teile (a) bis (c) gebaut. Nur offline geprüft. Befund am selben Tag: Auf „Leider passt mir keiner davon. Besser
