@@ -19,7 +19,21 @@
   "background_minutes": 2,
   "rules_path": ".Kollektive/Praxis/Praxis-Regelwerk",
   "chat_thinking": true,
-  "day_blocks": ["urlaub", "geschlossen", "praxis zu", "betriebsferien", "fortbildung", "kongress", "krank", "abwesend", "nichts eintragen", "keine termine", "keine sprechstunde", "feiertag", "brückentag"],
+  "day_blocks": [
+    "urlaub",
+    "geschlossen",
+    "praxis zu",
+    "betriebsferien",
+    "fortbildung",
+    "kongress",
+    "krank",
+    "abwesend",
+    "nichts eintragen",
+    "keine termine",
+    "keine sprechstunde",
+    "feiertag",
+    "brückentag"
+  ],
   "mailboxes": [
     "praxis@example.org"
   ],
@@ -115,6 +129,8 @@
   },
   "archiv": {
     "adresse": "",
-    "ca_datei": ""
+    "ca_datei": "",
+    "speicher_sitzung_mb": 1024,
+    "speicher_gesamt_mb": 3072
   }
 }
