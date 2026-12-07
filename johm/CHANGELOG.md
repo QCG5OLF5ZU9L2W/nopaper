@@ -14,6 +14,17 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
 - **Schein im Quartal in der Kartei** (J121, 2026-12-07): Spiegel um Quartal des letzten Kassenscheins, gelesene Karte und Versicherungsart erweitern; die Kartei-Karte zeigt „Schein Q4/2026“, „Kein Schein“ oder „Privat“, bei Rezept- und Überweisungswünschen hervorgehoben mit Hinweis für die MFA.
 
+## 0.10.92 (2026-12-07)
+
+Schein im Quartal in der Kartei (J121). Nur offline geprüft; braucht den erweiterten Spiegel (privates Repository) und
+den zusätzlichen Spalten-GRANT für johm, sonst bleibt die Karte wie bisher.
+
+- **Kartei-Karte mit Schein:** „Schein Q4/2026“, „…, Karte nicht gelesen“, „Kein Schein in Q4/2026 (zuletzt …)“ oder
+  „Privat“; nur bei genau einer gefundenen Person.
+- **Rezept, Verordnung, Überweisung oder Medikament im eigenen Text:** Die Schein-Zeile steht vorn und neben der Ampel;
+  ohne Schein im Quartal mit dem Hinweis „Ohne Schein in diesem Quartal kein Kassenrezept: Karte einlesen lassen.“
+- **Alter Spiegel:** Fehlen die Spalten oder das Leserecht, liest johm wie bisher und versucht es zehn Minuten nicht neu.
+
 ## 0.10.91 (2026-12-07)
 
 Fehlerbehebung zu 0.10.89 (J119). Nur offline geprüft (313 Tests).
