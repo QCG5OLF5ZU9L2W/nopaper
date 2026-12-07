@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-1"><link rel="stylesheet" href="archiv.css?v=archiv-1"><script src="archiv.js?v=archiv-1" defer></script></head>
+<body><header><strong>John</strong><span>Archiv</span><a href="/johm/">Postfächer</a><a href="/">Zum Chat</a></header>
+<div class="seite">
+<section class="karte" aria-label="Person suchen">
+  <div class="kopf"><h1>Person suchen</h1><small>Ein Feld für alles: Name, Vorname, Geburtsdatum (auch als Ziffern), patid_ext, Mailadresse. Mehrere Wortanfänge mit Leerzeichen oder Komma, z. B. „mus, e“.</small></div>
+  <div class="suche">
+    <div class="feld">
+      <span class="lupe" aria-hidden="true">⌕</span>
+      <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="treffer" aria-autocomplete="list" aria-label="Person im Spiegel suchen" placeholder="z. B. mus, e 1203  ·  oder 99001" autocomplete="off" spellcheck="false">
+      <span id="zahl" class="zahl"><span id="ampel" class="ampel" aria-hidden="true"></span><span id="zahltext"></span></span>
+      <button id="leeren" type="button" class="leeren" aria-label="Suche leeren">×</button>
+    </div>
+    <div id="liste" class="liste" hidden>
+      <div id="treffer" role="listbox" aria-label="Treffer im Spiegel"></div>
+      <div id="hinweis" class="hinweis"></div>
+    </div>
+  </div>
+  <div id="gewaehlt" class="gewaehlt">Noch keine Person gewählt.</div>
+</section>
+
+<section class="karte" aria-label="Auswahl zum Versand">
+  <div class="kopf"><h2>Auswahl zum Versand (<span id="selzahl">0</span>)</h2><small>bleibt erhalten, solange die Seite offen ist · wird beim Wechsel der Person geleert</small>
+    <button type="button" class="versand" disabled>Versenden – folgt mit dem Webdienst (J126)</button></div>
+  <div id="auswahl" class="chips"></div>
+</section>
+
+<div id="bereich" hidden>
+  <div class="filter">
+    <label class="text">Beschreibung &amp; Freitext<input id="ftext" type="search" autocomplete="off"></label>
+    <details id="fart" class="mehr"><summary id="fart-sum">Art: alle</summary><div id="fart-liste" class="mehr-liste"></div></details>
+    <label>Ablage von<input id="fvon" type="date"></label>
+    <label>bis<input id="fbis" type="date"></label>
+    <label>Dateityp<select id="ftyp"><option value="">alle</option></select></label>
+    <button id="freset" type="button" class="leise">× Filter zurücksetzen</button>
+  </div>
+  <div class="leiste">
+    <span><strong id="anzahl">0 Dokumente</strong> <small id="vonwem"></small></span>
+    <span id="kuerzung" class="warn" hidden></span>
+    <span class="rechts">
+      <span>Auswählen:</span>
+      <button id="selseite" type="button" class="umriss">Angezeigte</button>
+      <button id="selalle" type="button" class="umriss">Alle</button>
+      <button id="selkeine" type="button" class="leise">Keine</button>
+      <button id="ansicht" type="button" class="umriss" aria-pressed="false">☰ Liste</button>
+      <label class="sort">Sortieren<select id="sort"><option value="neu">Ablage, neueste zuerst</option><option value="alt">Ablage, älteste zuerst</option><option value="art">Art</option></select></label>
+    </span>
+  </div>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <div id="docs" class="kacheln"></div>
+  <p class="fuss"><small>Vorschau der ersten Seite wird in johm nur im Arbeitsspeicher erzeugt; das Original bleibt unverändert. Datum = Datum der Ablage im Praxisarchiv. Die Liste gilt bis Mitternacht.</small></p>
+</div>
+</div>
+<dialog id="gross" aria-label="Vorschau"><form method="dialog"><button class="schliessen" aria-label="Schließen">×</button></form><img id="grossbild" alt="Vorschau der ersten Seite"></dialog>
+</body></html>

@@ -112,5 +112,9 @@
     "benutzer": "spiegel_johm",
     "ca_datei": "",
     "tls": true
+  },
+  "archiv": {
+    "adresse": "",
+    "ca_datei": ""
   }
 }

@@ -17,6 +17,7 @@ import outbound
 import admin
 import anhaenge
 import johp_web
+import archiv_web
 import appointments
 import regelwerk
 import caldav_slots
@@ -524,6 +525,8 @@ def discuss(item,p):
 async def guard(req,handler):
     # Johp-Testseite (johp/AGENTS.md P3, P4): eigene Prüfung, Anmeldung wie /johm/admin.
     if johp_web.mine(req.path):return await johp_web.guard(req,handler,identity,calendar_staff,HOSTS)
+    # J127: Menüpunkt „Archiv“, eigene Prüfung, Anmeldung wie /johm/admin.
+    if archiv_web.mine(req.path):return await archiv_web.guard(req,handler,identity,calendar_staff,HOSTS)
     try:
         if req.method=="POST" and not req.path.startswith("/intern/"):
             if req.headers.get("Origin") not in {"https://"+h for h in HOSTS} or req.content_type!="application/json":
@@ -1213,6 +1216,7 @@ def make_app():
         app.router.add_route("*",prefix+"/b/{boxid}/api/{action}",route)
         app.router.add_get(prefix+"/b/{boxid}/{name:.*}",page)
     johp_web.attach(app)
+    archiv_web.attach(app)
     return app
 
 if __name__=="__main__":
