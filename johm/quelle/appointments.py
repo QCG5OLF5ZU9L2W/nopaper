@@ -680,7 +680,7 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""},
                        **({"confirms":True,"asked_kind":asked_kind} if confirms else {})})
-    out=late_guard(split_cannot(result,text),text,today)
+    out=late_guard(split_cannot(add_missed_cancel(result,text,today),text),text,today)
     # J84: the model found nothing, but she confirms a day the practice offered: looked up as a confirmation.
     own=own_text(text)
     if not out and CONFIRM_WORDS.search(own) and days_in_text(own,today.date() if hasattr(today,"date") else today):
@@ -718,6 +718,33 @@ def split_cannot(result,text):
         out.append(new)
     return mark_more(out)
 
+# J120: a cancellation in plain words, beside CANNOT ("kann … nicht wahrnehmen").
+CANCEL_SAID=re.compile(r"(?i)\babsag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|stornier")
+
+def add_missed_cancel(result,text,today):
+    """J120: the model read a new request but not the cancellation beside it ("kann meinen Termin am 08.12. nicht
+    wahrnehmen ... einen neuen Termin Mitte Januar"). If the writer's own text cancels without a condition and names
+    exactly one day that is not the day of the new request, the cancellation is added, as J59 does for a move. The day
+    is read again against the date of the mail when it is settled (settle_cancel)."""
+    if any(w["action"] in ("absagen","verschieben","verspaetet") for w in result):return result
+    own=own_text(text)
+    if not (CANNOT.search(own) or CANCEL_SAID.search(own)) or HEDGE.search(own):return result
+    today=today.date() if isinstance(today,dt.datetime) else today
+    def wished(d,w):
+        if w["action"]!="neu":return False
+        if w.get("month") and w.get("day") and (w["month"],w["day"])==(d.month,d.day):return True
+        a,b=w.get("date_from",""),w.get("date_to","")
+        return bool(a) and a<=d.isoformat()<=(b or a)
+    days=[d for d in days_in_text(own,today) if not any(wished(d,w) for w in result)]
+    if len(days)!=1:return result
+    day=days[0]
+    clocks=times_in_text(own)
+    new=[w for w in result if w["action"]=="neu"]
+    base=new[0] if len(new)==1 else blank_wish("Absenderin")
+    said={"day":day.day,"month":day.month,"from":next(iter(clocks)) if len(clocks)==1 else "","to":""}
+    cancel=dict(blank_wish(base.get("person","Absenderin")),action="absagen",kind="manuell",hint="",said=said,signed=base.get("signed",""))
+    return mark_more([cancel]+list(result))
+
 def mark_more(wants):
     """A cancellation next to another request: the confirmation says the practice takes care of the rest (J59)."""
     if len(wants)>1:
@@ -749,7 +776,8 @@ def find_old(dav,w,sender,source=""):
     Returns candidates; "sure" marks the one that can be preselected. Without a date the next six months are searched."""
     from email.utils import parseaddr
     # J83: with the name from greeting or signature.
-    words=name_parts(w,sender)
+    # J120: with the names the file is sure about for this address.
+    words=file_name_parts(name_parts(w,sender),sender)
     key=(source,str(sender),w.get("old_date",""),w.get("old_time",""),tuple(words))
     for stale in [k for k,(end,_) in _old.items() if end<=time.monotonic()]:del _old[stale]
     if source and key in _old:return json.loads(_old[key][1])
@@ -1015,6 +1043,25 @@ def signed_name(value,text):
     if not all(re.search(r"(?<![^\W\d_])"+re.escape(w.casefold())+r"(?![^\W\d_])",own) for w in words):return ""
     return " ".join(words)
 
+def file_name_parts(words,sender,text=""):
+    """J120: the name parts to look for, with first and last name of the one person the file (mirror, E87) is sure about
+    for this sender. Nothing is lost when the mirror is not set up or cannot be read."""
+    try:
+        import stamm
+        extra=[part.casefold() for name in stamm.names_for(sender,text) for part in re.findall(r"[^\W\d_]{3,}",name)]
+    except Exception:
+        extra=[]
+    return sorted(set(words)|set(extra))
+
+def reference_time(ctx,zone,now):
+    """J120: when the mail came in (its Date, as the desk shows it), as a timestamp; None if unknown or in the future."""
+    m=re.search(r"(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})",str(ctx.get("received","")))
+    if not m:return None
+    d,mo,y,h,mi=map(int,m.groups())
+    try:at=int(dt.datetime(y,mo,d,h,mi,tzinfo=zone).timestamp())
+    except ValueError:return None
+    return at if at<=now else None
+
 def locate(dav,day,clock,words,now,address=""):
     """Booked raster entries that may be the cancelled appointment. A sure hit (J41): exactly one entry with first and last
     name as whole words, on the named day and at the named time, or without a day in the next six months.
@@ -1104,11 +1151,12 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
     # J76: while a confirmation is asked, the entry stays selectable for staff (they may free it after a call).
     if row and row["state"]!="bestaetigung":return {"state":row["state"],"when":row["old_when"],"raster":row["raster"],"options":[],"refs":{}}
     asked=bool(row)
-    today=dt.datetime.fromtimestamp(now,dav.zone).date()
+    # J120: days in the mail count from when it came in, not from when it is read ("Dienstag, den 08.12." read on 09.12.).
+    today=dt.datetime.fromtimestamp(arrived if arrived and arrived<=now else now,dav.zone).date()
     day,clock=cancel_when(w,text,today)
     # J55: no day in the own text: what John booked for this address goes before the quoted history.
     if not days_in_text(own_text(text),today):day,clock=journal_appointment(db,sender,now,dav.zone) or (day,clock)
-    found,sure=locate(dav,day,clock,name_parts(w,sender),now,sender_address(sender))
+    found,sure=locate(dav,day,clock,file_name_parts(name_parts(w,sender),sender,text),now,sender_address(sender))
     out={"state":"offen" if found else "nicht_gefunden","when":"","raster":raster_of(sure["title"]) if sure else "","day":day,"clock":clock,
          "options":[{"id":r["id"],"label":when_label(r["start"],dav.zone)+" · "+r["calendar"]+" · "+r["title"],"weak":r.get("weak",False)} for r in found],
          "refs":{r["id"]:{"cal":r["path"],"href":r["href"],"start":r["start"],"title":r["title"],"email":r.get("email","")} for r in found},"pick":sure["id"] if sure and not sure.get("confirm") else ""}
@@ -1494,7 +1542,7 @@ def settle_wishes(ctx,dav,wants,now):
                 w["hint"]=("Termin "+shown) if shown else ""
                 continue
             if w["action"]!="absagen":continue
-            try:out=settle_cancel(db,dav,w,i,text,ctx.get("sender",""),ctx.get("source",""),now)
+            try:out=settle_cancel(db,dav,w,i,text,ctx.get("sender",""),ctx.get("source",""),now,reference_time(ctx,dav.zone,now))
             except (OSError,ValueError,KeyError,TypeError) as error:
                 print("Absage per Mail:",type(error).__name__,flush=True)
                 out={"state":"fehler","when":"","raster":"","options":[],"refs":{}}
