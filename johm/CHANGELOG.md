@@ -16,6 +16,15 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Verlegung mit ausdrücklicher Absage gibt den alten Termin sofort frei** (J122, 2026-12-07): wie eine Absage nach J120 (4); eine Verlegung ohne Absage hält den alten Termin weiter bis zum Senden.
 - **Rezeptwunsch ohne Schein: vollständige Antwort** (J123, 2026-12-07): Vorlage „Rezept ohne Schein“ (Karte im Quartal in der Praxis einlesen lassen, Sprechzeiten); nur bei grüner Kartei, Kasse, ohne medizinische Frage und ohne weiteres Anliegen; kein Wort zur Abgabe durch Dritte.
 
+## 0.10.99 (2026-12-07)
+
+Fehlerbehebung zu J119. Nur offline geprüft.
+
+- **Raster vor Kalender:** Ein Raster, das in `/admin` genau einer Ärztin zugeordnet ist, nennt diese Ärztin, auch wenn
+  der Platz in einem VisitPlan-Kalender einer anderen liegt. Befund 2026-12-07: Freie Plätze mit dem Raster einer Ärztin
+  erschienen in johm als Plätze der anderen; John schien „nur bei einer Ärztin“ zu suchen. Raster ohne Zuordnung oder mit
+  mehreren Ärztinnen: wie bisher entscheidet der Kalender.
+
 ## 0.10.98 (2026-12-07)
 
 Rest von J113 gebaut (Freigabe „BAU!“). Nur offline geprüft.

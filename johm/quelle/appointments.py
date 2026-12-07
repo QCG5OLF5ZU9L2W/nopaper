@@ -388,9 +388,14 @@ def doctors(cfg):
 def doctor_of(cfg,raster,label):
     """Whose slot this is. The raster title decides. The calendar decides only where no raster is assigned.
     J119: in a VisitPlan calendar the calendar decides, because several practitioners offer the same code."""
+    found=doctors(cfg)
+    # 0.10.99 (fix of J119): a raster set in /admin for exactly one doctor names her, also in another doctor's VisitPlan
+    # calendar ("sKV:" is Dr. S's slot in a calendar of Dr. F). Found 2026-12-07: Dr. S's free slots showed as Dr. F's.
+    if raster:
+        holders=[d["name"] for d in found if raster in d["rasters"]]
+        if len(holders)==1:return holders[0]
     owner=(cfg.get("calendar_owner") or {}).get(label)
     if owner:return owner
-    found=doctors(cfg)
     for d in found:
         if raster and raster in d["rasters"]:return d["name"]
     for d in found:
