@@ -5492,5 +5492,45 @@ class RezeptOhneSchein(unittest.TestCase):
         self.assertIn("rezeptDraft=appointments.rezept_draft(ctx,info,light)", desk)
 
 
+class TelefonAusDerKartei(StammAnzeige):
+    """J115 (1)-(3): eine Nummer im Spiegel für die eine sichere Person heißt: nicht nach dem Telefon fragen. Der Spiegel
+    ist die führende Quelle. Nur ob es eine Nummer gibt, nie welche. Erfundene Daten."""
+
+    def setUp(self):
+        super().setUp()
+        self.S._names.clear()
+
+    def mit_id(self):
+        return self.zeile() + ("P-1",)
+
+    def test_nummer_im_spiegel(self):
+        self.spiegel({"adresse": [self.mit_id()], "telefon": [(1,)]})
+        self.assertTrue(self.S.phone_on_file("E. B. <erika@example.org>", "Bitte ein Rezept."))
+        self.assertEqual(self.S.names_for("E. B. <erika@example.org>", "Bitte ein Rezept."), ["Erika", "Beispiel"])
+        self.assertEqual(self.fragen[-1][1], ("P-1",))
+
+    def test_keine_nummer_mehrere_personen_oder_unsicher(self):
+        self.spiegel({"adresse": [self.mit_id()], "telefon": []})
+        self.assertFalse(self.S.phone_on_file("E. B. <erika@example.org>"))
+        self.S._names.clear()
+        self.spiegel({"adresse": [self.mit_id(), self.mit_id()], "telefon": [(1,)]})
+        self.assertFalse(self.S.phone_on_file("E. B. <erika@example.org>"))
+        self.S._names.clear()
+        self.spiegel({"weit": [self.mit_id()], "telefon": [(1,)]})                  # nur ähnliche Schreibweise
+        self.assertFalse(self.S.phone_on_file("Erika Beispiel <x@example.org>"))
+        self.S._names.clear()
+        self.S.connect = lambda cfg: (_ for _ in ()).throw(OSError("weg"))
+        self.assertFalse(self.S.phone_on_file("E. B. <erika@example.org>"))
+
+    def test_entwurf_fragt_nicht(self):
+        import stamm
+        alt = stamm.phone_on_file
+        self.addCleanup(lambda: setattr(stamm, "phone_on_file", alt))
+        stamm.phone_on_file = lambda sender, text="": True
+        self.assertTrue(A.phone_known({"sender": "E. B. <erika@example.org>", "original": "Bitte ein Rezept."}))
+        quelle = (Path(__file__).resolve().parents[1] / "quelle" / "appointments.py").read_text(encoding="utf-8")
+        self.assertIn('["sms_ask"] if file_phone() else words["missing"]', quelle)   # Bestätigung: nur noch die SMS-Frage
+
+
 if __name__ == "__main__":
     unittest.main()

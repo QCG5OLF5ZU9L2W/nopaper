@@ -16,6 +16,16 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Verlegung mit ausdrücklicher Absage gibt den alten Termin sofort frei** (J122, 2026-12-07): wie eine Absage nach J120 (4); eine Verlegung ohne Absage hält den alten Termin weiter bis zum Senden.
 - **Rezeptwunsch ohne Schein: vollständige Antwort** (J123, 2026-12-07): Vorlage „Rezept ohne Schein“ (Karte im Quartal in der Praxis einlesen lassen, Sprechzeiten); nur bei grüner Kartei, Kasse, ohne medizinische Frage und ohne weiteres Anliegen; kein Wort zur Abgabe durch Dritte.
 
+## 0.10.95 (2026-12-07)
+
+J115 Schritt 1 gebaut. Nur offline geprüft.
+
+- **Telefonnummer aus der Kartei:** Findet die Kartei genau eine sichere Person (Mailadresse, Vor- und Nachname gleich
+  oder Telefonnummer) und hat der Spiegel für sie eine Nummer, fragt John nicht mehr nach dem Telefon: nicht im
+  Antwortentwurf, nicht im Angebot; die Buchungsbestätigung fragt dann nur noch nach der SMS-Erinnerung. Der Spiegel
+  ist die führende Quelle. johm liest dafür nur, ob es eine Nummer gibt, nicht welche.
+- **Noch nicht:** die Nummer aus dem Spiegel in den gebuchten Termin übernehmen und der Hinweis an die MFA (J115 (4)–(6)).
+
 ## 0.10.94 (2026-12-07)
 
 J122 und J123 gebaut. Nur offline geprüft.

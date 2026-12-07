@@ -2928,6 +2928,12 @@ def phone_known(ctx):
     the mail gives the number itself."""
     from email.utils import parseaddr
     try:
+        # J115: the mirror is the leading source; a number there for the one sure person means no question.
+        try:
+            import stamm
+            if stamm.phone_on_file(ctx.get("sender") or ctx.get("to",""),ctx.get("original","")):return True
+        except Exception as error:
+            print("Telefon aus der Kartei:",type(error).__name__,flush=True)
         if mail_phone(ctx.get("original","")):return True
         if not enabled():return False
         name,address=parseaddr(str(ctx.get("to","") or ctx.get("sender","")))
@@ -4538,6 +4544,16 @@ def maintain(mailbox):
                         if str(msg.get("Auto-Submitted","no")).casefold()!="no":continue
                         text=plain_reply(msg); lines=[]; booked=[]; patient_names=[]; before=set(handled); trouble=False; change_links=[]; wants_nr=[]; asked=[]
                         nameless=set(); reasons=[]
+                        # J115: whether the file has a number for this sender; asked at most once per reply, only if needed.
+                        file_known={}
+                        def file_phone(sender=str(msg.get("From","")),said=text,seen=file_known):
+                            if "v" not in seen:
+                                try:
+                                    import stamm
+                                    seen["v"]=stamm.phone_on_file(sender,said)
+                                except Exception as error:
+                                    print("Telefon aus der Kartei:",type(error).__name__,flush=True);seen["v"]=False
+                            return seen["v"]
                         by_wish={}
                         for candidate in group:
                             if candidate["code"] in handled:continue
@@ -4693,7 +4709,8 @@ def maintain(mailbox):
                             if took:
                                 lines.append(dict(wording.DE,**words)["phone_known"].format(last=re.sub(r"\D","",cmd[2])[-3:]))
                                 with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Termin am "+dt.datetime.fromtimestamp(s["start"],dav.zone).strftime("%d.%m.%Y %H:%M")+": Telefon "+("aus der Anfrage" if took.get("source")=="mail" else "aus einem früheren Termin")+" übernommen"+(", SMS-Erinnerung ja." if cmd[3]=="ja" else ".")))
-                            if not cmd[2]:lines.append(words["missing"])
+                            # J115: the file has a number for her - only the SMS reminder stays open (no consent in the file).
+                            if not cmd[2]:lines.append(dict(wording.DE,**words)["sms_ask"] if file_phone() else words["missing"])
                             elif cmd[3]=="offen":lines.append(dict(wording.DE,**words)["sms_ask"])
                             # J38: this confirmation says what a phone number is used for; a later number needs no extra mail.
                             if not cmd[2] or cmd[3]=="offen":asked.append(code)
