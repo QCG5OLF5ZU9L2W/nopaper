@@ -137,7 +137,8 @@ async def dokumente(req):
 
 
 async def vorab_holen(s, pid, liste):
-    """J127 (23): alle Dateien der Liste parallel in den Arbeitsspeicher der Sitzung, dazu der Volltext (24)."""
+    """J127 (23), (33): alle Dateien der Liste parallel in die Sitzung; zuerst Kachel-Vorschauen, dann große Vorschauen
+    und Ansehen-PDF, erst danach die Texterkennung."""
     beginn = time.monotonic()
     kennungen = [f["kennung"] for d in liste.get("dokumente") or [] for f in d["dateien"] if f["kennung"] not in s.dateien]
     stand = s.holen.setdefault(pid, {"gesamt": 0, "geholt": 0, "fertig": False, "seiten": 0, "erkannt": 0,
@@ -145,7 +146,9 @@ async def vorab_holen(s, pid, liste):
     stand["gesamt"] += len(kennungen)
     stand["fertig"] = False
     gesamt = [0, 0]
-    erkennen = []
+    klein, geholt = [], []
+    ZUSTAND["vorschau_aktiv"] = ZUSTAND.get("vorschau_aktiv", 0) + 1   # (33): Texterkennung wartet, solange > 0
+    loop = asyncio.get_running_loop()
 
     async def eine(k):
         async with sperre():
@@ -164,33 +167,46 @@ async def vorab_holen(s, pid, liste):
             stand["geholt"] += 1
             gesamt[0] += 1
             gesamt[1] += len(daten)
-            # J127 (31): Vorschauen und Ansehen-PDF im Hintergrund, in der Reihenfolge der Liste.
+            geholt.append((k, daten, text))
+            # (33) Schritt 1: Kachel-Vorschau sofort, in der Reihenfolge der Liste.
             stand["bilder"] += 1
-            erkennen.append(asyncio.get_running_loop().create_task(bilder_im_hintergrund(s, k, daten, stand)))
-            # J127 (30): ohne brauchbare Textschicht Texterkennung, nachdem die Datei da ist (eigene Warteschlange).
-            if len(text) < 40 and ocr_einstellung()[0] and archiv.art_erkennen(daten) != "dicom":
-                erkennen.append(asyncio.get_running_loop().create_task(texterkennung(s, k, daten, stand)))
+            klein.append(loop.create_task(vorschau_im_hintergrund(s, k, daten, stand, (360,), False)))
 
     try:
         await asyncio.gather(*(eine(k) for k in kennungen))
-        await asyncio.gather(*erkennen, return_exceptions=True)
+        await asyncio.gather(*klein, return_exceptions=True)
+        # (33) Schritt 2: große Vorschauen und Ansehen-PDF.
+        await asyncio.gather(*(vorschau_im_hintergrund(s, k, d, None, (1100,), True) for k, d, _t in geholt),
+                             return_exceptions=True)
+    finally:
+        ZUSTAND["vorschau_aktiv"] -= 1
+    try:
+        # (33) Schritt 3: erst jetzt die Texterkennung (30).
+        if ocr_einstellung()[0]:
+            await asyncio.gather(*(texterkennung(s, k, d, stand) for k, d, t in geholt
+                                   if len(t) < 40 and archiv.art_erkennen(d) not in ("dicom", "text", "docx", "zip")),
+                                 return_exceptions=True)
     finally:
         stand["fertig"] = True
         archiv.protokoll("vorab", gesamt[0], gesamt[1], beginn)
 
 
-async def bilder_im_hintergrund(s, k, daten, stand):
+async def vorschau_im_hintergrund(s, k, daten, stand, groessen, mit_pdf):
     try:
-        await asyncio.get_running_loop().run_in_executor(bild_pool(), archiv.vorberechnen, sitzungen(), s, k, daten)
+        await asyncio.get_running_loop().run_in_executor(bild_pool(), archiv.vorberechnen, sitzungen(), s, k, daten,
+                                                         groessen, mit_pdf)
     except Exception as e:
         print("Archiv: Vorschau im Hintergrund " + type(e).__name__, flush=True)
     finally:
-        stand["bilder_fertig"] += 1
+        if stand is not None:
+            stand["bilder_fertig"] += 1
 
 
 async def texterkennung(s, k, daten, stand):
     """Alle Seiten einer Datei mit Tesseract, so viele gleichzeitig wie eingestellt; Text nur in der Sitzung."""
     beginn = time.monotonic()
+    while ZUSTAND.get("vorschau_aktiv", 0) > 0 and sitzungen().lebt(s):   # (33)
+        await asyncio.sleep(0.2)
     if not sitzungen().lebt(s):
         return
     seiten = await im_ocr_pool(archiv.ocr_seiten, daten)
@@ -200,6 +216,9 @@ async def texterkennung(s, k, daten, stand):
         return archiv.ocr(png) if sitzungen().lebt(s) else ""
 
     async def eine(png):
+        # (33): Vorschauen einer anderen Person gehen vor.
+        while ZUSTAND.get("vorschau_aktiv", 0) > 0 and sitzungen().lebt(s):
+            await asyncio.sleep(0.2)
         t = await im_ocr_pool(eine_seite, png)
         stand["erkannt"] += 1
         return t

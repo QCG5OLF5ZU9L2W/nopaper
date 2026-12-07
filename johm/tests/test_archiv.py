@@ -716,6 +716,62 @@ class LetzteFormateUndHintergrund(unittest.TestCase):
             stop.set()
             t.join()
 
+
+class ReihenfolgeVorschauVorText(unittest.TestCase):
+    """J127 (33): erst alle Kachel-Vorschauen, dann große Vorschauen und Ansehen-PDF, dann die Texterkennung."""
+
+    def test_reihenfolge(self):
+        import asyncio
+        if "aiohttp" not in sys.modules:
+            try:
+                import aiohttp  # noqa: F401
+            except ImportError:
+                sys.modules["aiohttp"] = types.SimpleNamespace(web=types.SimpleNamespace(HTTPException=Exception,
+                                                                                       HTTPUnauthorized=Exception))
+        import archiv_web
+        ablauf = []
+        alt = (archiv_web._ganz_holen, archiv.vorberechnen, archiv.ocr_seiten, archiv.ocr, archiv.volltext)
+
+        def holen(k):
+            return "image/tiff", b"II*\x00" + k.encode()
+
+        def vorberechnen(_S, _s, k, _d, groessen=(360, 1100), mit_pdf=True):
+            ablauf.append(("vorschau", groessen[0], k))
+
+        def seiten(d):
+            ablauf.append(("ocr", d[4:].decode()))
+            return [b"png"]
+
+        archiv_web._ganz_holen, archiv.vorberechnen = holen, vorberechnen
+        archiv.ocr_seiten, archiv.ocr, archiv.volltext = seiten, (lambda p: "text"), (lambda d, t: "")
+        self.addCleanup(lambda: (setattr(archiv_web, "_ganz_holen", alt[0]), setattr(archiv, "vorberechnen", alt[1]),
+                                 setattr(archiv, "ocr_seiten", alt[2]), setattr(archiv, "ocr", alt[3]),
+                                 setattr(archiv, "volltext", alt[4])))
+        archiv_web.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None, "ocr": None, "bild": None})
+        archiv_web.ocr_einstellung = lambda: (True, 2)
+        S = archiv_web.sitzungen()
+        liste = {"dokumente": [{"dateien": [{"kennung": f"k{i}"}]} for i in range(5)]}
+
+        async def lauf():
+            with contextlib.redirect_stdout(io.StringIO()):
+                s = S.holen(S.neu("konto"), "konto")
+                await archiv_web.vorab_holen(s, "99001", liste)
+                return s
+        s = asyncio.run(lauf())
+        arten = [a[0] + (str(a[1]) if a[0] == "vorschau" else "") for a in ablauf]
+        letzte_klein = max(i for i, a in enumerate(arten) if a == "vorschau360")
+        erste_gross = min(i for i, a in enumerate(arten) if a == "vorschau1100")
+        erste_ocr = min(i for i, a in enumerate(arten) if a == "ocr")
+        letzte_gross = max(i for i, a in enumerate(arten) if a == "vorschau1100")
+        self.assertLess(letzte_klein, erste_gross)
+        self.assertLess(letzte_gross, erste_ocr)
+        self.assertEqual(arten.count("ocr"), 5)
+        self.assertTrue(s.holen["99001"]["fertig"])
+        self.assertEqual(archiv_web.ZUSTAND["vorschau_aktiv"], 0)
+        for pool in ("ocr", "bild"):
+            if archiv_web.ZUSTAND[pool]:
+                archiv_web.ZUSTAND[pool].shutdown()
+
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):
         """Die Sicherheitsregel der Seite (default-src 'self') verbietet Inline-Stile und -Skripte."""
