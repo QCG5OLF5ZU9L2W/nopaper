@@ -136,7 +136,7 @@ async def vorschau(req):
     k = req.match_info["kennung"]
     groesse = 1100 if req.query.get("gross") == "1" else 360
     if VORSCHAU["sperre"] is None:
-        VORSCHAU["sperre"] = asyncio.Semaphore(2)
+        VORSCHAU["sperre"] = asyncio.Semaphore(6)   # A21 (5): passend zu den Threads des Archiv-Dienstes
     async with VORSCHAU["sperre"]:
         def holen():
             with archiv.datei_oeffnen(k) as antwort:

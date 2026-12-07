@@ -303,7 +303,10 @@ def vorschau(daten, typ, groesse=360):
     if typ == "application/pdf" or daten[:5] == b"%PDF-":
         r = subprocess.run(["pdftoppm", "-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", str(groesse), "fd://0"],
                            input=daten, capture_output=True, timeout=60)
-        return r.stdout if r.returncode == 0 and r.stdout[:8] == b"\x89PNG\r\n\x1a\n" else None
+        if r.returncode == 0 and r.stdout[:8] == b"\x89PNG\r\n\x1a\n":
+            return r.stdout
+        print(f"Archiv: Vorschau nicht möglich pdftoppm {r.returncode}", flush=True)
+        return None
     if typ.startswith("image/"):
         try:
             from PIL import Image
@@ -317,6 +320,7 @@ def vorschau(daten, typ, groesse=360):
                 aus = io.BytesIO()
                 bild.save(aus, "PNG")
                 return aus.getvalue()
-        except Exception:
+        except Exception as e:
+            print("Archiv: Vorschau nicht möglich " + type(e).__name__, flush=True)
             return None
     return None
