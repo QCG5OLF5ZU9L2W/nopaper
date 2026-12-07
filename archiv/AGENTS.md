@@ -6,6 +6,8 @@ Regeln aus der `AGENTS.md` im Wurzelverzeichnis, vor allem „Erst dokumentieren
 
 Stand: 2026-12-07. **Entschieden, nichts gebaut.** Entstanden aus johm J126 (Befundanforderung einer Patientin).
 
+**Nachtrag 2026-12-07, 14:10:** Fassung 0.1.0 **gebaut** (Freigabe „merge && bau“). Weil der Dienst durchgehend herstellerspezifisch ist (Programmierschnittstelle, Tabellen, Zwischenspeicher), liegt der Code im privaten Repository der Praxis; diese Datei und `openapi.yaml` bleiben die verbindliche, herstellerneutrale Beschreibung. Offline getestet mit einem nachgebildeten Archiv; am echten Archiv noch nicht als Dienst gelaufen.
+
 ## 1. Ziel
 
 Ein kleiner Dienst auf einem Rechner mit dem Client des Praxisarchivs. Er gibt Dokumente einer Person **nur lesend**
