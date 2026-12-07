@@ -16,6 +16,18 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Verlegung mit ausdrücklicher Absage gibt den alten Termin sofort frei** (J122, 2026-12-07): wie eine Absage nach J120 (4); eine Verlegung ohne Absage hält den alten Termin weiter bis zum Senden.
 - **Rezeptwunsch ohne Schein: vollständige Antwort** (J123, 2026-12-07): Vorlage „Rezept ohne Schein“ (Karte im Quartal in der Praxis einlesen lassen, Sprechzeiten); nur bei grüner Kartei, Kasse, ohne medizinische Frage und ohne weiteres Anliegen; kein Wort zur Abgabe durch Dritte.
 
+## 0.10.100 (2026-12-07)
+
+Nur offline geprüft.
+
+- **Farben aus VisitPlan:** Ein Platz ohne eigene Farbe bekommt die Farbe seiner Terminart aus VisitPlan (passend zum
+  Raster), erst danach die Farbe des Kalenders. Ärztinnen mit eigenen Rastern sind so in johm so unterscheidbar wie im
+  Kalender. Vorgabe 2026-12-07: nach VisitPlan sollten Eintrags- und Terminartfarbe bis auf Ausnahmen gleich sein; die
+  Farbe des Eintrags geht vor.
+- **Johns drei Vorschläge im Wunschzeitraum (J113 (6)):** Zuerst innerhalb des Zeitraums, den die Person gewünscht hat
+  (verschiedene Wochen, sonst erster, mittlerer und letzter Tag); erst wenn dort zu wenig frei ist, über den ganzen,
+  ab Runde 2 erweiterten Suchzeitraum.
+
 ## 0.10.99 (2026-12-07)
 
 Fehlerbehebung zu J119. Nur offline geprüft.

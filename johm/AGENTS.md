@@ -313,3 +313,10 @@ dann entscheidet weiter der Kalender. **Gesehen, nicht geändert:** In den Einst
 Kürzel ohne Jahr; nach J119 (2) verlangt `/admin` beim nächsten Speichern ein Jahr am alten Kalender oder das Abhaken
 eines der beiden.
 
+**Nachtrag 2026-12-07 (0.10.100):** (a) Befund: Die Plätze zweier Ärztinnen sahen in johm gleich aus („die ärzte haben
+die gleiche farbe“). Vorgabe: Farben aus dem Kalender bzw. aus VisitPlan; „nach visitplan sollten die – bis auf
+ausnahmen identisch sein“. Gebaut: `merge_visitplan` legt `type_colors` (Raster → Farbe der VisitPlan-Terminart) an;
+`caldav_slots` nimmt Eintragsfarbe, dann Terminartfarbe, dann Kalenderfarbe. (b) **Ändert J113 (6):** Johns drei
+Vorschläge liegen zuerst im Wunschzeitraum der Person (`wish_to` hält das Ende vor der Erweiterung), erst dann im
+erweiterten Suchzeitraum. Befund: In Runde 2 auf „der Freitag oder die Woche darauf“ schlug John Termine bis März vor.
+

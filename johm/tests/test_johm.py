@@ -5766,5 +5766,31 @@ class TerminabstimmungRest(TerminabstimmungInRunden):
         self.assertIn("appointments.allow_round(ctx,account)", desk)
 
 
+class FarbenUndVerteilung(unittest.TestCase):
+    """0.10.100: Farben der Terminarten aus VisitPlan; Johns drei Vorschläge zuerst im Wunschzeitraum. Erfundene Daten."""
+
+    def test_vorschlaege_im_wunschzeitraum(self):
+        tag = lambda d: {"id": d, "date": d, "week": dt.date.fromisoformat(d).strftime("%G-%V"), "start": d}
+        tage = ["2027-01-29", "2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-19", "2027-03-01"]
+        optionen = [tag(d) for d in tage]
+        self.assertEqual(A.spread(optionen, 3, "2027-01-29", "2027-02-04"), ["2027-01-29", "2027-02-02", "2027-02-04"])
+        self.assertEqual(A.spread(optionen), ["2027-01-29", "2027-02-19", "2027-03-01"])          # ohne Wunsch: ganzer Zeitraum
+        self.assertEqual(A.spread(optionen, 3, "2027-02-19", "2027-02-20"), ["2027-01-29", "2027-02-19", "2027-03-01"])  # zu wenig im Wunsch
+
+    def test_wunschende_bleibt_in_runde_zwei(self):
+        w = [dict(A.blank_wish("Absenderin"), kind="vorsorge", date_from="2027-01-29", date_to="2027-02-04")]
+        gruppe = [{"mid": "<m@x>", "created": 0, "slots": [{"start": int(time.time()) + 86400 * 50, "kind": "vorsorge"}]}]
+        A.apply_rounds(CFG, w, gruppe)
+        self.assertEqual((w[0]["wish_to"], w[0]["date_to"]), ("2027-02-04", "2027-03-04"))
+
+    def test_farben_der_terminarten(self):
+        plan = {"types": [{"id": "t1", "code": "KV:", "color": "#b8d8e0"}, {"id": "t2", "code": "sKV", "color": "#c9d9f5"},
+                          {"id": "t3", "code": "X:", "color": "url(javascript:1)"}], "practitioners": []}
+        neu = A.merge_visitplan(json.loads(json.dumps(CFG)), plan)
+        self.assertEqual(neu["type_colors"], {"kv:": "#b8d8e0", "skv:": "#c9d9f5"})
+        quelle = (Path(__file__).resolve().parents[1] / "quelle" / "caldav_slots.py").read_text(encoding="utf-8")
+        self.assertIn('tint(shown) or (self.cfg.get("type_colors") or {}).get(slot["title"],"") or self.calendar_color(name)', quelle)
+
+
 if __name__ == "__main__":
     unittest.main()

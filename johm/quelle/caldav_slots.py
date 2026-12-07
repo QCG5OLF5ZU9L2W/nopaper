@@ -562,7 +562,8 @@ class DAV:
                     # After the id: the colour is display only and must not change which slot this is.
                     # A slot that became free carries its own colour (J45); proposals show the colour it had before.
                     shown=ev.get("X-JOHM-COLOR-BEFORE","") if "X-JOHM-RELEASED" in ev else ev.get("COLOR","")
-                    slot["color"]=tint(shown) or self.calendar_color(name)
+                    # 0.10.100: then the colour of the appointment type in VisitPlan (same raster), then the calendar's.
+                    slot["color"]=tint(shown) or (self.cfg.get("type_colors") or {}).get(slot["title"],"") or self.calendar_color(name)
                     slots.append(slot)
         candidates_by_day={}
         for item in slots:
