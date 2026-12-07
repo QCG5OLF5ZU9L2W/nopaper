@@ -336,42 +336,60 @@ def card(via, rows, relation, other, names=(), rezept=False):
 _names = {}
 
 
-def names_for(sender, text=""):
-    """J120: first and last name of the one person the file finds for this sender by mail address, by first and last
-    name exactly, or by phone number - to look for her appointment in the calendar. Not for a hit by one name only or by
-    a wider spelling (J118, J111 (2)). [] when the mirror is not set up, cannot be read or is not sure. Only in memory,
-    ten minutes; never logged."""
+def sure_person(sender, text=""):
+    """J120/J115: the one person the file finds for this sender by mail address, by first and last name exactly, or by
+    phone number - never by one name only or a wider spelling (J118, J111 (2)). {"names": [first, last], "phone": bool};
+    {} when the mirror is not set up, cannot be read or is not sure. "phone" says only whether the file has a number for
+    her, never which. Only in memory, ten minutes; never logged."""
     cfg = settings()
     if not cfg:
-        return []
+        return {}
     key = hashlib.sha256((str(sender) + "\0" + str(text)).encode()).hexdigest()
     with _lock:
         for k in [k for k, (end, _) in _names.items() if end <= time.monotonic()]:
             del _names[k]
         if key in _names:
-            return list(_names[key][1])
+            return dict(_names[key][1])
     ctx = {"sender": sender, "original": text, "subject": ""}
     address = parseaddr(str(sender))[1]
     address = address.strip() if "@" in address else ""
-    out = []
+    out = {}
     try:
         names = name_sources(ctx, {})
         conn = connect(cfg)
         try:
-            via, rows, _log = search(conn, address, names, e164(appointments.mail_phone(text)))
+            via, rows, _log = _search(conn, address, names, e164(appointments.mail_phone(text)), (), COLUMNS + ", p.patid_ext")
+            sure = via == "adresse" or via == "telefon" or via in {s for s, _ in names}
+            if sure and len(rows) == 1 and rows[0][0] and rows[0][1]:
+                out = {"names": [str(rows[0][0]), str(rows[0][1])], "phone": False}
+                # J115: a failed phone question never costs the names (J120).
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT 1 FROM telefon WHERE patid_ext = %s LIMIT 1", (rows[0][6],))
+                        out["phone"] = bool(cur.fetchall())
+                except Exception as error:
+                    print(f"Stamm: Telefon nicht lesbar: {type(error).__name__}", flush=True)
         finally:
             conn.close()
-        sure = via == "adresse" or via == "telefon" or via in {s for s, _ in names}
-        if sure and len(rows) == 1 and rows[0][0] and rows[0][1]:
-            out = [str(rows[0][0]), str(rows[0][1])]
     except Exception as error:
         print(f"Stamm nicht erreichbar: {type(error).__name__}", flush=True)
-        return []
+        return {}
     with _lock:
         if len(_names) >= 200:
             del _names[next(iter(_names))]
         _names[key] = (time.monotonic() + 600, out)
-    return out
+    return dict(out)
+
+
+def names_for(sender, text=""):
+    """J120: first and last name of the sure person (sure_person), to look for her appointment in the calendar."""
+    return list(sure_person(sender, text).get("names") or [])
+
+
+def phone_on_file(sender, text=""):
+    """J115 (1)-(3): whether the file has a phone number for the sure person of this mail. The mirror is the leading
+    source (instruction of 2026-12-07: "der spiegel ist aber die DIE QUELLE!"). False when unsure or unreadable."""
+    return bool(sure_person(sender, text).get("phone"))
 
 
 def lookup(ctx, info):

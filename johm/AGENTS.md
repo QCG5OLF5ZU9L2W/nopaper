@@ -266,3 +266,12 @@ die John selbst sendet, J43, J56); (b) die Sprechzeiten werden noch nicht genann
 Vorlage sagt „während unserer Sprechzeiten“. Die Bedingung „keine medizinische Frage“ prüft die eigene Lesung; die
 bloße Bitte um ein Rezept für ein genanntes Medikament zählt dort ausdrücklich nicht als medizinische Frage.
 
+**Nachtrag 2026-12-07 (J115 Schritt 1 gebaut, 0.10.95):** Vorgabe des Verantwortlichen vom selben Tag zum Satz „Unter
+welcher Telefonnummer können wir Sie … erreichen?“: „dser Satz muss nur rein, wenn wir keine Tel. Nr. haben.“, „der
+spiegel ist aber die DIE QUELLE!“, „2. machen wir später“, „bau gleich mit“. **Ändert J115 (3):** Der Spiegel ist die
+führende Quelle für eine bekannte Nummer, vor der Nummer in der Mail und vor den Quellen aus J66 (1). Gebaut sind
+J115 (1)–(3): `stamm.sure_person` (dieselbe sichere Person wie J120, dazu `SELECT 1 FROM telefon WHERE patid_ext = …`),
+`stamm.phone_on_file`, `appointments.phone_known` fragt zuerst den Spiegel; die Buchungsbestätigung nimmt bei einer
+Nummer im Spiegel statt „Bitte um Telefon und SMS“ nur die Frage nach der SMS (J115 (5)). Offen bleiben J115 (4)–(6):
+Nummer in den Termin übernehmen (bei mehreren eine Mobilnummer), Hinweis „Telefon aus der Kartei übernommen“.
+
