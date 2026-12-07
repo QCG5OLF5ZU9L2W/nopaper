@@ -615,7 +615,8 @@ async def _route(req,action):
                 # itself is shared from the memo and stays unchanged. J112: the same light for the list.
                 light=stamm.lookup(ctx,info)
                 remember_light(item,light)
-                return dict(info,stamm=light)
+                # J123: a complete reply for a prescription wish without the card read this quarter, for staff to check.
+                return dict(info,stamm=light,rezeptDraft=appointments.rezept_draft(ctx,info,light))
             value=await asyncio.to_thread(candidates)
         elif action=="waitlist":
             # J48: what staff confirm before the reply puts the person on VisitPlan's waiting list.
@@ -1038,7 +1039,11 @@ def warm_item(item):
         ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
     appointments.warm(ctx)
     # J112: the light of the mirror for the list, from the reading just done (kept in memory, J87).
-    remember_light(item,stamm.lookup(ctx,reading.analyse(ctx)))
+    info=reading.analyse(ctx)
+    light=stamm.lookup(ctx,info)
+    remember_light(item,light)
+    # J123: the check for a plain prescription wish is read ahead too (kept in memory); nothing is written or sent.
+    appointments.rezept_draft(ctx,info,light)
 
 # J112: the traffic light of the mirror (E87) per mail, so the list can show it without asking anyone. Only in memory,
 # as long as a reading ahead (eight hours); a mail not yet read ahead or opened has no light.

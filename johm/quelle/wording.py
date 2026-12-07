@@ -225,7 +225,8 @@ def _draft_phrases(lang):
         raise ValueError("Antwortsprache unklar.")
     if lang.split("-")[0]=="en":
         return {"deadline":"Please confirm your preferred appointment by {deadline} and include the patient’s first and last name in your reply. After that time the offer expires.","greeting":"Dear {name},","offer":"We can offer you the following appointments:","intro":"Hello,\n\nThank you for your appointment request.",
-                "contact":"What phone number can we reach you on? If you would like an appointment reminder by SMS, please include your mobile number and let us know that you would like a text reminder.","closing":"Kind regards,\nYour practice team"}
+                "contact":"What phone number can we reach you on? If you would like an appointment reminder by SMS, please include your mobile number and let us know that you would like a text reminder.","closing":"Kind regards,\nYour practice team",
+                "rezept":"Thank you for your message. For a prescription covered by statutory health insurance, including an e-prescription, your health insurance card has to be read at our practice once every quarter. We do not have it for this quarter yet. Please come to the practice during our consultation hours. After that we will take care of your prescription."}
     return translated(lang,dict(DRAFT_DE))
 
 CLOSING=r"(?im)^(?:(?:mit |besten |vielen )?freundlichen grüßen|freundliche grüße|beste grüße|herzliche grüße|liebe grüße|viele grüße|kind regards|best regards|sincerely|yours sincerely|best wishes)[,! .]*$"
@@ -275,7 +276,9 @@ def addressed(text,lang,address):
 # DRAFT_DE in place, so every place that reads DE gets the current text. Other languages are translated from the
 # current German text as before (J24); the English texts stay as written.
 DRAFT_DE={"deadline":"Bitte bestätigen Sie Ihren Wunschtermin bis spätestens {deadline}. Nennen Sie in Ihrer Antwort den Vor- und Nachnamen der Person, für die der Termin bestimmt ist. Nach dieser Frist verfällt das Angebot.","greeting":"Guten Tag {name},","offer":"Folgende Termine können wir Ihnen anbieten:","intro":"Guten Tag,\n\nvielen Dank für Ihre Terminanfrage.",
-          "contact":"Unter welcher Telefonnummer können wir Sie für Rückfragen erreichen? Wenn Sie eine Terminerinnerung per SMS wünschen, teilen Sie uns bitte Ihre Mobilnummer mit und geben Sie an, dass wir Sie per SMS erinnern dürfen.","closing":"Freundliche Grüße\nIhr Praxisteam"}
+          "contact":"Unter welcher Telefonnummer können wir Sie für Rückfragen erreichen? Wenn Sie eine Terminerinnerung per SMS wünschen, teilen Sie uns bitte Ihre Mobilnummer mit und geben Sie an, dass wir Sie per SMS erinnern dürfen.","closing":"Freundliche Grüße\nIhr Praxisteam",
+          # J123: complete reply to a prescription wish without the card read this quarter (statutory insurance only).
+          "rezept":"vielen Dank für Ihre Nachricht. Für ein Kassenrezept, auch ein E-Rezept, muss Ihre Gesundheitskarte in jedem Quartal einmal bei uns in der Praxis eingelesen werden. Für dieses Quartal liegt sie uns noch nicht vor. Bitte kommen Sie dazu während unserer Sprechzeiten in die Praxis. Danach kümmern wir uns um Ihr Rezept."}
 DEFAULT=dict(DE)
 DRAFT_DEFAULT=dict(DRAFT_DE)
 # Always added and never editable (J43, J56).
@@ -286,6 +289,8 @@ GROUPS=[
  ("Entwurf der MFA mit Terminliste","Die Antwort, die John der MFA vorschlägt und die sie selbst sendet.",
   [("draft_intro","Anfang ohne bekannten Namen"),("draft_greeting","Anrede mit Namen"),("draft_offer","Satz vor der Terminliste"),
    ("draft_deadline","Frist und Name"),("draft_contact","Frage nach Telefon und SMS"),("draft_closing","Gruß")]),
+ ("Rezeptwunsch ohne Schein","Vollständige Antwort, die John der MFA vorschlägt, wenn eine Kassenpatientin ein Rezept möchte und ihre Karte in diesem Quartal noch nicht eingelesen ist (J123). Anrede und Gruß kommen dazu.",
+  [("draft_rezept","Karte im Quartal einlesen")]),
  ("Angebot (Mail mit Terminvorschlägen)","Sätze rund um die Terminliste und die Links je Termin.",
   [("until","Frist der Reservierung"),("one","Bitte um Auswahl"),("alternatives","Auswahl bei mehreren Gruppen"),("link_hint","Hinweis auf die Links"),
    ("how","Antwort ohne Link"),("release","Termin nicht wahrnehmen"),("phone","Bitte um Telefonnummer"),("expire","Bestätigung und Freigabe nach Frist"),

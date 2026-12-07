@@ -70,3 +70,4 @@
 /* J121: quarter's case for prescription wishes. */
 .amp-line.amp-warn{color:#ffd27a;font-weight:600}
 #stamm .schein{font-size:13px;margin-left:.3em;padding:1px 8px;border-radius:10px;background:#e7f3ee;color:#174a42}#stamm .schein.warn{background:#fff1d6;color:#7a4b00;font-weight:600}
+#stamm .schein-vorlage{margin-left:.5em;font-size:13px;padding:1px 10px}

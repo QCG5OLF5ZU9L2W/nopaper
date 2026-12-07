@@ -5189,6 +5189,21 @@ class Absagen(unittest.TestCase):
         self.assertEqual((geteilt[0]["said"], geteilt[1]["day"], geteilt[1]["month"], geteilt[1]["hint"]),
                          ({"day": 15, "month": 12, "from": "11:00", "to": ""}, 0, 0, ""))   # der alte Tag ist nie der Wunsch
 
+    def test_j122_verlegung_mit_absage_wird_absage_und_neuer_wunsch(self):
+        w = dict(A.blank_wish("Absenderin"), action="verschieben", old_date="2026-12-10", old_time="10:15", hint="Verlegung")
+        aufteilen = lambda text: [x["action"] for x in A.split_cannot([dict(w)], text)]
+        text = ("Leider muss ich meinen bevorstehenden Vormittagstermin (von 10.12.26//10uhr15) aus beruflichen Gründen absagen. "
+                "Könnten wir den Termin stattdessen auf Februar oder März verschieben?")
+        geteilt = A.split_cannot([dict(w)], text)
+        self.assertEqual([x["action"] for x in geteilt], ["absagen", "neu"])
+        self.assertEqual(geteilt[0]["said"], {"day": 10, "month": 12, "from": "10:15", "to": ""})
+        self.assertEqual(aufteilen("Ich möchte den Termin storniert haben und lieber im Januar kommen."), ["absagen", "neu"])
+        # (3) reine Verlegung ohne Absage bleibt Verlegung; ebenso mit Vorbehalt oder „nicht absagen“
+        self.assertEqual(aufteilen("Könnten wir den Termin auf nächste Woche schieben?"), ["verschieben"])
+        self.assertEqual(aufteilen("Ich muss eventuell absagen, können wir verschieben?"), ["verschieben"])
+        self.assertEqual(aufteilen("Ich will nicht absagen, nur verschieben."), ["verschieben"])
+        self.assertEqual(aufteilen("Ich möchte den Termin nicht ganz absagen, sondern verschieben."), ["verschieben"])
+
     def test_ohne_absagewort_kein_modellaufruf_nicht_sicher_nur_hinweis(self):
         postfach = self.eingang("Können Sie mir einen Termin nächste Woche geben?")
         self.modellantwort()
@@ -5402,6 +5417,79 @@ class ScheinImQuartal(StammAnzeige):
         self.assertIn("st.schein", app)
         self.assertIn('className:"schein"', app)
         self.assertNotIn("innerHTML", app[app.index("function ampel"):app.index("async function loadReading")])
+
+
+class RezeptOhneSchein(unittest.TestCase):
+    """J123: vollständige Antwort auf einen Rezeptwunsch ohne Schein im Quartal; nur im klaren Fall. Erfundene Daten."""
+
+    def setUp(self):
+        import reading
+        self.R = reading
+        self.alt = reading.query
+        self.addCleanup(lambda: setattr(reading, "query", self.alt))
+        A._rezept.clear()
+        self.fragen = []
+        self.antwort = {"nur_rezept": True, "medizinische_frage": False, "weiteres_anliegen": False}
+        reading.query = lambda *a, **k: (self.fragen.append(a), dict(self.antwort))[1]
+        self.ctx = {"subject": "Rezept", "original": "Bitte noch ein E-Rezept für mein Medikament.", "to": "erika@example.org"}
+        self.info = {"appointment": "none", "pregnancy": "none", "patient": "eigen", "lang": "de"}
+        self.light = {"state": "found", "schein": {"warn": True, "rezept": True, "missing": True}}
+
+    def test_klarer_fall_vollstaendige_antwort(self):
+        text = A.rezept_draft(self.ctx, self.info, self.light)
+        self.assertIn("Gesundheitskarte in jedem Quartal einmal bei uns in der Praxis eingelesen", text)
+        self.assertIn("in die Praxis", text)
+        self.assertTrue(text.rstrip().endswith("Ihr Praxisteam"))
+        self.assertNotIn("[VON DER MFA", text)
+        for wort in ("Vollmacht", "Angehörig", "vorbeibringen"):
+            self.assertNotIn(wort, text)                                        # (3) nichts zur Abgabe durch Dritte
+        A.rezept_draft(self.ctx, self.info, self.light)
+        self.assertEqual(len(self.fragen), 1)                                   # zweite Prüfung aus dem Speicher
+
+    def test_kein_vorschlag_ausserhalb_des_klaren_falls(self):
+        faelle = [
+            (self.info, dict(self.light, state="check")),                       # gelb
+            (self.info, dict(self.light, state="several")),
+            (self.info, {"state": "found", "schein": {"warn": False, "rezept": True}}),   # Schein da oder privat
+            (self.info, {"state": "found", "schein": {"warn": False, "rezept": False}}),
+            (dict(self.info, appointment="new"), self.light),                   # dazu ein Terminwunsch
+            (dict(self.info, pregnancy="reported"), self.light),
+            (dict(self.info, patient="andere"), self.light),
+            (self.info, {"state": "found"}),                                     # Spiegel ohne Schein-Spalten
+        ]
+        for info, light in faelle:
+            self.assertEqual(A.rezept_draft(self.ctx, info, light), "", (info, light))
+        self.assertEqual(self.fragen, [])                                       # das Modell wird gar nicht gefragt
+
+    def test_medizinische_frage_oder_weiteres_anliegen(self):
+        for antwort in ({"nur_rezept": True, "medizinische_frage": True, "weiteres_anliegen": False},
+                        {"nur_rezept": True, "medizinische_frage": False, "weiteres_anliegen": True},
+                        {"nur_rezept": False, "medizinische_frage": False, "weiteres_anliegen": False}, {}):
+            A._rezept.clear()
+            self.antwort = antwort
+            self.assertEqual(A.rezept_draft(self.ctx, self.info, self.light), "", antwort)
+
+    def test_modell_weg_kein_vorschlag(self):
+        self.R.query = lambda *a, **k: (_ for _ in ()).throw(OSError("weg"))
+        self.assertEqual(A.rezept_draft(self.ctx, self.info, self.light), "")
+
+    def test_vorlage_in_admin_aenderbar(self):
+        import wording
+        self.assertIn("draft_rezept", wording.EDITABLE_TEXTS)
+        self.addCleanup(lambda: wording.sync({}))
+        wording.sync({"draft_rezept": "Bitte kommen Sie mit Ihrer Karte in die Praxis."})
+        alt = wording.refresh
+        wording.refresh = lambda: None
+        self.addCleanup(lambda: setattr(wording, "refresh", alt))
+        self.assertIn("Bitte kommen Sie mit Ihrer Karte in die Praxis.", A.rezept_draft(self.ctx, self.info, self.light))
+
+    def test_anzeige(self):
+        app = (Path(__file__).resolve().parents[1] / "quelle" / "app.js").read_text(encoding="utf-8")
+        teil = app[app.index("function rezeptDraft"):app.index("async function loadReading")]
+        self.assertIn('if(!el("draft").value.trim())', teil)                    # nur ein leerer Entwurf wird gefüllt
+        self.assertNotIn("innerHTML", teil)
+        desk = (Path(__file__).resolve().parents[1] / "quelle" / "desk.py").read_text(encoding="utf-8")
+        self.assertIn("rezeptDraft=appointments.rezept_draft(ctx,info,light)", desk)
 
 
 if __name__ == "__main__":
