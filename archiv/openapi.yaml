@@ -3,10 +3,10 @@ info:
   title: Archiv-Dienst (nur lesend)
   version: 0.1.0-entwurf
   description: |
-    Gibt Dokumente einer Person aus dem Praxisarchiv heraus. Entwurf zu archiv/AGENTS.md (A1-A12),
+    Gibt Dokumente einer Person aus dem Praxisarchiv heraus. Entwurf zu archiv/AGENTS.md (A1-A17),
     entschieden, nicht gebaut. Ressourcen und Felder nach FHIR R4 (DocumentReference, Binary, Bundle);
     kein voller FHIR-Server.
-    Der Schlüssel der Person (patid_ext) steht nie in der URL (A5).
+    Der Schlüssel der Person (patid_ext) steht nie in der URL (A5). Dateien gehen unverändert heraus (A17).
 servers:
   - url: https://archiv-dienst.example.org:8443/v1
     description: Beispieladresse
@@ -24,6 +24,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/Status"
         "401": { $ref: "#/components/responses/Fehler" }
+  /types:
+    get:
+      summary: Arten von Dokumenten (Kategorien des Praxisarchivs, neutral benannt)
+      responses:
+        "200":
+          description: Liste der Arten
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    code: { type: string, example: labor }
+                    text: { type: string, example: Labor }
+        "401": { $ref: "#/components/responses/Fehler" }
   /DocumentReference/_search:
     post:
       summary: Dokumente einer Person suchen
@@ -36,16 +52,17 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               type: object
-              required: [patient, type]
+              required: [patient]
               properties:
                 patient:
                   type: string
                   description: patid_ext der Person (Spiegel, E87)
                   pattern: "^[A-Za-z0-9_-]{1,20}$"
                 type:
-                  type: string
-                  description: Befundart aus der Liste des Dienstes
-                  enum: [abstrich]
+                  type: array
+                  description: Arten aus GET /types; ohne Angabe alle Dokumente der Person (A13)
+                  items:
+                    type: string
                 date:
                   type: array
                   description: Grenzen des Ablagedatums, z. B. ge2026-06-01 und le2026-10-31
@@ -59,6 +76,9 @@ paths:
                   default: 20
             encoding:
               date:
+                style: form
+                explode: true
+              type:
                 style: form
                 explode: true
       responses:
@@ -79,7 +99,7 @@ paths:
         "503": { $ref: "#/components/responses/Fehler" }
   /Binary/{id}:
     get:
-      summary: Ein Dokument abrufen
+      summary: Eine Datei eines Dokuments abrufen, unverändert (A17)
       parameters:
         - name: id
           in: path
@@ -90,12 +110,16 @@ paths:
             pattern: "^[A-Za-z0-9_-]{16,64}$"
       responses:
         "200":
-          description: Das Dokument
+          description: Die Datei Byte für Byte wie im Praxisarchiv, mit ihrem eigenen Typ
           content:
             application/pdf:
-              schema:
-                type: string
-                format: binary
+              schema: { type: string, format: binary }
+            image/tiff:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
         "401": { $ref: "#/components/responses/Fehler" }
         "404":
           description: Kennung unbekannt oder abgelaufen
@@ -109,7 +133,7 @@ components:
     schluessel:
       type: http
       scheme: bearer
-      description: Je Nutzer ein eigener Schlüssel (A3); Wahl gegenüber Client-Zertifikat noch offen.
+      description: Je Nutzer ein eigenes, vom Betreiber festgelegtes Token, im Dienst nur als Hash (A3, A15).
   responses:
     Fehler:
       description: Fehler
@@ -152,19 +176,27 @@ components:
         type:
           type: object
           properties:
-            text: { type: string, example: abstrich }
+            coding:
+              type: array
+              items:
+                type: object
+                properties:
+                  code: { type: string, example: labor }
+            text: { type: string, example: Labor }
         description:
           type: string
-          description: Beschreibung aus dem Praxisarchiv; nur für Nutzer mit diesem Recht (offen, AGENTS.md 5.3)
+          description: Beschreibung aus dem Praxisarchiv, für jeden zugelassenen Nutzer (A14); oft schon mit Ergebnis
         content:
           type: array
+          description: ein Anhang je Datei; mehrere, wenn das Dokument aus mehreren Dateien besteht (A17)
           items:
             type: object
             properties:
               attachment:
                 type: object
                 properties:
-                  contentType: { type: string, example: application/pdf }
+                  contentType: { type: string, example: image/tiff }
+                  title: { type: string, description: Originaler Dateiname aus dem Praxisarchiv }
                   size: { type: integer }
                   url: { type: string, example: Binary/k7Q2xY9aB3cD4eF5 }
                   pages: { type: integer, description: Seitenzahl (Erweiterung gegenüber FHIR) }

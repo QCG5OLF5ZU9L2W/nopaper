@@ -32,29 +32,32 @@ Repository der Praxis, nicht hier.
 | A10 | **Jeder Treffer wird von einem Menschen angesehen**, bevor er die Praxis verlässt: In derselben Kategorie liegen auch Dokumente ohne Bezug zur Person (Befund vom 2026-12-07). Der Dienst entscheidet nichts über die Herausgabe. |
 | A11 | **Protokoll nur Metadaten:** Nutzer, Aufruf, Anzahl der Treffer, Größe, Dauer, Fehlercode. Nie Person, Beschreibung, Dateiname oder Inhalt. |
 | A12 | **Je Anfrage verbinden und trennen.** Jede Verbindung zählt beim Praxisarchiv als Anmeldung; ein dauernd verbundener Dienst könnte einen Arbeitsplatz belegen. Aufrufe ins Praxisarchiv laufen nacheinander in einem Thread. |
+| A13 | **Alle Dokumente der Person, nicht nur eine Befundart** (Vorgabe des Verantwortlichen vom 2026-12-07: „mach keinen Sinn: Befundarten: erst einmal nur `abstrich`.“). Die Suche liefert alle Dokumente einer Person; `type` (Art = Kategorie des Praxisarchivs, neutral benannt) und `date` filtern nur. Welche Arten es gibt, nennt `GET /v1/types`. Eine fachliche Auswahl wie „Abstrich“ trifft der Nutzer (etwa johm über die Beschreibung). |
+| A14 | **Wer zugelassen ist, bekommt alles** („wer zugriff hat, darf auch alles bekommen.“). Keine abgestuften Rechte je Feld: Jede `DocumentReference` enthält auch die Beschreibung aus dem Praxisarchiv (`description`, oft schon mit Ergebnis). Die Grenze ist die Zulassung des Nutzers (A3). |
+| A15 | **Zugang mit Bearer-Token, die wir festlegen** („die Bearer Token legen wir fest.“). Je Nutzer ein eigenes Token, vom Betreiber vergeben und im Dienst nur als Hash hinterlegt; Widerruf durch Entfernen. |
+| A16 | **Zertifikat wie beim Remotedesktop-Server der Praxis (Let's Encrypt)** („als Zertifikat nehmen wir das gleiche wie vom RDS.“). Der Dienst wird deshalb über einen Namen angesprochen, den das Zertifikat abdeckt, nicht über eine IP-Adresse; Erneuerung zusammen mit dem Zertifikat des RDS. Name und Ablage des Zertifikats stehen im privaten Repository. |
+| A17 | **Keine Formate ändern, keine Daten verändern** („wir ändern keine Formate und manipulieren keine Daten!“). Jede Datei geht Byte für Byte so heraus, wie das Praxisarchiv sie liefert, mit ihrem eigenen Typ (`application/pdf`, `image/tiff`, `image/jpeg` …): kein Zusammenfügen von Seiten, keine Umwandlung, kein Drehen, kein Schwärzen. Besteht ein Dokument aus mehreren Dateien (z. B. eine Datei je Seite), hat die `DocumentReference` mehrere Anhänge. |
 
 ## 3. Schnittstelle (Kurzform, verbindlich ist `openapi.yaml`)
 
 | Aufruf | Eingabe | Antwort |
 |---|---|---|
 | `GET /v1/status` | – | Dienst erreichbar, Praxisarchiv verbunden, Fassung |
-| `POST /v1/DocumentReference/_search` | `patient`, `type`, `date` (mehrfach, `ge…`/`le…`), optional `_count` | `Bundle` mit `DocumentReference` |
-| `GET /v1/Binary/{id}` | – | das Dokument, `application/pdf` (Seiten, die als Bild vorliegen, zu einem PDF zusammengefügt) |
-
-`type` ist zunächst eine eigene, kleine Liste von Befundarten (`abstrich`); welche Kategorien und Beschreibungen des
-Praxisarchivs dahinterstehen, legt der Dienst fest (privat dokumentiert).
+| `GET /v1/types` | – | die Arten (Kategorien des Praxisarchivs, neutral benannt) |
+| `POST /v1/DocumentReference/_search` | `patient`, optional `type` (mehrfach), `date` (mehrfach, `ge…`/`le…`), `_count` | `Bundle` mit `DocumentReference` (mit Beschreibung, A14) |
+| `GET /v1/Binary/{id}` | – | eine Datei, unverändert und mit ihrem eigenen Typ (A17) |
 
 ## 4. Betrieb
 
 - Windows-Rechner mit eingerichtetem Client des Praxisarchivs, 32-Bit-Python (die Bibliotheken des Clients sind 32 Bit).
 - Als Windows-Dienst, ohne angemeldeten Benutzer und ohne Dialog. **Noch nicht geprüft**, ob die Anmeldung am Praxisarchiv dann gelingt (Test als geplante Aufgabe unter SYSTEM steht aus).
-- HTTPS mit eigenem Zertifikat; der Dienst lauscht nur auf der Adresse im Netz der Nutzer.
+- HTTPS mit dem Let's-Encrypt-Zertifikat des Remotedesktop-Servers (A16); der Dienst lauscht nur auf der Adresse im Netz der Nutzer.
 
 ## 5. Offen
 
 1. **Port:** Vorschlag TCP 8443 (frei, außerhalb der dynamischen Ports und der Ausschlussbereiche von Windows).
-2. **Zugang je Nutzer:** Schlüssel (`Authorization: Bearer …`) oder Client-Zertifikat. Vorschlag: Schlüssel, je Nutzer eigener, im Dienst nur als Hash gespeichert; Client-Zertifikat später, wenn ein Nutzer außerhalb des Praxisnetzes dazukommt.
-3. **Beschreibung in der Trefferliste:** Die Beschreibung im Praxisarchiv enthält oft schon das Ergebnis. Vorschlag: standardmäßig nicht, nur mit eigenem Recht je Nutzer (`description`).
-4. **Weitere Befundarten** außer `abstrich`.
-5. Gültigkeit der Kennungen (Vorschlag 15 Minuten).
-6. Ob ein Dokument mit mehreren Seiten als Bild immer zu einem PDF zusammengefügt wird oder auch als Bild abrufbar sein soll.
+2. Gültigkeit der Kennungen (Vorschlag 15 Minuten).
+3. Neutrale Namen der Arten für `GET /v1/types` (Zuordnung zu den Kategorien des Praxisarchivs privat).
+4. Anmeldung am Praxisarchiv ohne angemeldeten Benutzer (Test unter SYSTEM).
+
+Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16).
