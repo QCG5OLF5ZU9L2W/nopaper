@@ -274,9 +274,11 @@ function addCodes(kind, fam) {
   const s = S_();
   s.free_titles = s.free_titles || [];
   for (const m of fam.members) {
-    const c = withColon(m.code);
+    // 0.10.91: the spelling of an existing raster wins ("akut:" stays "akut:" for VisitPlan's "AKUT:").
+    let c = withColon(m.code);
+    const known = s.free_titles.find(x => fold(x) === fold(c));
+    if (known) c = known; else s.free_titles.push(c);
     if (!(kind.free_titles || []).some(x => fold(x) === fold(c))) (kind.free_titles = kind.free_titles || []).push(c);
-    if (!s.free_titles.some(x => fold(x) === fold(c))) s.free_titles.push(c);
   }
 }
 function renderVpTypes() {

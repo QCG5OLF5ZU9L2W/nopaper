@@ -4568,6 +4568,17 @@ class VisitPlanQuelle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Es kann nur einen geben"):
             self.admin.save(CFG, werte, 1, "a", lambda c: self.A.merge_visitplan(c, self.PLAN))
 
+    def test_installationspruefung_vergleicht_wie_admin(self):
+        # 0.10.91: „AKUT:“ aus VisitPlan gegen das Raster „akut:“ hielt johm-kalender-install.sh --check an.
+        import probe
+        cfg = {"free_titles": ["akut:", "Termin: "], "appointment_types": {"akut": {"label": "Akut", "free_titles": ["AKUT:", "termin:"]}}}
+        self.assertTrue(probe.titles_ok(cfg))
+        self.assertTrue(self.admin.validate(dict(CFG, free_titles=["Termin:", "sTermin:", "akut:"],
+                                                 appointment_types={"vorsorge": {"label": "Vorsorge", "free_titles": ["Termin:", "STERMIN:"]},
+                                                                    "akut": {"label": "Akut", "free_titles": ["AKUT:"], "urgent": True}})))
+        self.assertFalse(probe.titles_ok(dict(cfg, appointment_types={"akut": {"label": "Akut", "free_titles": ["Notfall:"]}})))
+        self.assertFalse(probe.titles_ok(dict(cfg, appointment_types={"akut": {"label": "", "free_titles": ["akut:"]}})))
+
     def test_pruefung_der_neuen_felder(self):
         V = self.admin.validate
         cfg = self.A.merge_visitplan(self.cfg, self.PLAN)
