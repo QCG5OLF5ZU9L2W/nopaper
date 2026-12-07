@@ -8,6 +8,8 @@ Archiv-Dienstes sieht er nie, die patid_ext steht nie in einer URL (J127 (4)).
 J127 (22)–(27): Jede offene Seite hat eine Sitzung. Solange sie lebt, liegen Listen, Dateien, Vorschauen und Volltext
 der gewählten Personen im Arbeitsspeicher dieses Dienstes; beim Verlassen der Seite wird alles verworfen."""
 import asyncio
+import concurrent.futures
+import os
 import time
 from pathlib import Path
 
@@ -19,7 +21,7 @@ ROOT = Path(__file__).parent
 PREFIX = "/johm/archiv"
 SEITEN = {"": ("archiv.html", "text/html"), "archiv.js": ("archiv.js", "application/javascript"),
           "archiv.css": ("archiv.css", "text/css"), "style.css": ("style.css", "text/css")}
-ZUSTAND = {"sperre": None, "sitzungen": None}
+ZUSTAND = {"sperre": None, "sitzungen": None, "ocr": None}
 PARALLEL = 6   # archiv A21 (5): so viele Dateien holt johm gleichzeitig
 
 
@@ -47,6 +49,32 @@ def sperre():
     if ZUSTAND["sperre"] is None:
         ZUSTAND["sperre"] = asyncio.Semaphore(PARALLEL)
     return ZUSTAND["sperre"]
+
+
+def ocr_einstellung():
+    """J127 (30): Texterkennung an/aus und wie viele Seiten gleichzeitig (Vorgabe: alle Kerne)."""
+    try:
+        cfg = archiv.appointments.settings().get("archiv") or {}
+    except Exception:
+        cfg = {}
+    an = cfg.get("texterkennung", True) is not False
+    try:
+        n = int(cfg.get("texterkennung_parallel") or os.cpu_count() or 2)
+    except (TypeError, ValueError):
+        n = os.cpu_count() or 2
+    return an, max(1, min(n, 256))
+
+
+def ocr_pool():
+    """Eigene Threads für die Texterkennung, damit Liste, Vorschau und Ansehen nie dahinter warten."""
+    if ZUSTAND["ocr"] is None:
+        n = ocr_einstellung()[1]
+        ZUSTAND["ocr"] = concurrent.futures.ThreadPoolExecutor(max_workers=n, thread_name_prefix="archiv-ocr")
+    return ZUSTAND["ocr"]
+
+
+async def im_ocr_pool(fn, *args):
+    return await asyncio.get_running_loop().run_in_executor(ocr_pool(), fn, *args)
 
 
 def konto(user):
@@ -168,10 +196,11 @@ async def vorab_holen(s, pid, liste):
     """J127 (23): alle Dateien der Liste parallel in den Arbeitsspeicher der Sitzung, dazu der Volltext (24)."""
     beginn = time.monotonic()
     kennungen = [f["kennung"] for d in liste.get("dokumente") or [] for f in d["dateien"] if f["kennung"] not in s.dateien]
-    stand = s.holen.setdefault(pid, {"gesamt": 0, "geholt": 0, "fertig": False})
+    stand = s.holen.setdefault(pid, {"gesamt": 0, "geholt": 0, "fertig": False, "seiten": 0, "erkannt": 0})
     stand["gesamt"] += len(kennungen)
     stand["fertig"] = False
     gesamt = [0, 0]
+    erkennen = []
 
     async def eine(k):
         async with sperre():
@@ -190,12 +219,38 @@ async def vorab_holen(s, pid, liste):
             stand["geholt"] += 1
             gesamt[0] += 1
             gesamt[1] += len(daten)
+            # J127 (30): ohne brauchbare Textschicht Texterkennung, nachdem die Datei da ist (eigene Warteschlange).
+            if len(text) < 40 and ocr_einstellung()[0] and archiv.art_erkennen(daten) != "dicom":
+                erkennen.append(asyncio.get_running_loop().create_task(texterkennung(s, k, daten, stand)))
 
     try:
         await asyncio.gather(*(eine(k) for k in kennungen))
+        await asyncio.gather(*erkennen, return_exceptions=True)
     finally:
         stand["fertig"] = True
         archiv.protokoll("vorab", gesamt[0], gesamt[1], beginn)
+
+
+async def texterkennung(s, k, daten, stand):
+    """Alle Seiten einer Datei mit Tesseract, so viele gleichzeitig wie eingestellt; Text nur in der Sitzung."""
+    beginn = time.monotonic()
+    if not sitzungen().lebt(s):
+        return
+    seiten = await im_ocr_pool(archiv.ocr_seiten, daten)
+    stand["seiten"] += len(seiten)
+
+    def eine_seite(png):
+        return archiv.ocr(png) if sitzungen().lebt(s) else ""
+
+    async def eine(png):
+        t = await im_ocr_pool(eine_seite, png)
+        stand["erkannt"] += 1
+        return t
+
+    texte = await asyncio.gather(*(eine(p) for p in seiten))
+    if sitzungen().lebt(s):
+        s.texte[k] = " ".join(t for t in texte if t)
+    archiv.protokoll("texterkennung", len(seiten), sum(len(p) for p in seiten), beginn)
 
 
 def _ganz_holen(k):
@@ -232,6 +287,26 @@ async def datei(req):
                 # Eigene Regel ohne default-src, damit der Betrachter des Browsers läuft (wie J47).
                 "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
 
+    if req.query.get("anzeige") == "1":
+        # J127 (28): zum Ansehen jedes Bild als PDF aus dem Speicher; Herunterladen bleibt das Original.
+        pdf = s.anzeigen.get(k)
+        if pdf is None:
+            if k in s.dateien:
+                _typ, daten = s.dateien[k]
+            else:
+                _typ, daten = await asyncio.to_thread(_ganz_holen, k)
+                if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
+                    s.dateien[k] = (_typ, daten)
+            pdf = await asyncio.to_thread(archiv.anzeige_pdf, daten)
+            if pdf is None:
+                archiv.protokoll("ansehen", 0, len(daten), beginn, "FORMAT")
+                # Der Browser öffnet „Ansehen“ in einem eigenen Tab: dort eine lesbare Zeile statt JSON.
+                return web.Response(status=415, text="Format nicht lesbar – „Herunterladen“ liefert das Original.",
+                                    content_type="text/plain", charset="utf-8")
+            if pdf is not daten and sitzungen().lebt(s) and sitzungen().platz(s, len(pdf)):
+                s.anzeigen[k] = pdf
+        archiv.protokoll("ansehen", 1, len(pdf), beginn)
+        return web.Response(body=pdf, headers=kopf("application/pdf"))
     if k in s.dateien:
         typ, daten = s.dateien[k]
         archiv.protokoll("datei aus sitzung", 1, len(daten), beginn)
@@ -308,6 +383,8 @@ async def zeitgeber(app):
     finally:
         task.cancel()
         sitzungen().alle_verwerfen("dienst beendet")
+        if ZUSTAND["ocr"] is not None:
+            ZUSTAND["ocr"].shutdown(wait=False, cancel_futures=True)
 
 
 def attach(app):

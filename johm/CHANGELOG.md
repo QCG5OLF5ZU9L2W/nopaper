@@ -21,6 +21,18 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
 
+## 0.10.104 (2026-12-07)
+
+Nur offline geprüft. Setzt Archiv-Dienst 0.3.0 voraus (bis zu 1000 Dokumente je Antwort).
+
+- **Alle Bildformate (J127 (28)):** Format am Inhalt erkannt; Ultraschall im DICOM-Format (im Archiv als TIFF geführt)
+  bekommt Vorschau und Ansicht; Faxbilder (CCITT G4) notfalls verlustfrei über eine PDF im Speicher. „Ansehen“ zeigt
+  jedes Bild als PDF im Browser; „Herunterladen“ liefert weiter das Original. Unlesbares nennt im Protokoll nur die
+  Formatkennung (erste 4 Bytes).
+- **Alle Dokumente, Seiten zu 100 (J127 (29)).**
+- **Texterkennung (J127 (30)):** alle Seiten ohne Textschicht mit Tesseract `deu`, so viele gleichzeitig wie Kerne,
+  im eigenen Thread-Pool; der Volltext findet damit auch gescannte Befunde. Fortschritt auf der Seite.
+
 ## 0.10.103 (2026-12-07)
 
 Nur offline geprüft.

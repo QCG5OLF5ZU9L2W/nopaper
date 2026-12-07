@@ -261,7 +261,7 @@ class ArchivDienst(unittest.TestCase):
         self.assertEqual(req.full_url, "https://archiv.example.org/v1/DocumentReference/_search")
         self.assertNotIn("99001", req.full_url)
         self.assertEqual(req.get_header("Authorization"), "Bearer geheim-token")
-        self.assertEqual(req.data.decode(), "patient=99001&_count=50&type=11&type=8&date=ge2026-06-01&date=le2026-10-31")
+        self.assertEqual(req.data.decode(), "patient=99001&_count=1000&type=11&type=8&date=ge2026-06-01&date=le2026-10-31")
         self.assertEqual(e["gesamt"], 2)
         a, b = e["dokumente"]
         self.assertEqual((a["datum_text"], a["art"], a["beschreibung"], a["freitext"], a["seiten"]), ("04.09.2026", "Autoimport", "KV PAP I", "Zyto", 1))
@@ -451,6 +451,178 @@ class SitzungImSpeicher(unittest.TestCase):
         self.assertEqual(archiv.volltext(pdf, "application/pdf"), "pap i hpv negativ")
         self.assertEqual(archiv.volltext(b"II*\x00", "image/tiff"), "")
         self.assertEqual(set(Path(tempfile.gettempdir()).iterdir()) - vorher, set())
+
+
+def dicom_datei(spalten=40, zeilen=30, kanaele=3, farbe=b"RGB ", bits=8, pixel=None, explizit=False, name=b"Muster^Erika"):
+    """Erfundene DICOM-Datei; der Name steht drin, damit der Test zeigt, dass er nie gelesen wird."""
+    import struct
+
+    def el(g, e, v, vr=b"US"):
+        if explizit and g != 2:
+            if vr in (b"OB", b"OW", b"SQ"):
+                return struct.pack("<HH", g, e) + vr + b"\0\0" + struct.pack("<I", len(v)) + v
+            return struct.pack("<HH", g, e) + vr + struct.pack("<H", len(v)) + v
+        return struct.pack("<HHI", g, e, len(v)) + v
+    syntax = b"1.2.840.10008.1.2.1\0" if explizit else b"1.2.840.10008.1.2\0"
+    meta = b"\0" * 128 + b"DICM" + struct.pack("<HH", 2, 0x10) + b"UI" + struct.pack("<H", len(syntax)) + syntax
+    if pixel is None:
+        pixel = bytes([200, 10, 10]) * (spalten * zeilen) if kanaele == 3 else bytes(range(256)) * (spalten * zeilen * bits // 8 // 256 + 1)
+        pixel = pixel[:spalten * zeilen * kanaele * bits // 8]
+    k = el(0x0010, 0x0010, name, b"PN")
+    if not explizit:
+        k += struct.pack("<HHI", 0x0008, 0x1111, 0xFFFFFFFF) + struct.pack("<HHI", 0xFFFE, 0xE000, 0) + b"\xfe\xff\xdd\xe0\0\0\0\0"
+    k += el(0x28, 2, struct.pack("<H", kanaele)) + el(0x28, 4, farbe, b"CS") + el(0x28, 6, struct.pack("<H", 0))
+    k += el(0x28, 0x10, struct.pack("<H", zeilen)) + el(0x28, 0x11, struct.pack("<H", spalten)) + el(0x28, 0x100, struct.pack("<H", bits))
+    k += el(0x7FE0, 0x10, pixel, b"OW" if bits == 16 else b"OB")
+    return meta + k
+
+
+def fax_tiff(photometrie=0, streifen=None, text=None):
+    """Erfundenes Fax (CCITT G4) wie im Archiv: Verzeichnis bei Byte 8, Photometrie 0, ein oder mehrere Streifen."""
+    from PIL import Image, ImageDraw
+    import struct
+    b, h = 1728, 1100
+    im = Image.new("1", (b, h), 1)
+    d = ImageDraw.Draw(im)
+    d.rectangle((100, 500, 1600, 509), fill=0)
+    if text:
+        from PIL import ImageFont
+        try:
+            f = ImageFont.truetype("DejaVuSans.ttf", 70)
+        except Exception:
+            f = ImageFont.load_default(size=70)
+        d.text((150, 200), text, fill=0, font=f)
+    puffer = io.BytesIO()
+    im.save(puffer, "TIFF", compression="group4", **({"strip_size": streifen} if streifen else {}))
+    if photometrie != 0:
+        return puffer.getvalue()
+    # Photometrie 0 (0 = weiß): Bild vorher umkehren, damit das Fax gleich aussieht
+    from PIL import ImageOps
+    inv = ImageOps.invert(im.convert("L")).convert("1")
+    p2 = io.BytesIO()
+    inv.save(p2, "TIFF", compression="group4", strip_size=1 << 26)
+    roh = p2.getvalue()
+    with Image.open(io.BytesIO(roh)) as x:
+        offs, laengen = list(x.tag_v2[273]), list(x.tag_v2[279])
+    daten = b"".join(roh[o:o + l] for o, l in zip(offs, laengen))
+    if len(offs) != 1:
+        return None
+    tags = [(256, 3, b), (257, 3, h), (258, 3, 1), (259, 3, 4), (262, 3, 0), (266, 3, 1), (273, 4, None), (277, 3, 1),
+            (278, 4, h), (279, 4, len(daten)), (284, 3, 1), (293, 4, 0)]
+    start = 8 + 2 + 12 * len(tags) + 4
+    out = b"II*\x00" + struct.pack("<I", 8) + struct.pack("<H", len(tags))
+    for tag, typ, wert in tags:
+        wert = start if wert is None else wert
+        out += struct.pack("<HHI", tag, typ, 1) + (struct.pack("<HH", wert, 0) if typ == 3 else struct.pack("<I", wert))
+    return out + b"\0\0\0\0" + daten
+
+
+class Bildformate(unittest.TestCase):
+    """J127 (28): Format am Inhalt, DICOM, Fax, Ansehen als PDF; nichts auf der Platte, keine Inhalte im Protokoll."""
+
+    def setUp(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow fehlt")
+        self.vorher = set(Path(tempfile.gettempdir()).iterdir())
+
+    def tearDown(self):
+        self.assertEqual(set(Path(tempfile.gettempdir()).iterdir()) - self.vorher, set())
+
+    def test_format_am_inhalt(self):
+        self.assertEqual(archiv.art_erkennen(dicom_datei()), "dicom")
+        self.assertEqual(archiv.art_erkennen(fax_tiff(1)), "tiff")
+        self.assertEqual(archiv.art_erkennen(b"%PDF-1.7 ..."), "pdf")
+        self.assertEqual(archiv.art_erkennen(b"\xff\xd8\xff\xe0"), "jpeg")
+        self.assertEqual(archiv.art_erkennen(b"\0\0\0\0irgendwas"), "anders")
+
+    def test_dicom_varianten(self):
+        b = archiv.dicom_bild(dicom_datei())
+        self.assertEqual((b.mode, b.size, b.getpixel((5, 5))), ("RGB", (40, 30), (200, 10, 10)))
+        b = archiv.dicom_bild(dicom_datei(explizit=True))
+        self.assertEqual(b.getpixel((5, 5)), (200, 10, 10))
+        grau = archiv.dicom_bild(dicom_datei(kanaele=1, farbe=b"MONOCHROME2", pixel=bytes([30]) * 1200))
+        self.assertEqual((grau.mode, grau.getpixel((1, 1))), ("L", 30))
+        inv = archiv.dicom_bild(dicom_datei(kanaele=1, farbe=b"MONOCHROME1", pixel=bytes([30]) * 1200))
+        self.assertEqual(inv.getpixel((1, 1)), 225)
+        import struct
+        b16 = archiv.dicom_bild(dicom_datei(kanaele=1, farbe=b"MONOCHROME2", bits=16,
+                                            pixel=b"".join(struct.pack("<H", i * 50) for i in range(1200))))
+        self.assertEqual((b16.mode, b16.getpixel((0, 0)), b16.getpixel((39, 29))), ("L", 0, 255))
+
+    def test_dicom_name_wird_nie_gelesen(self):
+        k = archiv.dicom_kopf(dicom_datei())
+        self.assertNotIn("Muster", json.dumps(k))
+        self.assertEqual(set(k) - {"syntax", "kanaele", "farbe", "planar", "zeilen", "spalten", "bits", "pixel", "laenge"}, set())
+
+    def test_dicom_vorschau_und_ansehen(self):
+        d = dicom_datei()
+        self.assertEqual(archiv.vorschau(d, "image/tiff")[:8], b"\x89PNG\r\n\x1a\n")   # im Archiv als TIFF geführt
+        self.assertEqual(archiv.anzeige_pdf(d)[:5], b"%PDF-")
+        self.assertEqual(archiv.ocr_seiten(d), [])                                        # Ultraschall: keine Texterkennung
+
+    def test_fax_als_pdf_photometrie_0(self):
+        import shutil
+        if not shutil.which("pdftoppm"):
+            self.skipTest("pdftoppm fehlt")
+        from PIL import Image
+        t = fax_tiff(0)
+        pdf = archiv._g4_pdf(t)
+        self.assertEqual(archiv.pdf_seiten(pdf), 1)
+        bild = Image.open(io.BytesIO(archiv._pdf_seite(pdf, 1, dpi=100))).convert("L")
+        w, h = bild.size
+        self.assertLess(bild.getpixel((w // 2, int(505 / 1100 * h))), 64)      # Linie schwarz
+        self.assertGreater(bild.getpixel((5, 5)), 192)                          # Rand weiß
+
+    def test_fax_mehrere_streifen(self):
+        import shutil
+        if not shutil.which("pdftoppm"):
+            self.skipTest("pdftoppm fehlt")
+        from PIL import Image
+        t = fax_tiff(1, streifen=8192)
+        with Image.open(io.BytesIO(t)) as x:
+            self.assertGreater(len(x.tag_v2[273]), 1)
+        bild = Image.open(io.BytesIO(archiv._pdf_seite(archiv._g4_pdf(t), 1, dpi=100))).convert("L")
+        w, h = bild.size
+        self.assertLess(bild.getpixel((w // 2, int(505 / 1100 * h))), 64)
+        self.assertGreater(bild.getpixel((5, 5)), 192)
+
+    def test_ansehen(self):
+        self.assertEqual(archiv.anzeige_pdf(fax_tiff(0))[:5], b"%PDF-")
+        pdf = b"%PDF-1.4 erfunden"
+        self.assertIs(archiv.anzeige_pdf(pdf), pdf)                              # PDF bleibt, wie es ist
+
+    def test_unlesbar_nur_kennung_im_protokoll(self):
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            self.assertIsNone(archiv.vorschau(b"\x00\x01\x02\x03 geheimer text", "image/tiff"))
+            self.assertIsNone(archiv.anzeige_pdf(b"\x00\x01\x02\x03 geheimer text"))
+        self.assertIn("kennung=00010203", aus.getvalue())
+        self.assertNotIn("geheim", aus.getvalue())
+
+
+class Texterkennung(unittest.TestCase):
+    """J127 (30): Seiten ohne Textschicht mit Tesseract über Pipes."""
+
+    def setUp(self):
+        import shutil
+        import subprocess
+        if not shutil.which("tesseract") or "deu" not in subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout:
+            self.skipTest("tesseract mit deu fehlt")
+
+    def test_fax_wird_gelesen(self):
+        vorher = set(Path(tempfile.gettempdir()).iterdir())
+        t = fax_tiff(0, text="Zytologie PAP I")
+        seiten = archiv.ocr_seiten(t)
+        self.assertEqual(len(seiten), 1)
+        text = archiv.ocr(seiten[0])
+        self.assertIn("zytologie", text)
+        self.assertEqual(set(Path(tempfile.gettempdir()).iterdir()) - vorher, set())
+
+    def test_gescannte_pdf_wird_gelesen(self):
+        pdf = archiv._g4_pdf(fax_tiff(1, text="Labor HPV negativ"))
+        self.assertEqual(archiv.volltext(pdf, "application/pdf"), "")          # keine Textschicht
+        self.assertIn("negativ", " ".join(archiv.ocr(p) for p in archiv.ocr_seiten(pdf)))
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):

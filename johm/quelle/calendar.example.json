@@ -131,6 +131,8 @@
     "adresse": "",
     "ca_datei": "",
     "speicher_sitzung_mb": 1024,
-    "speicher_gesamt_mb": 3072
+    "speicher_gesamt_mb": 3072,
+    "texterkennung": true,
+    "texterkennung_parallel": 0
   }
 }
