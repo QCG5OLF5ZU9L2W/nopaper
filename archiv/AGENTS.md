@@ -39,6 +39,7 @@ Repository der Praxis, nicht hier.
 | A17 | **Keine Formate ändern, keine Daten verändern** („wir ändern keine Formate und manipulieren keine Daten!“). Jede Datei geht Byte für Byte so heraus, wie das Praxisarchiv sie liefert, mit ihrem eigenen Typ (`application/pdf`, `image/tiff`, `image/jpeg` …): kein Zusammenfügen von Seiten, keine Umwandlung, kein Drehen, kein Schwärzen. Besteht ein Dokument aus mehreren Dateien (z. B. eine Datei je Seite), hat die `DocumentReference` mehrere Anhänge. |
 | A18 | **Port 443 und Laufzeit der Token** (Vorgaben des Verantwortlichen vom 2026-12-07: „Port: warum nicht 443?“ – „der Bearer Token sollten 12 Monate haben“). Der Dienst lauscht auf **TCP 443** (auf dem Rechner frei; vor dem Bau prüfen, dass auch keine Windows-HTTP-Reservierung auf 443 liegt). **Bearer-Token gelten 12 Monate** und werden danach neu vergeben; abgelaufene Token weist der Dienst ab (`TOKEN_ABGELAUFEN`). |
 | A19 | **Arten so, wie sie im Praxisarchiv heißen** (Antwort des Verantwortlichen vom 2026-12-07 auf die Frage nach neutralen Namen: „die sind eh nicht vernünftig beschriftet.“). Keine eigene Benennung und keine Zuordnung: `GET /v1/types` und `type` in den Treffern geben Nummer und Namen der Kategorie unverändert weiter (folgt aus A17). |
+| A20 | **Kennungen der Treffer: zufällig, gültig bis zum Ende des Tages** (Vorgabe des Verantwortlichen vom 2026-12-07: „Zufälliges Kennzeichen, nur kurz gültig aber länger gültig. die fangen an zu arbeiten, dann kommt ne pat. die will was und abends... ach ja da war was.“). Die `id` einer `DocumentReference` ist zufällig (A6), gilt nur für den Nutzer, der gesucht hat, und bis 24:00 Uhr des Tages der Suche (Zeit des Dienstes). Sie liegt nur im Arbeitsspeicher; nach einem Neustart des Dienstes muss neu gesucht werden. Danach `KENNUNG_ABGELAUFEN`. |
 
 ## 3. Schnittstelle (Kurzform, verbindlich ist `openapi.yaml`)
 
@@ -57,7 +58,6 @@ Repository der Praxis, nicht hier.
 
 ## 5. Offen
 
-1. Gültigkeit der **Kennungen der Treffer** (die `id` einer `DocumentReference`, A6 – nicht die Token): Vorschlag 15 Minuten.
-2. Anmeldung am Praxisarchiv ohne angemeldeten Benutzer (Test unter SYSTEM, freigegeben am 2026-12-07).
+1. Anmeldung am Praxisarchiv ohne angemeldeten Benutzer (Test unter SYSTEM, freigegeben am 2026-12-07).
 
-Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16), Port und Laufzeit der Token (A18), Namen der Arten (A19).
+Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16), Port und Laufzeit der Token (A18), Namen der Arten (A19), Gültigkeit der Kennungen (A20).

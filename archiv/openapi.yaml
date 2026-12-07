@@ -3,7 +3,7 @@ info:
   title: Archiv-Dienst (nur lesend)
   version: 0.1.0-entwurf
   description: |
-    Gibt Dokumente einer Person aus dem Praxisarchiv heraus. Entwurf zu archiv/AGENTS.md (A1-A19),
+    Gibt Dokumente einer Person aus dem Praxisarchiv heraus. Entwurf zu archiv/AGENTS.md (A1-A20),
     entschieden, nicht gebaut. Ressourcen und Felder nach FHIR R4 (DocumentReference, Binary, Bundle);
     kein voller FHIR-Server.
     Der Schlüssel der Person (patid_ext) steht nie in der URL (A5). Dateien gehen unverändert heraus (A17).
@@ -104,7 +104,7 @@ paths:
         - name: id
           in: path
           required: true
-          description: Kennung aus der Suche; undurchsichtig, kurzlebig, nur für den suchenden Nutzer (A6)
+          description: Kennung aus der Suche; zufällig, nur für den suchenden Nutzer, gültig bis 24:00 Uhr des Tages der Suche (A6, A20)
           schema:
             type: string
             pattern: "^[A-Za-z0-9_-]{16,64}$"
