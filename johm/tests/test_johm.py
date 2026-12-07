@@ -5562,5 +5562,104 @@ class KeineVideosprechstunde(unittest.TestCase):
         self.assertIn("wording.without_video(text,", desk)
 
 
+class TerminabstimmungInRunden(unittest.TestCase):
+    """J113 (a)–(c): Antworten auf Johns Angebote zählen als Runden; Anlass aus dem früheren Angebot; ab Runde 2 alle
+    Ärztinnen und Ärzte und ein längerer Zeitraum; nach der letzten Runde keine Vorschläge mehr. Erfundene Daten."""
+
+    def setUp(self):
+        self.jetzt = int(time.time())
+        with contextlib.closing(A.journal()) as db:
+            with db:
+                db.execute("DELETE FROM offer")
+        self.addCleanup(self.leeren)
+
+    def leeren(self):
+        with contextlib.closing(A.journal()) as db:
+            with db:
+                db.execute("DELETE FROM offer")
+
+    def angebot(self, mid, codes, art="vorsorge", empfaenger="erika@example.org", alter=0, tage=(55, 56)):
+        with contextlib.closing(A.journal()) as db:
+            with db:
+                for code, tag in zip(codes, tage):
+                    slot = {"start": self.jetzt + tag * 86400, "cal": "k", "kind": art, "doctor": "Dr. A", "title": "vs:"}
+                    db.execute("INSERT INTO offer VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                               (code, "1-" + code, json.dumps(slot), "A", "", empfaenger, mid, self.jetzt - alter, self.jetzt + 86400, "released", ""))
+
+    def ctx(self, refs=(), betreff="Re: Termin"):
+        return {"sender": "Erika Beispiel <erika@example.org>", "refs": list(refs), "subject": betreff, "original": "Leider passt mir keiner davon."}
+
+    def wunsch(self, **k):
+        return dict(A.blank_wish("Absenderin"), **k)
+
+    def test_thread_und_runde(self):
+        self.angebot("<m1@x>", ["AAAAAAAAA1", "AAAAAAAAA2"])
+        self.angebot("<fremd@x>", ["BBBBBBBBB1"], empfaenger="andere@example.org")
+        self.angebot("<alt@x>", ["CCCCCCCCC1"], alter=40 * 86400)
+        gruppen = A.thread_offers(self.ctx(["<m1@x>", "<alt@x>", "<fremd@x>"]), CFG)
+        self.assertEqual([g["mid"] for g in gruppen], ["<m1@x>"])                    # fremde Adresse und zu alt zählen nicht
+        self.assertEqual(A.thread_offers(self.ctx([]), CFG), [])                      # ohne Bezug keine Runde
+        self.assertEqual(len(A.thread_offers(self.ctx([], "Re: Termin AAAAAAAAA1"), CFG)), 1)   # Code im Betreff
+        w = [self.wunsch(kind="allgemein", doctors=["Dr. A"], date_from="2027-01-29", date_to="2027-02-05")]
+        r = A.apply_rounds(CFG, w, gruppen)
+        self.assertEqual((r["n"], r["closed"], r["offered"]), (2, False, 2))
+        self.assertEqual(w[0]["kind"], "vorsorge")                                    # Anlass aus dem früheren Angebot
+        self.assertEqual(w[0]["doctors"], [])                                         # ab Runde 2 alle Ärztinnen und Ärzte
+        self.assertEqual(w[0]["date_to"], "2027-03-05")                               # plus vier Wochen
+        self.assertIn("Runde 2 von 3", w[0]["hint"])
+
+    def test_runde_drei_und_abschluss(self):
+        self.angebot("<m1@x>", ["AAAAAAAAA1"], alter=200)
+        self.angebot("<m2@x>", ["AAAAAAAAA2"], alter=100)
+        gruppen = A.thread_offers(self.ctx(["<m1@x>", "<m2@x>"]), CFG)
+        w = [self.wunsch(kind="allgemein", date_from="2027-01-29", date_to="2027-02-05")]
+        r = A.apply_rounds(CFG, w, gruppen)
+        self.assertEqual(r["n"], 3)
+        self.assertEqual(w[0]["date_to"], "")                                         # bis zur Suchgrenze
+        self.angebot("<m3@x>", ["AAAAAAAAA3"], alter=50)
+        gruppen = A.thread_offers(self.ctx(["<m1@x>", "<m2@x>", "<m3@x>"]), CFG)
+        w = [self.wunsch(kind="allgemein")]
+        r = A.apply_rounds(CFG, w, gruppen)
+        self.assertTrue(r["closed"])
+        self.assertEqual((w[0]["kind"], w[0]["closed"]), ("manuell", True))
+        self.assertIn("Abstimmung abgeschlossen (3 von 3)", w[0]["hint"])
+        w = [self.wunsch(kind="allgemein")]
+        self.assertFalse(A.apply_rounds(dict(CFG, rounds=4), w, gruppen)["closed"])  # Rundenzahl aus /admin
+
+    def test_anderes_anliegen_beginnt_neu(self):
+        self.angebot("<m1@x>", ["AAAAAAAAA1"])
+        gruppen = A.thread_offers(self.ctx(["<m1@x>"]), CFG)
+        w = [self.wunsch(kind="akut", doctors=["Dr. A"])]
+        r = A.apply_rounds(CFG, w, gruppen)
+        self.assertEqual(r["n"], 1)
+        self.assertEqual(w[0]["doctors"], ["Dr. A"])
+        w = [self.wunsch(action="absagen", kind="manuell")]
+        self.assertEqual(A.apply_rounds(CFG, w, gruppen)["n"], 1)                     # keine neue Suche, keine Runde
+
+    def test_hinweis_der_praxis_fuer_die_lesung(self):
+        self.angebot("<m1@x>", ["AAAAAAAAA1", "AAAAAAAAA2"])
+        text = A.read_text(self.ctx(["<m1@x>"]), {"translation": ""}, CFG)
+        self.assertIn("[Hinweis der Praxis: In diesem Vorgang hat die Praxis zuletzt diese Termine angeboten: ", text)
+        self.assertEqual(text.count(" Uhr"), 2)
+        self.assertEqual(A.read_text(self.ctx([]), {"translation": ""}, CFG), "Re: Termin\nLeider passt mir keiner davon.")
+
+    def test_vorlagen_und_anzeige(self):
+        import wording
+        for key in ("draft_round2", "draft_round3", "draft_round_closed"):
+            self.assertIn(key, wording.EDITABLE_TEXTS)
+        self.assertIn("bitten wir Sie, aus diesen Vorschlägen zu wählen", wording.DRAFT_DE["round2"])
+        self.assertIn("keine", wording.DRAFT_DE["round3"].replace("nicht möglich", "keine"))
+        for text in wording.DRAFT_DE["round2"], wording.DRAFT_DE["round3"], wording.DRAFT_DE["round_closed"]:
+            for wort in ("reserviert", "gebucht für Sie", "Telefon"):
+                self.assertNotIn(wort, text)
+        app = (Path(__file__).resolve().parents[1] / "quelle" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("if(list && phrases.round && !body.includes(slotToken))body=phrases.intro;", app)
+        self.assertIn("draftBlock+\"\\n\\n\"+phrases.round", app)
+        import admin
+        with self.assertRaises(ValueError):
+            admin.validate(dict(CFG, rounds=0))
+        admin.validate(dict(CFG, rounds=3, round_weeks=4, round_restart_days=30))
+
+
 if __name__ == "__main__":
     unittest.main()
