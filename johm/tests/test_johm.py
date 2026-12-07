@@ -5352,6 +5352,19 @@ class ScheinImQuartal(StammAnzeige):
         self.assertTrue(r["line"].startswith("Kartei: Kein Schein in "), r["line"])
         self.assertIn("Karte einlesen lassen", r["line"])
 
+    def test_rezeptwunsch_in_fremder_sprache(self):
+        """0.10.93: eine Mail in anderer Sprache; das Rezept steht im Original englisch, in der Übersetzung deutsch."""
+        self.spiegel({"adresse": [self.voll("2001Q1")]})
+        r = self.S.lookup(self.ctx(text="Could you issue another e-prescription for my medication?"), {"patient": "eigen", "appointment": "none"})
+        self.assertTrue(r["schein"]["warn"])
+        self.S._memo.clear()
+        r = self.S.lookup(self.ctx(text="Mohon dibuatkan resep lagi."), {"patient": "eigen", "appointment": "none",
+                                                                          "translation": "Bitte stellen Sie noch ein E-Rezept aus."})
+        self.assertTrue(r["schein"]["rezept"])
+        self.S._memo.clear()
+        r = self.S.lookup(self.ctx(text="Mohon dibuatkan janji."), {"patient": "eigen", "appointment": "none", "translation": "Bitte einen Termin."})
+        self.assertFalse(r["schein"]["rezept"])
+
     def test_terminwunsch_mit_schein_hinten_ohne_hinweis(self):
         self.spiegel({"adresse": [self.voll(self.jetzt)]})
         r = self.S.lookup(self.ctx(), {"patient": "eigen", "appointment": "new"})

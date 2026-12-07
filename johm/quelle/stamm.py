@@ -251,7 +251,8 @@ def how_found(via):
 
 
 # J121: a wish for a prescription, a referral or a medicine in the writer's own text (fixed words, no model).
-REZEPT = re.compile(r"(?i)rezept|verordnung|\bverordne|überweisung|ueberweisung|medikament")
+REZEPT = re.compile(r"(?i)rezept|verordnung|\bverordne|überweisung|ueberweisung|medikament|medikation"
+                    r"|prescri|\brefill|\breferral|\bmedication|\bmedicine")
 
 
 def quarter(day_):
@@ -403,7 +404,9 @@ def lookup(ctx, info):
         finally:
             conn.close()
         # J121: a prescription wish puts the quarter's case first.
-        rezept = bool(REZEPT.search(appointments.own_text(str(ctx.get("subject", "")) + "\n" + str(ctx.get("original", "")))))
+        # 0.10.93: also in John's German translation - a mail in another language named the e-prescription only there.
+        rezept = bool(REZEPT.search(appointments.own_text(str(ctx.get("subject", "")) + "\n" + str(ctx.get("original", ""))))
+                      or REZEPT.search(appointments.own_text(str((info or {}).get("translation") or ""))))
         result = card(via, rows, relation, patient == "andere", names, rezept)
         # J111: every stage with its hits, "-" when there was nothing to look for; never a value.
         print("Stamm: " + " · ".join(f"{s} {n}" for s, n in log) + f" · {int((time.monotonic()-began)*1000)} ms", flush=True)

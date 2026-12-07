@@ -14,6 +14,14 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
 - **Schein im Quartal in der Kartei** (J121, 2026-12-07): Spiegel um Quartal des letzten Kassenscheins, gelesene Karte und Versicherungsart erweitern; die Kartei-Karte zeigt „Schein Q4/2026“, „Kein Schein“ oder „Privat“, bei Rezept- und Überweisungswünschen hervorgehoben mit Hinweis für die MFA.
 
+## 0.10.93 (2026-12-07)
+
+Fehlerbehebung zu 0.10.92 (J121). Nur offline geprüft.
+
+- **Rezeptwunsch in einer anderen Sprache:** Die Rezeptwörter werden auch in Johns deutscher Übersetzung gesucht, dazu
+  „Medikation“ und englische Wörter (prescription, refill, referral, medication, medicine). Befund 2026-12-07: eine Mail
+  in anderer Sprache bat um ein E-Rezept; die Schein-Zeile stand nur im Ampel-Hinweis, nicht vorn.
+
 ## 0.10.92 (2026-12-07)
 
 Schein im Quartal in der Kartei (J121). Nur offline geprüft; braucht den erweiterten Spiegel (privates Repository) und
