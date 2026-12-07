@@ -15,6 +15,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Schein im Quartal in der Kartei** (J121, 2026-12-07): Spiegel um Quartal des letzten Kassenscheins, gelesene Karte und Versicherungsart erweitern; die Kartei-Karte zeigt „Schein Q4/2026“, „Kein Schein“ oder „Privat“, bei Rezept- und Überweisungswünschen hervorgehoben mit Hinweis für die MFA.
 - **Verlegung mit ausdrücklicher Absage gibt den alten Termin sofort frei** (J122, 2026-12-07): wie eine Absage nach J120 (4); eine Verlegung ohne Absage hält den alten Termin weiter bis zum Senden.
 - **Rezeptwunsch ohne Schein: vollständige Antwort** (J123, 2026-12-07): Vorlage „Rezept ohne Schein“ (Karte im Quartal in der Praxis einlesen lassen, Sprechzeiten); nur bei grüner Kartei, Kasse, ohne medizinische Frage und ohne weiteres Anliegen; kein Wort zur Abgabe durch Dritte.
+- **Befundanforderung: Lesen aus dem Praxisarchiv vorbereiten** (J126, 2026-12-07): noch kein Versand; Lesen über ein Export-Skript am Archiv, nur Dokumente; später Link auf einen eigenen Webdienst, der den Befund N Tage bereithält; Person zur Anfrage über die Absenderadresse als änderbarer Vorschlag.
 
 ## 0.10.99 (2026-12-07)
 
