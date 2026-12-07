@@ -329,6 +329,129 @@ class Vorschau(unittest.TestCase):
         self.assertIsNone(archiv.vorschau(b"kein bild", "image/tiff"))
 
 
+
+class SitzungImSpeicher(unittest.TestCase):
+    """J127 (22)–(27): alles nur im Arbeitsspeicher, solange die Seite lebt; danach nichts mehr gehalten."""
+
+    def setUp(self):
+        self.tag = [HEUTE]
+        self.S = archiv.Sitzungen(je_sitzung=100, gesamt=150, heute=lambda: self.tag[0])
+
+    def leise(self, f, *a):
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            r = f(*a)
+        self.protokoll = aus.getvalue()
+        return r
+
+    def fuellen(self, s):
+        s.listen[("99001", (), "", "")] = {"dokumente": [{"beschreibung": "KV PAP I"}]}
+        s.dateien["AbCdEfGhIjKlMnOp"] = ("application/pdf", b"%PDF-1" + b"x" * 20)
+        s.vorschauen[("AbCdEfGhIjKlMnOp", 360)] = b"\x89PNG" + b"y" * 10
+        s.texte["AbCdEfGhIjKlMnOp"] = "pap i hpv negativ"
+        s.personen.add("99001")
+
+    def leer(self, s):
+        return not (s.listen or s.dateien or s.vorschauen or s.texte or s.personen or s.holen)
+
+    def test_konto_gebunden(self):
+        sid = self.leise(self.S.neu, "konto-a")
+        self.assertIs(self.S.holen(sid, "konto-a").sid, sid)
+        for falsch in (("konto-b",), ("",)):
+            with self.assertRaises(archiv.Fehler) as f:
+                self.S.holen(sid, *falsch)
+            self.assertEqual(f.exception.status, 410)
+        with self.assertRaises(archiv.Fehler):
+            self.S.holen("erfunden", "konto-a")
+
+    def test_abmeldung_verwirft_alles(self):
+        sid = self.leise(self.S.neu, "konto-a")
+        s = self.S.holen(sid, "konto-a")
+        self.fuellen(s)
+        self.assertFalse(self.leise(self.S.ende, sid, "konto-b"))       # fremdes Konto meldet nicht ab
+        self.assertTrue(self.leise(self.S.ende, sid, "konto-a", "seite verlassen"))
+        self.assertTrue(self.leer(s))                                     # auch wer noch einen Verweis hält, sieht nichts
+        self.assertEqual(self.S.belegt(), (0, 0))
+        self.assertIn("Sitzung verworfen seite verlassen · 1 Personen · 1 Dateien", self.protokoll)
+        for wert in ("99001", "PAP", "AbCdEf", "konto-a"):
+            self.assertNotIn(wert, self.protokoll)
+        with self.assertRaises(archiv.Fehler):
+            self.S.holen(sid, "konto-a")
+
+    def test_frist_ohne_lebenszeichen(self):
+        sid = self.leise(self.S.neu, "konto-a")
+        s = self.S.holen(sid, "konto-a")
+        self.fuellen(s)
+        self.assertEqual(self.leise(self.S.aufraeumen), 0)                # lebt noch
+        s.letzte -= archiv.Sitzungen.LEBEN + 1
+        self.assertEqual(self.leise(self.S.aufraeumen), 1)
+        self.assertIn("frist", self.protokoll)
+        self.assertTrue(self.leer(s))
+        self.assertFalse(self.S.lebt(s))
+
+    def test_lebenszeichen_verlaengert(self):
+        sid = self.leise(self.S.neu, "konto-a")
+        s = self.S.holen(sid, "konto-a")
+        s.letzte -= archiv.Sitzungen.LEBEN - 5
+        self.S.holen(sid, "konto-a")                                       # Lebenszeichen
+        self.assertEqual(self.leise(self.S.aufraeumen), 0)
+
+    def test_mitternacht(self):
+        sid = self.leise(self.S.neu, "konto-a")
+        s = self.S.holen(sid, "konto-a")
+        self.fuellen(s)
+        self.tag[0] = HEUTE + dt.timedelta(days=1)
+        with self.assertRaises(archiv.Fehler):
+            self.S.holen(sid, "konto-a")
+        self.assertEqual(self.leise(self.S.aufraeumen), 1)
+        self.assertIn("mitternacht", self.protokoll)
+        self.assertTrue(self.leer(s))
+
+    def test_konto_und_dienstende(self):
+        a = self.S.holen(self.leise(self.S.neu, "konto-a"), "konto-a")
+        b = self.S.holen(self.leise(self.S.neu, "konto-b"), "konto-b")
+        self.fuellen(a), self.fuellen(b)
+        self.leise(self.S.konto_ende, "konto-a")
+        self.assertTrue(self.leer(a))
+        self.assertFalse(self.leer(b))
+        self.leise(self.S.alle_verwerfen, "dienst beendet")
+        self.assertTrue(self.leer(b))
+        self.assertEqual(self.S.belegt(), (0, 0))
+
+    def test_obergrenzen(self):
+        a = self.S.holen(self.leise(self.S.neu, "konto-a"), "konto-a")
+        b = self.S.holen(self.leise(self.S.neu, "konto-b"), "konto-b")
+        self.assertTrue(self.S.platz(a, 100))
+        self.assertFalse(self.S.platz(a, 101))                           # je Sitzung
+        a.dateien["k"] = ("application/pdf", b"x" * 90)
+        self.assertFalse(self.S.platz(b, 70))                            # insgesamt 150
+        self.assertTrue(self.S.platz(b, 60))
+
+    def test_volltext_treffer(self):
+        s = self.S.holen(self.leise(self.S.neu, "konto-a"), "konto-a")
+        s.texte.update({"k1": "pap i hpv negativ", "k2": "", "k3": "hpv positiv"})
+        self.assertEqual(archiv.treffer_volltext(s, ["HPV", "negativ"]), {"hpv": ["k1", "k3"], "negativ": ["k1"]})
+
+    def test_volltext_aus_pdf_ueber_pipes(self):
+        import shutil
+        if not shutil.which("pdftotext"):
+            self.skipTest("pdftotext fehlt")
+        inhalt = b"BT /F1 24 Tf 72 720 Td (Pap I HPV negativ) Tj ET"
+        objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+                b"<< /Length %d >>\nstream\n" % len(inhalt) + inhalt + b"\nendstream",
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+        pdf, offs = b"%PDF-1.4\n", []
+        for i, o in enumerate(objs, 1):
+            offs.append(len(pdf))
+            pdf += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+        x = len(pdf)
+        pdf += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offs)
+        pdf += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % x
+        vorher = set(Path(tempfile.gettempdir()).iterdir())
+        self.assertEqual(archiv.volltext(pdf, "application/pdf"), "pap i hpv negativ")
+        self.assertEqual(archiv.volltext(b"II*\x00", "image/tiff"), "")
+        self.assertEqual(set(Path(tempfile.gettempdir()).iterdir()) - vorher, set())
+
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):
         """Die Sicherheitsregel der Seite (default-src 'self') verbietet Inline-Stile und -Skripte."""

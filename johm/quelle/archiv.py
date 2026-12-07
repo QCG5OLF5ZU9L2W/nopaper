@@ -324,3 +324,132 @@ def vorschau(daten, typ, groesse=360):
             print("Archiv: Vorschau nicht möglich " + type(e).__name__, flush=True)
             return None
     return None
+
+
+# ---------------------------------------------------------------- Sitzung der Seite (J127 (22)–(27))
+
+def volltext(daten, typ):
+    """J127 (24): Text einer PDF mit Textschicht, Ein- und Ausgabe über Pipes; "" für Scans und andere Typen."""
+    if not (typ == "application/pdf" or daten[:5] == b"%PDF-"):
+        return ""
+    try:
+        r = subprocess.run(["pdftotext", "-q", "-enc", "UTF-8", "fd://0", "-"], input=daten, capture_output=True, timeout=60)
+    except Exception as e:
+        print("Archiv: Volltext nicht möglich " + type(e).__name__, flush=True)
+        return ""
+    text = r.stdout[:4 << 20].decode("utf-8", "replace") if r.returncode == 0 else ""
+    return " ".join(text.split()).lower()
+
+
+class Sitzung:
+    def __init__(self, sid, konto, tag):
+        self.sid, self.konto, self.tag = sid, konto, tag
+        self.letzte = time.monotonic()
+        self.listen = {}      # (pid, arten, von, bis) -> Antwort von dokumente()
+        self.dateien = {}     # kennung -> (typ, bytes)
+        self.vorschauen = {}  # (kennung, groesse) -> png
+        self.texte = {}       # kennung -> kleingeschriebener Volltext ("" = keine Textschicht)
+        self.personen = set()
+        self.holen = {}       # pid -> {"gesamt": n, "geholt": n, "fertig": bool}
+
+    def groesse(self):
+        return (sum(len(d) for _t, d in self.dateien.values()) + sum(len(b) for b in self.vorschauen.values())
+                + sum(len(t) for t in self.texte.values()))
+
+
+class Sitzungen:
+    """J127 (22)–(27): alles einer offenen Seite nur im Arbeitsspeicher; verworfen bei Abmeldung, nach 2 Minuten ohne
+    Lebenszeichen, um Mitternacht und beim Neustart. Aufräumen geht vor (E88 (6))."""
+
+    LEBEN = 120
+
+    def __init__(self, je_sitzung=1 << 30, gesamt=3 << 30, heute=None):
+        self.je_sitzung, self.gesamt = je_sitzung, gesamt
+        self.heute = heute or dt.date.today
+        self.s = {}
+        self.sperre = __import__("threading").Lock()
+
+    def neu(self, konto):
+        import secrets
+        sid = secrets.token_urlsafe(18)
+        with self.sperre:
+            self.s[sid] = Sitzung(sid, str(konto), self.heute())
+            n = len(self.s)
+        protokoll("sitzung neu", n)
+        return sid
+
+    def holen(self, sid, konto):
+        with self.sperre:
+            s = self.s.get(str(sid or ""))
+            if s is None or s.konto != str(konto) or s.tag != self.heute():
+                s = None
+            else:
+                s.letzte = time.monotonic()
+        if s is None:
+            raise Fehler(410, "Sitzung abgelaufen. Bitte die Seite neu laden.", "SITZUNG_ABGELAUFEN")
+        return s
+
+    def lebt(self, s):
+        with self.sperre:
+            return self.s.get(s.sid) is s
+
+    def ende(self, sid, konto=None, grund="abmeldung"):
+        with self.sperre:
+            s = self.s.get(str(sid or ""))
+            if s is None or (konto is not None and s.konto != str(konto)):
+                return False
+            del self.s[s.sid]
+        self._verworfen(s, grund)
+        return True
+
+    def konto_ende(self, konto, grund="konto"):
+        with self.sperre:
+            weg = [s for s in self.s.values() if s.konto == str(konto)]
+            for s in weg:
+                del self.s[s.sid]
+        for s in weg:
+            self._verworfen(s, grund)
+
+    def aufraeumen(self):
+        """Zeitgeber: abgelaufene Sitzungen (kein Lebenszeichen, anderer Tag) verwerfen."""
+        jetzt, heute = time.monotonic(), self.heute()
+        with self.sperre:
+            weg = [(s, "frist" if s.tag == heute else "mitternacht") for s in self.s.values()
+                   if jetzt - s.letzte > self.LEBEN or s.tag != heute]
+            for s, _g in weg:
+                del self.s[s.sid]
+        for s, g in weg:
+            self._verworfen(s, g)
+        return len(weg)
+
+    def alle_verwerfen(self, grund="ende"):
+        with self.sperre:
+            weg = list(self.s.values())
+            self.s.clear()
+        for s in weg:
+            self._verworfen(s, grund)
+
+    def _verworfen(self, s, grund):
+        n, b = len(s.dateien), s.groesse()
+        p = len(s.personen)
+        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.personen.clear(); s.holen.clear()
+        print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
+
+    def platz(self, s, n):
+        """Darf s noch n Bytes aufnehmen? (Obergrenzen je Sitzung und insgesamt)"""
+        with self.sperre:
+            gesamt = sum(x.groesse() for x in self.s.values())
+        return s.groesse() + n <= self.je_sitzung and gesamt + n <= self.gesamt
+
+    def belegt(self):
+        with self.sperre:
+            return len(self.s), sum(x.groesse() for x in self.s.values())
+
+
+def treffer_volltext(s, woerter):
+    """Je Wort die Kennungen, in deren Volltext es steht."""
+    out = {}
+    for w in woerter[:8]:
+        w = w.lower()[:60]
+        out[w] = sorted(k for k, t in list(s.texte.items()) if t and w in t)
+    return out

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // J127: Archiv-Seite. Ein Suchfeld mit Treffern direkt darunter (18, 19), Dokumente wie paperless (11),
 // Auswahl nur im Browser (13, 14). Nichts wird im Browser dauerhaft gespeichert.
+// (22)–(27): Sitzung je offener Seite; Lebenszeichen alle 30 s, Abmeldung beim Verlassen – dann verwirft johm alles.
 "use strict";
 const API = "api/";
 const $ = (id) => document.getElementById(id);
 const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b", "#2a6b6b", "#5a5a1f"];
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
-            artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true };
+            artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
+            sid: "", vt: {}, vtNr: 0, holen: null };
 
 function el(tag, attrs, ...kinder) {
   const e = document.createElement(tag);
@@ -18,14 +20,46 @@ function el(tag, attrs, ...kinder) {
   return e;
 }
 
-async function rufen(pfad, koerper) {
+async function rufen(pfad, koerper, nochmal) {
   const opt = { credentials: "same-origin", headers: {} };
+  if (koerper !== undefined && S.sid) koerper = { ...koerper, sitzung: S.sid };
   if (koerper !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(koerper); }
   const r = await fetch(API + pfad, opt);
   let d = null;
   try { d = await r.json(); } catch (_) { d = null; }
+  if (r.status === 410 && d && d.code === "SITZUNG_ABGELAUFEN" && !nochmal) {
+    // Die Sitzung ist weg (Frist, Mitternacht, Neustart): neue Sitzung, Auftrag einmal wiederholen.
+    await sitzungAnlegen();
+    return rufen(pfad, koerper, true);
+  }
   if (!r.ok) throw new Error((d && d.fehler) || ("Fehler " + r.status));
   return d;
+}
+
+// ------------------------------------------------------------ Sitzung (J127 (22), (25))
+
+async function sitzungAnlegen() {
+  S.sid = "";
+  const r = await fetch(API + "sitzung", { method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" }, body: "{}" });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.fehler || "Sitzung nicht möglich");
+  S.sid = d.sitzung;
+}
+
+function mitSitzung(url) { return url + (url.includes("?") ? "&" : "?") + "s=" + encodeURIComponent(S.sid); }
+
+async function lebenszeichen() {
+  if (!S.sid) return;
+  try { await rufen("leben", {}); } catch (_) { /* nächster Versuch in 30 s */ }
+}
+
+function abmelden() {
+  if (!S.sid) return;
+  const body = JSON.stringify({ sitzung: S.sid });
+  S.sid = "";
+  try { fetch(API + "ende", { method: "POST", credentials: "same-origin", keepalive: true,
+    headers: { "Content-Type": "application/json" }, body }); } catch (_) { /* die Frist von 2 Minuten greift */ }
 }
 
 // ------------------------------------------------------------ Person suchen (J127 (15)-(19), (21))
@@ -168,6 +202,25 @@ async function laden() {
   sel.replaceChildren(el("option", { value: "" }, "alle"), ...typen.map((t) => el("option", { value: t }, t)));
   sel.value = typen.includes(alt) ? alt : "";
   zeigeDocs();
+  volltextFragen();
+}
+
+let vtWarte = null, vtTakt = null;
+function volltextSpaeter() { clearTimeout(vtWarte); zeigeDocs(); vtWarte = setTimeout(volltextFragen, 250); }
+
+async function volltextFragen() {
+  if (!S.person) return;
+  clearTimeout(vtTakt);
+  const nr = ++S.vtNr, p = S.person;
+  let d;
+  try { d = await rufen("volltext", { patient: p.pid, text: $("ftext").value }); } catch (_) { return; }
+  if (nr !== S.vtNr || S.person !== p) return;
+  S.vt = d.treffer || {};
+  const h = d.holen || {};
+  $("vorab").textContent = h.gesamt ? (h.fertig ? "Alle Dateien geladen (" + h.geholt + "/" + h.gesamt + ")"
+                                                 : "Dateien werden geladen: " + h.geholt + "/" + h.gesamt) : "";
+  zeigeDocs();
+  if (h.gesamt && !h.fertig) vtTakt = setTimeout(volltextFragen, 2000);
 }
 
 function schluessel(d) {
@@ -185,7 +238,9 @@ function sichtbar() {
   const typ = $("ftyp").value;
   let liste = S.docs.filter((d) => {
     const text = (d.beschreibung + " " + d.freitext + " " + d.art).toLowerCase();
-    return t.every((w) => text.includes(w)) && (!typ || d.dateien.some((f) => f.endung === typ));
+    // J127 (24): ein Wort passt, wenn es in Beschreibung, Freitext, Art oder im Volltext einer Datei steht.
+    const passt = (w) => text.includes(w) || d.dateien.some((f) => (S.vt[w] || []).includes(f.kennung));
+    return t.every(passt) && (!typ || d.dateien.some((f) => f.endung === typ));
   });
   const s = $("sort").value;
   liste = liste.slice().sort((a, b) => s === "alt" ? a.datum.localeCompare(b.datum)
@@ -212,7 +267,7 @@ function kachel(d) {
   const sel = S.sel.has(d.schluessel);
   let bild;
   if (erste) {
-    bild = el("img", { alt: "", loading: "lazy", "data-src": API + "vorschau/" + erste.kennung });
+    bild = el("img", { alt: "", loading: "lazy", "data-src": mitSitzung(API + "vorschau/" + erste.kennung) });
     bild.addEventListener("error", () => bild.replaceWith(el("span", { class: "ohne" }, erste.endung + " – keine Vorschau")));
     if (beobachter) beobachter.observe(bild); else bild.src = bild.dataset.src;
   } else bild = el("span", { class: "ohne" }, "keine Datei");
@@ -239,13 +294,13 @@ function kachel(d) {
       akt));
 }
 
-function ansehen(f) { window.open(API + "datei/" + f.kennung, "_blank", "noopener"); }
+function ansehen(f) { window.open(mitSitzung(API + "datei/" + f.kennung), "_blank", "noopener"); }
 function herunterladen(f) {
-  const a = el("a", { href: API + "datei/" + f.kennung + "?laden=1", download: "" });
+  const a = el("a", { href: mitSitzung(API + "datei/" + f.kennung + "?laden=1"), download: "" });
   document.body.append(a); a.click(); a.remove();
 }
 function gross(f) {
-  $("grossbild").src = API + "vorschau/" + f.kennung + "?gross=1";
+  $("grossbild").src = mitSitzung(API + "vorschau/" + f.kennung + "?gross=1");
   $("gross").showModal();
 }
 
@@ -277,7 +332,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("q").addEventListener("focus", () => { if (S.treffer.length || $("zahltext").textContent) { $("liste").hidden = false; } });
   document.addEventListener("click", (e) => { if (!e.target.closest(".suche")) $("liste").hidden = true; });
   $("leeren").addEventListener("click", leeren);
-  for (const id of ["ftext", "ftyp", "sort"]) $(id).addEventListener("input", zeigeDocs);
+  $("ftext").addEventListener("input", volltextSpaeter);
+  for (const id of ["ftyp", "sort"]) $(id).addEventListener("input", zeigeDocs);
   for (const id of ["fvon", "fbis"]) $(id).addEventListener("change", () => S.person && laden());
   $("freset").addEventListener("click", () => {
     $("ftext").value = ""; $("ftyp").value = ""; $("fvon").value = ""; $("fbis").value = "";
@@ -294,6 +350,8 @@ document.addEventListener("DOMContentLoaded", () => {
     zeigeDocs();
   });
   zeigeAuswahl();
-  arten();
+  sitzungAnlegen().then(arten).catch((e) => status(e.message));
+  setInterval(lebenszeichen, 30000);
+  window.addEventListener("pagehide", abmelden);
   $("q").focus();
 });
