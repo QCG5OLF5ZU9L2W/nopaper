@@ -19,6 +19,11 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Menüpunkt „Archiv“** (J127, 2026-12-07): Seite `/johm/archiv/` zum Testen des Archiv-Dienstes – Person über `patid_ext` oder Spiegel, Filter Art und Zeitraum, Trefferliste, Datei öffnen bzw. herunterladen; johm ruft den Dienst mit eigenem Token, nichts wird gespeichert; später in die Mailansicht bei Befundanforderungen (J126). Ergänzt: Suchmaske über den Spiegel, Dokumente als Kacheln im Stil von paperless-ngx mit Vorschau (im Arbeitsspeicher erzeugt), Filter und Sortierung, Auswahl zum Versand (vorerst nur angezeigt). Ergänzt: Ausfüllhilfen (Filtern beim Tippen, Geburtsdatum als Ziffern, Enter bei eindeutigem Treffer); ein Suchfeld über alle Spalten mit Wortanfängen („mus, e“), Treffer aufklappend direkt darunter; Volltext-Index nur im Arbeitsspeicher (Ort und Umfang offen).
 - **Archiv: Daten im Arbeitsspeicher, solange die Seite offen ist** (J127 (22)–(27), 2026-12-07): alle Dateien, Vorschauen und Volltext der in der Sitzung gewählten Personen nur im RAM auf llm, vorab parallel geholt; beim Verlassen der Seite (Abmeldung, 2 Minuten ohne Lebenszeichen, Mitternacht, Neustart) alles verworfen.
 
+## 0.10.102 (2026-12-07)
+
+- **Archiv schneller (archiv A21):** bis zu sechs Vorschauen gleichzeitig, passend zu den Threads des Archiv-Dienstes
+  0.2.0. Eine Vorschau, die nicht entsteht, nennt im Protokoll die Fehlerart (nie Inhalt oder Kennung).
+
 ## 0.10.101 (2026-12-07)
 
 Nur offline geprüft.
