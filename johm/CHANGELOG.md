@@ -18,6 +18,23 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Befundanforderung: Lesen aus dem Praxisarchiv vorbereiten** (J126, 2026-12-07): noch kein Versand; Lesen über ein Export-Skript am Archiv, nur Dokumente; später Link auf einen eigenen Webdienst, der den Befund N Tage bereithält; Person zur Anfrage über die Absenderadresse als änderbarer Vorschlag.
 - **Menüpunkt „Archiv“** (J127, 2026-12-07): Seite `/johm/archiv/` zum Testen des Archiv-Dienstes – Person über `patid_ext` oder Spiegel, Filter Art und Zeitraum, Trefferliste, Datei öffnen bzw. herunterladen; johm ruft den Dienst mit eigenem Token, nichts wird gespeichert; später in die Mailansicht bei Befundanforderungen (J126). Ergänzt: Suchmaske über den Spiegel, Dokumente als Kacheln im Stil von paperless-ngx mit Vorschau (im Arbeitsspeicher erzeugt), Filter und Sortierung, Auswahl zum Versand (vorerst nur angezeigt). Ergänzt: Ausfüllhilfen (Filtern beim Tippen, Geburtsdatum als Ziffern, Enter bei eindeutigem Treffer); ein Suchfeld über alle Spalten mit Wortanfängen („mus, e“), Treffer aufklappend direkt darunter; Volltext-Index nur im Arbeitsspeicher (Ort und Umfang offen).
 
+## 0.10.101 (2026-12-07)
+
+Nur offline geprüft.
+
+- **Menüpunkt „Archiv“ (J127):** neue Seite `/johm/archiv/`, Link „Archiv“ in der Kopfzeile. Ein Suchfeld über den
+  Spiegel (Name, Vorname, Namensvorsatz, Geburtsdatum auch als `120384`, Jahr, `patid_ext`, Mailadresse; Wortanfänge
+  mit Leerzeichen oder Komma, z. B. „mus, e“), Treffer aufklappend direkt darunter mit Ampel, Pfeiltasten, Enter und
+  Esc; dezent Versicherung, letzter Besuch und Schein im Quartal (J121). Darunter die Dokumente der Person aus dem
+  Archiv-Dienst als Kacheln oder Liste im Stil von paperless-ngx: Art als Etikett, Beschreibung als Titel, Freitext,
+  Datum der Ablage, Dateityp, Seiten, Vorschau der ersten Seite (nur im Arbeitsspeicher erzeugt), Ansehen, größere
+  Vorschau, Herunterladen (unverändert). Filter Beschreibung und Freitext, Art, Zeitraum, Dateityp; Sortierung.
+  Auswahl zum Versand nur im Browser, geleert beim Wechsel der Person; versendet wird nichts.
+- **Einrichtung:** `kalender.json` Abschnitt `archiv` mit `adresse` (https) und optional `ca_datei`; Token in
+  `/etc/nopaper-mail/archiv-johm.token` (root, 0600), der Installer übergibt es als Credential `archiv-johm`. Ohne
+  beides zeigt die Seite „Archiv nicht eingerichtet“. Kein neuer Leser des Spiegels, keine neue Spalte.
+- **Nicht gebaut:** Volltext-Index (J127 (20), Ort, Umfang und Texterkennung offen).
+
 ## 0.10.100 (2026-12-07)
 
 Nur offline geprüft.

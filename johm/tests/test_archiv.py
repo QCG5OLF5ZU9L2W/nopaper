@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Offline-Tests für J127 (Seite „Archiv“). Spiegel und Archiv-Dienst sind Stellvertreter; nur erfundene Personen."""
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "quelle")]
+EINST = {}
+sys.modules.setdefault("appointments", types.SimpleNamespace(settings=lambda: dict(EINST)))
+import archiv  # noqa: E402
+import stamm  # noqa: E402
+
+HEUTE = dt.date(2026, 12, 7)
+PERSONEN = [  # patid, nachname, vorname, vorsatz, titel, geb, besuch, behandler, email, geloescht, quartal, karte, vers
+    ("99001", "Muster", "Erika", "", "", "1984-03-12", "2026-12-02", "Beispiel, Anna", "erika@example.org", 0, "2026Q4", 1, "gkv"),
+    ("99417", "Muster", "Erika", "", "", "1984-03-21", "2025-05-14", "Muster, Max", "", 0, "", 0, "pkv"),
+    ("98832", "Muster", "Eva", "", "", "1979-11-05", "2026-09-30", "Beispiel, Anna", "", 0, "2026Q3", 1, "gkv"),
+    ("97710", "Mustermann", "Erika", "", "", "1990-03-12", "2026-11-11", "Muster, Max", "", 0, "2026Q4", 0, "gkv"),
+    ("95550", "Musterfrau", "Edith", "", "Dr.", "1962-06-30", "2024-02-03", "Beispiel, Anna", "", 0, "", 0, "gkv"),
+    ("96001", "Beispiel", "Anna-Lena", "", "", "1970-01-01", None, "", "", 0, "", 0, "gkv"),
+    ("96002", "Weg", "Erika", "", "", "1984-03-12", None, "", "", 1, "", 0, "gkv"),          # gelöscht
+    ("96003", "Hof", "Erika", "von", "", "2005-07-01", None, "", "", 0, "", 0, "gkv"),
+]
+
+
+class Spiegel:
+    """pymysql-artige Verbindung über SQLite: %s → ?, %% → %, DATE_FORMAT und YEAR nachgebaut."""
+
+    def __init__(self, mit_extra=True):
+        self.db = sqlite3.connect(":memory:", detect_types=sqlite3.PARSE_DECLTYPES)
+        self.db.create_function("DATE_FORMAT", 2, lambda d, f: None if d is None else
+                                dt.date.fromisoformat(str(d)[:10]).strftime(f.replace("%%", "%")))
+        self.db.create_function("YEAR", 1, lambda d: None if d is None else int(str(d)[:4]))
+        self.db.execute("PRAGMA case_sensitive_like = OFF")
+        extra = ", schein_quartal TEXT, schein_karte INT, versicherung TEXT" if mit_extra else ""
+        self.db.execute("CREATE TABLE patient (patid_ext TEXT, nachname TEXT, vorname TEXT, namensvorsatz TEXT, titel TEXT, "
+                        "geburtsdatum DATE, letzter_besuch DATE, behandler TEXT, email TEXT, geloescht INT, stand TIMESTAMP" + extra + ")")
+        for p in PERSONEN:
+            werte = list(p[:9]) + [p[9], dt.datetime(2026, 12, 7, 5, 0)] + (list(p[10:]) if mit_extra else [])
+            self.db.execute("INSERT INTO patient VALUES (" + ",".join("?" * len(werte)) + ")", werte)
+        self.abfragen = []
+        self.zu = False
+
+    def cursor(self):
+        spiegel = self
+
+        class C:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                pass
+
+            def execute(self, sql, args=()):
+                spiegel.abfragen.append((sql, list(args)))
+                if "schein_quartal" in sql and not spiegel.hat_extra():
+                    raise Exception(1054, "Unknown column")
+                q = sql.replace("%%", "\0").replace("%s", "?").replace("\0", "%")
+                q = re.sub(r"LIKE \?", r"LIKE ? ESCAPE '\\'", q)
+                self.zeilen = [tuple(dt.date.fromisoformat(v) if isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else v
+                                     for v in z) for z in spiegel.db.execute(q, args).fetchall()]
+
+            def fetchall(self):
+                return self.zeilen
+        return C()
+
+    def hat_extra(self):
+        return any(r[1] == "versicherung" for r in self.db.execute("PRAGMA table_info(patient)"))
+
+    def close(self):
+        self.zu = True
+
+
+def namen(ergebnis):
+    return [(t["nachname"], t["vorname"]) for t in ergebnis["treffer"]]
+
+
+class SucheImSpiegel(unittest.TestCase):
+    def setUp(self):
+        self.spiegel = Spiegel()
+        self.alt = (stamm.settings, stamm.connect)
+        stamm.settings = lambda: {"host": "db.example.org"}
+        stamm.connect = lambda cfg: self.spiegel
+        stamm._extra["off_until"] = 0.0
+        self.addCleanup(lambda: (setattr(stamm, "settings", self.alt[0]), setattr(stamm, "connect", self.alt[1])))
+        self.addCleanup(lambda: self.spiegel.db.close())
+
+    def suche(self, text):
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            e = archiv.personen(text, HEUTE)
+        self.protokoll = aus.getvalue()
+        return e
+
+    def test_beispiel_mus_e(self):
+        """J127 (18): „mus, e“ findet Muster/Mustermann/Musterfrau mit Vornamen auf E, nicht Gelöschte."""
+        self.assertEqual(namen(self.suche("mus, e")), [("Muster", "Erika"), ("Muster", "Erika"), ("Muster", "Eva"),
+                                                       ("Musterfrau", "Edith"), ("Mustermann", "Erika")])
+
+    def test_geburtsdatum_als_ziffern(self):
+        """J127 (16): 1203 grenzt ein, 120384 ist genau eine Person, 12.03.1984 ebenso."""
+        self.assertEqual(len(self.suche("mus e 1203")["treffer"]), 2)
+        for t in ("mus e 120384", "mus e 12031984", "mus 12.03.1984"):
+            self.assertEqual([x["pid"] for x in self.suche(t)["treffer"]], ["99001"], t)
+
+    def test_zweistelliges_jahr_nie_in_der_zukunft(self):
+        self.assertEqual(archiv.geb_ziffern("120384", HEUTE), "12031984")
+        self.assertEqual(archiv.geb_ziffern("010705", HEUTE), "01072005")
+        self.assertEqual(archiv.geb_ziffern("010727", HEUTE), "01071927")   # 2027 läge in der Zukunft
+        self.assertEqual([x["pid"] for x in self.suche("hof 010705")["treffer"]], ["96003"])
+
+    def test_jahr_und_patid(self):
+        self.assertEqual([x["pid"] for x in self.suche("muster 1979")["treffer"]], ["98832"])
+        self.assertEqual([x["pid"] for x in self.suche("99417")["treffer"]], ["99417"])
+
+    def test_wortanfang_im_namen_und_vorsatz(self):
+        """Anfang eines Wortes zählt („lena“ in Anna-Lena), der Namensvorsatz steht vor dem Nachnamen."""
+        self.assertEqual(namen(self.suche("lena")), [("Beispiel", "Anna-Lena")])
+        self.assertEqual(namen(self.suche("von erika")), [("von Hof", "Erika")])
+        self.assertEqual(namen(self.suche("ster")), [])                      # kein Teilwort mitten im Namen
+
+    def test_mailadresse(self):
+        self.assertEqual([x["pid"] for x in self.suche("erika@ex")["treffer"]], ["99001"])
+
+    def test_geloeschte_nie(self):
+        self.assertEqual(self.suche("weg")["treffer"], [])
+
+    def test_zu_kurz_fragt_nicht(self):
+        e = self.suche("m")
+        self.assertTrue(e["kurz"])
+        self.assertEqual(self.spiegel.abfragen, [])
+
+    def test_like_zeichen_werden_maskiert(self):
+        """% und _ in der Eingabe sind keine Platzhalter."""
+        self.assertEqual(self.suche("%%")["treffer"], [])
+        self.assertEqual(self.suche("_u")["treffer"], [])
+
+    def test_stammdaten_dezent(self):
+        """J127 (21): Versicherung, letzter Besuch, Schein im Quartal; Privat ohne Scheintext."""
+        t = {x["pid"]: x for x in self.suche("mus e")["treffer"]}
+        self.assertEqual((t["99001"]["versicherung"], t["99001"]["besuch"], t["99001"]["schein"]), ("GKV", "02.12.2026", "Schein Q4/2026"))
+        self.assertEqual((t["99417"]["versicherung"], t["99417"]["schein"]), ("PKV", ""))
+        self.assertTrue(t["98832"]["schein"].startswith("Kein Schein in Q4/2026"))
+        self.assertIn("Karte nicht gelesen", t["97710"]["schein"])
+        self.assertEqual(t["99001"]["arzt"], "Anna Beispiel")
+
+    def test_ohne_spalten_fuer_den_schein(self):
+        """Fehlen die Spalten aus J121, gibt es Treffer ohne Versicherung und Schein, nie einen Fehler."""
+        self.spiegel.db.close()
+        self.spiegel = Spiegel(mit_extra=False)
+        e = self.suche("mus, e")
+        self.assertEqual(len(e["treffer"]), 5)
+        self.assertEqual({x["versicherung"] for x in e["treffer"]}, {""})
+
+    def test_hoechstens_acht_und_mehr(self):
+        for i in range(60):
+            self.spiegel.db.execute("INSERT INTO patient (patid_ext, nachname, vorname, geburtsdatum, geloescht, stand) "
+                                    "VALUES (?, 'Viel', 'Vera', '1980-01-01', 0, ?)", (f"9{i:04d}", dt.datetime(2026, 12, 7)))
+        e = self.suche("viel")
+        self.assertEqual(len(e["treffer"]), 8)
+        self.assertTrue(e["mehr"])
+
+    def test_protokoll_ohne_werte(self):
+        self.suche("muster erika 120384")
+        self.assertNotIn("Muster", self.protokoll)
+        self.assertNotIn("99001", self.protokoll)
+        self.assertNotIn("1984", self.protokoll)
+        self.assertTrue(self.spiegel.zu)
+
+    def test_nicht_eingerichtet(self):
+        stamm.settings = lambda: None
+        with self.assertRaises(archiv.Fehler) as f:
+            self.suche("muster")
+        self.assertEqual(f.exception.code, "SPIEGEL_FEHLT")
+
+
+class Antwort(io.BytesIO):
+    def __init__(self, daten, typ="application/json"):
+        super().__init__(daten)
+        self.headers = {"Content-Type": typ, "Content-Length": str(len(daten))}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+
+class Dienst:
+    """Stellvertreter des Archiv-Dienstes: merkt sich Anfragen, antwortet nach Pfad."""
+
+    def __init__(self):
+        self.anfragen = []
+        self.antworten = {}
+
+    def open(self, req, timeout=0):
+        self.anfragen.append(req)
+        pfad = req.full_url.split("/v1/", 1)[1]
+        a = self.antworten.get(pfad)
+        if isinstance(a, int):
+            raise HTTPError(req.full_url, a, "x", {}, io.BytesIO(json.dumps({"code": "X_" + str(a)}).encode()))
+        if a is None:
+            raise HTTPError(req.full_url, 404, "x", {}, io.BytesIO(b"{}"))
+        return a() if callable(a) else a
+
+
+BUNDLE = {"resourceType": "Bundle", "type": "searchset", "total": 2, "entry": [
+    {"resource": {"resourceType": "DocumentReference", "id": "a", "date": "2026-09-04",
+                  "type": {"coding": [{"code": "11"}], "text": "Autoimport"}, "description": "KV PAP I", "freitext": "Zyto",
+                  "content": [{"attachment": {"contentType": "application/pdf", "url": "Binary/AbCdEfGhIjKlMnOp", "pages": 1}}]}},
+    {"resource": {"resourceType": "DocumentReference", "id": "b", "date": "2026-08-20",
+                  "type": {"coding": [{"code": "8"}], "text": "Labor"},
+                  "content": [{"attachment": {"contentType": "image/tiff", "url": "Binary/QrStUvWxYz012345", "pages": 2}},
+                              {"attachment": {"contentType": "image/tiff", "url": "Binary/../../böse", "pages": 1}}]}}]}
+
+
+class ArchivDienst(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="archiv-test-"))
+        (self.tmp / "archiv-johm").write_text("geheim-token\n")
+        os.environ["CREDENTIALS_DIRECTORY"] = str(self.tmp)
+        EINST.clear()
+        EINST["archiv"] = {"adresse": "https://archiv.example.org/"}
+        self.dienst = Dienst()
+        self.alt = archiv._oeffner
+        archiv._oeffner = lambda cfg: self.dienst
+        self.addCleanup(lambda: setattr(archiv, "_oeffner", self.alt))
+
+    def leise(self, f, *a):
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            r = f(*a)
+        self.protokoll = aus.getvalue()
+        return r
+
+    def test_nicht_eingerichtet_ohne_adresse_oder_token(self):
+        EINST["archiv"] = {"adresse": "http://unsicher.example.org"}
+        self.assertIsNone(archiv.einstellungen())
+        EINST["archiv"] = {"adresse": "https://archiv.example.org"}
+        (self.tmp / "archiv-johm").write_text("")
+        self.assertIsNone(archiv.einstellungen())
+        with self.assertRaises(archiv.Fehler) as f:
+            archiv.arten()
+        self.assertEqual(f.exception.code, "ARCHIV_FEHLT")
+
+    def test_suche_im_koerper_mit_token(self):
+        """J127 (4): patid_ext nur im Körper, Token nur im Kopf; Arten und Zeitraum als Formular."""
+        self.dienst.antworten["DocumentReference/_search"] = lambda: Antwort(json.dumps(BUNDLE).encode())
+        e = self.leise(archiv.dokumente, "99001", ["11", "8"], "2026-06-01", "2026-10-31")
+        req = self.dienst.anfragen[0]
+        self.assertEqual(req.full_url, "https://archiv.example.org/v1/DocumentReference/_search")
+        self.assertNotIn("99001", req.full_url)
+        self.assertEqual(req.get_header("Authorization"), "Bearer geheim-token")
+        self.assertEqual(req.data.decode(), "patient=99001&_count=50&type=11&type=8&date=ge2026-06-01&date=le2026-10-31")
+        self.assertEqual(e["gesamt"], 2)
+        a, b = e["dokumente"]
+        self.assertEqual((a["datum_text"], a["art"], a["beschreibung"], a["freitext"], a["seiten"]), ("04.09.2026", "Autoimport", "KV PAP I", "Zyto", 1))
+        self.assertEqual(a["dateien"][0], {"kennung": "AbCdEfGhIjKlMnOp", "typ": "application/pdf", "endung": "PDF", "seiten": 1})
+        self.assertEqual([f["kennung"] for f in b["dateien"]], ["QrStUvWxYz012345"])   # ungültige Kennung fällt weg
+        for wert in ("99001", "PAP", "Zyto", "geheim"):
+            self.assertNotIn(wert, self.protokoll)
+
+    def test_eingaben_geprueft(self):
+        for args in (("99 001",), ("99001", ["x"]), ("99001", [], "1.6.2026")):
+            with self.assertRaises(archiv.Fehler):
+                archiv.form_dokumente(*args)
+        self.assertEqual(self.dienst.anfragen, [])
+
+    def test_person_nicht_im_archiv(self):
+        self.dienst.antworten["DocumentReference/_search"] = 404
+        e = self.leise(archiv.dokumente, "99001")
+        self.assertTrue(e["unbekannt"])
+        self.assertEqual(e["dokumente"], [])
+
+    def test_fehler_des_dienstes(self):
+        self.dienst.antworten["types"] = 401
+        with self.assertRaises(archiv.Fehler) as f:
+            self.leise(archiv.arten)
+        self.assertEqual((f.exception.status, f.exception.code), (502, "X_401"))
+        self.dienst.antworten["types"] = 503
+        with self.assertRaises(archiv.Fehler) as f:
+            self.leise(archiv.arten)
+        self.assertEqual(f.exception.status, 503)
+
+    def test_abgelaufene_kennung(self):
+        with self.assertRaises(archiv.Fehler) as f:
+            archiv.datei_oeffnen("AbCdEfGhIjKlMnOp")
+        self.assertEqual(f.exception.status, 410)
+        with self.assertRaises(archiv.Fehler):
+            archiv.datei_oeffnen("../etc/passwd")
+
+    def test_datei_unveraendert(self):
+        inhalt = b"%PDF-1.4 erfunden"
+        self.dienst.antworten["Binary/AbCdEfGhIjKlMnOp"] = lambda: Antwort(inhalt, "application/pdf")
+        with archiv.datei_oeffnen("AbCdEfGhIjKlMnOp") as a:
+            self.assertEqual(a.read(), inhalt)
+
+
+class Vorschau(unittest.TestCase):
+    def test_bilder_und_pdf_nur_im_speicher(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow fehlt")
+        vorher = set(Path(tempfile.gettempdir()).iterdir())
+        for fmt, typ in (("TIFF", "image/tiff"), ("JPEG", "image/jpeg"), ("PDF", "application/pdf")):
+            puffer = io.BytesIO()
+            Image.new("RGB", (1200, 1700), "white").save(puffer, fmt)
+            png = archiv.vorschau(puffer.getvalue(), typ, 360)
+            if fmt == "PDF" and png is None and not __import__("shutil").which("pdftoppm"):
+                continue
+            self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n", fmt)
+            with Image.open(io.BytesIO(png)) as b:
+                self.assertLessEqual(max(b.size), 360)
+        self.assertEqual(set(Path(tempfile.gettempdir()).iterdir()) - vorher, set())
+
+    def test_ohne_vorschau(self):
+        self.assertIsNone(archiv.vorschau(b"irgendwas", "application/octet-stream"))
+        self.assertIsNone(archiv.vorschau(b"kein bild", "image/tiff"))
+
+
+class Seite(unittest.TestCase):
+    def test_keine_inline_stile_oder_skripte(self):
+        """Die Sicherheitsregel der Seite (default-src 'self') verbietet Inline-Stile und -Skripte."""
+        html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
+        self.assertNotRegex(html, r"\sstyle=|<style|<script>|\son\w+=")
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        self.assertNotIn("localStorage", js)
+        self.assertNotIn("innerHTML", js)
+
+    def test_kopfzeile_hat_archiv(self):
+        self.assertIn('href="/johm/archiv/"', (ROOT / "quelle" / "index.html").read_text(encoding="utf-8"))
+
+    def test_installer_kennt_alle_dateien(self):
+        dateien = set((ROOT / "installer" / "dateien.txt").read_text(encoding="utf-8").split())
+        fuss = (ROOT / "installer" / "fuss.sh").read_text(encoding="utf-8")
+        for name in ("archiv.py", "archiv_web.py", "archiv.html", "archiv.js", "archiv.css"):
+            self.assertIn(name, dateien)
+            self.assertIn(" " + name + " ", fuss)
+            self.assertIn('"' + name + '"', fuss)
+        self.assertIn("LoadCredential=archiv-johm:", fuss)
+
+
+if __name__ == "__main__":
+    unittest.main()
