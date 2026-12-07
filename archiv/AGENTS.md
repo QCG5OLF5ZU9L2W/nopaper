@@ -58,6 +58,6 @@ Repository der Praxis, nicht hier.
 
 ## 5. Offen
 
-1. Name, den das Zertifikat abdeckt, und seine Auflösung bei den Nutzern (A16).
+1. Ablage des Zertifikats als PEM für den Dienst und Neustart nach der Erneuerung (über das bestehende Werkzeug der Erneuerung). Name und Auflösung bei den Nutzern sind geprüft (2026-12-07).
 
 Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16), Port und Laufzeit der Token (A18), Namen der Arten (A19), Gültigkeit der Kennungen (A20).
