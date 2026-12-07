@@ -16,7 +16,22 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Verlegung mit ausdrücklicher Absage gibt den alten Termin sofort frei** (J122, 2026-12-07): wie eine Absage nach J120 (4); eine Verlegung ohne Absage hält den alten Termin weiter bis zum Senden.
 - **Rezeptwunsch ohne Schein: vollständige Antwort** (J123, 2026-12-07): Vorlage „Rezept ohne Schein“ (Karte im Quartal in der Praxis einlesen lassen, Sprechzeiten); nur bei grüner Kartei, Kasse, ohne medizinische Frage und ohne weiteres Anliegen; kein Wort zur Abgabe durch Dritte.
 
+## 0.10.94 (2026-12-07)
+
+J122 und J123 gebaut. Nur offline geprüft.
+
+- **Verlegung mit ausdrücklicher Absage (J122):** „muss … absagen“, „stornieren“ neben einer Bitte um Verlegung macht
+  daraus eine Absage und einen neuen Wunsch (wie J59 bei „kann nicht kommen“). Die Absage wird sofort freigegeben, im
+  Hintergrund wie beim Öffnen (J120 (4)); die Anzeige sagt „Abgesagt und im Kalender freigegeben“. Eine Verlegung ohne
+  Absage, mit Vorbehalt oder mit „nicht absagen“ bleibt eine Verlegung; der alte Termin bleibt bis zum Senden.
+- **Rezeptwunsch ohne Schein (J123):** Neue Vorlage „Rezept ohne Schein“ (`/admin` → Mailvorlagen). John setzt die
+  vollständige Antwort in einen leeren Entwurf, sonst per Knopf neben der Ampel. Nur bei grüner Kartei, Kasse, kein
+  Schein im Quartal, kein Terminwunsch, keine Schwangerschaft, eigene Behandlung, und wenn eine zweite kurze Lesung
+  bestätigt, dass die Mail nur um ein Rezept bittet, ohne medizinische Frage und ohne weiteres Anliegen. In anderer
+  Sprache übersetzt wie die übrigen Entwurfssätze. Gesendet wird von der MFA.
+
 ## 0.10.93 (2026-12-07)
+
 
 Fehlerbehebung zu 0.10.92 (J121). Nur offline geprüft.
 

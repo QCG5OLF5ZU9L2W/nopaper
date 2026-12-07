@@ -186,6 +186,15 @@ function stammCard(st){
   const sc=st&&st.schein,badge=sc&&sc.rezept?Object.assign(document.createElement("span"),{className:"schein"+(sc.warn?" warn":""),textContent:sc.text+(sc.hint?" – "+sc.hint:"")}):null;
   box.replaceChildren(...(dot?[dot]:[]),...(badge?[badge]:[]));box.hidden=!dot;
 }
+// J123: the complete reply for a prescription wish without the card read this quarter. An empty draft is filled; a
+// draft staff already have stays, and a button puts the template in on request. Text only.
+function rezeptDraft(text){
+  if(!text)return;
+  if(!el("draft").value.trim()){el("draft").value=text;dirty=true;saveKey=null;notice("Antwortvorschlag aus der Vorlage „Rezept ohne Schein“. Bitte prüfen und senden.");return;}
+  const b=document.createElement("button");b.type="button";b.className="schein-vorlage";b.textContent="Vorlage „Rezept ohne Schein“ einsetzen";
+  b.onclick=()=>{el("draft").value=text;dirty=true;saveKey=null;b.remove();notice("Vorlage „Rezept ohne Schein“ eingesetzt. Bitte prüfen und senden.");};
+  el("stamm").append(b);
+}
 async function loadReading(source){
   const pane=el("translation"), output=el("translated");
   pane.hidden=false;output.textContent="John prüft die Sprache und übersetzt bei Bedarf …";
@@ -197,6 +206,7 @@ async function loadReading(source){
     output.textContent=info.translation;pane.hidden=!info.translation;
     // J110: last visit and treating doctor from the mirror, or "Neupatient"; text only, never markup.
     stammCard(info.stamm||{});
+    rezeptDraft(info.rezeptDraft||"");
     if(source.original.length>=24000 && info.translation)output.textContent+="\n[Übersetzt wurde der in Johm sichtbare Auszug.]";
     const lines=info.hits.map(h=>{
       const label=h.id==="pregnancy" && h.state==="reported"?"Schwangerschaft oder positiver Test angegeben":h.id==="urgent"?(h.state==="reported"?"Dringendes Anliegen":"Möglicherweise dringend"):h.label+(h.state==="reported"?" angegeben":" · Angabe unklar");

@@ -255,3 +255,14 @@ und fällt bei MariaDB-Fehler 1054/1142/1143 auf die alten Spalten zurück (zehn
 `schein` (Text, Hinweis, `warn`); die Rezeptwörter stehen fest in `stamm.REZEPT` und werden nur im eigenen Text gesucht
 (`appointments.own_text`). Anzeige in `app.js` (Ampel und Kennzeichen neben der Ampel, nur `textContent`). Reihenfolge
 beim Einspielen: Spiegel-Schema und GRANT, Loader, Export (privates Repository), danach johm installieren.
+
+**Nachtrag 2026-12-07 (J122 und J123 gebaut, 0.10.94):** J122: `split_cannot` teilt eine Verlegung auch bei
+`CANCEL_SAID` (ohne `NOT_CANCEL`, ohne HEDGE) in Absage und neuen Wunsch; die Freigabe läuft über den bestehenden Weg
+der Absage (`settle_cancel`). J123: `appointments.rezept_draft(ctx, info, light)` mit `rezept_only` (eine kurze Lesung
+mit festem Schema, acht Stunden im Speicher, auch beim Vorauslesen), Vorlage `DRAFT_DE["rezept"]` (`draft_rezept` in
+`/admin`), Anzeige in `app.js` (`rezeptDraft`). **Abweichungen vom Text von J123:** (a) kein KI-Hinweis und keine
+Datenschutzzeile im Entwurf – die MFA sendet ihn, und für Entwürfe der MFA gilt wie bisher kein KI-Vermerk (nur Mails,
+die John selbst sendet, J43, J56); (b) die Sprechzeiten werden noch nicht genannt, weil J116 nicht gebaut ist; die
+Vorlage sagt „während unserer Sprechzeiten“. Die Bedingung „keine medizinische Frage“ prüft die eigene Lesung; die
+bloße Bitte um ein Rezept für ein genanntes Medikament zählt dort ausdrücklich nicht als medizinische Frage.
+
