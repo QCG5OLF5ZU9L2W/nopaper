@@ -4126,6 +4126,20 @@ class StammAnzeige(unittest.TestCase):
             self.assertEqual(self.S.lookup(self.ctx(sender="Erika Anders <e.a@example.org>"), info), {"state": "", "line": ""})
             self.assertEqual(self.fragen, [])                                              # Kartei gar nicht gefragt
 
+    def test_j120_namen_fuer_die_terminsuche(self):
+        S = self.S
+        self.spiegel({"adresse": [self.zeile()]})
+        self.assertEqual(S.names_for("E. B. <erika@example.org>"), ["Erika", "Beispiel"])          # über die Adresse
+        S._names.clear(); self.fragen.clear()
+        self.spiegel({"einzeln-nachname": [self.zeile()]})
+        self.assertEqual(S.names_for("Kathi Beispiel <k@example.org>"), [])                        # nur ein Name: nicht sicher genug
+        S._names.clear()
+        self.spiegel({"weit": [self.zeile()]})
+        self.assertEqual(S.names_for("Erika Beispiel <x@example.org>"), [])                       # weitere Schreibweise: nicht sicher
+        S._names.clear()
+        self.spiegel({"adresse": [self.zeile(), self.zeile("Anna")]})
+        self.assertEqual(S.names_for("x <x@example.org>"), [])                                    # zwei Personen
+
     def test_j118_einzelnes_wort(self):
         S = self.S
         self.assertEqual(S.single_name("Beispiel"), "Beispiel")
@@ -5102,6 +5116,57 @@ class Absagen(unittest.TestCase):
         self.assertEqual(len(self.bestaetigungen), 1)
         self.assertEqual(self.ablage, [])                                   # der neue Wunsch bleibt bei der MFA
         self.assertIn("weitere Anliegen offen", A.mail_status("7-5"))
+
+    # J120: das Modell liest nur den neuen Termin, nicht die Absage daneben (Befund vom 2026-12-07).
+    MITTE_JANUAR = ("Sehr geehrtes Praxisteam,\n\nleider kann ich meinen Vorsorgetermin am Dienstag, den 01.12., nicht\nwahrnehmen, da ich verhindert bin.\n\n"
+                    "Ich bitte daher um eine Absage des Termins und würde mich freuen, wenn wir einen neuen Termin finden könnten. "
+                    "Wäre es möglich einen für Mitte Januar zu bekommen.\n\nVielen Dank für Ihre Hilfe.\n\nMit freundlichen Grüßen\nErika Beispiel")
+
+    def test_j120_absage_neben_neuem_wunsch_wird_ergaenzt(self):
+        neu = dict(A.blank_wish("Absenderin"), action="neu", kind="vorsorge", date_from="2027-01-11", date_to="2027-01-20")
+        heute = JETZT.date()
+        aus = A.add_missed_cancel([dict(neu)], self.MITTE_JANUAR, heute)
+        self.assertEqual([w["action"] for w in aus], ["absagen", "neu"])
+        self.assertEqual(aus[0]["said"], {"day": 1, "month": 12, "from": "", "to": ""})
+        self.assertTrue(aus[0]["more"])
+        unveraendert = lambda text: [w["action"] for w in A.add_missed_cancel([dict(neu)], text, heute)]
+        self.assertEqual(unveraendert("Falls nicht anders möglich, sage ich den Termin am 01.12. ab. Mitte Januar wäre gut."), ["neu"])  # Vorbehalt
+        self.assertEqual(unveraendert("Ich sage ab. Bitte einen neuen Termin Mitte Januar."), ["neu"])            # kein Tag genannt
+        self.assertEqual(unveraendert("Ich kann am 01.12. und am 03.12. nicht kommen. Bitte Mitte Januar."), ["neu"])  # zwei Tage
+        self.assertEqual(unveraendert("Ich hätte gern einen Termin am 14.01."), ["neu"])                         # keine Absage
+        # Der Tag des neuen Wunschs ist nie der abgesagte.
+        am_tag = dict(neu, date_from="", date_to="", day=14, month=1)
+        self.assertEqual([w["action"] for w in A.add_missed_cancel([am_tag], "Den Termin am 01.12. sage ich ab, bitte stattdessen am 14.01.", heute)],
+                         ["absagen", "neu"])
+        verlegung = dict(A.blank_wish("Absenderin"), action="verschieben")
+        self.assertEqual([w["action"] for w in A.add_missed_cancel([verlegung], self.MITTE_JANUAR, heute)], ["verschieben"])  # J59 regelt das
+
+    def test_j120_im_hintergrund_sofort_freigegeben(self):
+        self.eintrag("sTermin: Beispiel, Erika", 2026, 12, 1, 10, 15)
+        postfach = self.eingang(self.MITTE_JANUAR, absender='"Erika B." <erika@example.org>', betreff="Termin")
+        self.modellantwort(aktion="neu", art="vorsorge", tag=0, monat=0, datum_von="2027-01-11", datum_bis="2027-01-20", von="", alt_datum="", alt_uhrzeit="")
+        self.hintergrund(postfach)
+        self.assertEqual([f[0] for f in self.freigaben], ["sTermin: Beispiel, Erika"])
+        self.assertEqual(self.ablage, [])                                   # der neue Wunsch bleibt bei der MFA
+
+    def test_j120_tage_zaehlen_ab_eingang_der_mail(self):
+        w = dict(A.blank_wish("Absenderin"), action="absagen", said={"day": 25, "month": 11, "from": "", "to": ""})
+        text = "Den Termin am Dienstag, den 25.11. sage ich ab."
+        self.assertEqual(A.cancel_when(w, text, dt.date(2026, 11, 27))[0], "2027-11-25")            # vom Lesen aus gerechnet: falsches Jahr
+        self.assertEqual(A.cancel_when(w, text, dt.date(2026, 11, 24))[0], "2026-11-25")            # vom Eingang aus: richtig
+        jetzt = int(JETZT.timestamp())
+        self.assertEqual(A.reference_time({"received": "Mo 24.11.2026 18:30"}, ZONE, jetzt), int(dt.datetime(2026, 11, 24, 18, 30, tzinfo=ZONE).timestamp()))
+        self.assertIsNone(A.reference_time({"received": "Mo 30.11.2026 18:30"}, ZONE, jetzt))       # Zukunft: nicht verwenden
+        self.assertIsNone(A.reference_time({}, ZONE, jetzt))
+
+    def test_j120_namen_aus_der_kartei_bei_der_suche(self):
+        import stamm
+        alt = stamm.names_for
+        stamm.names_for = lambda sender, text="": ["Erika", "Beispiel"]
+        self.addCleanup(lambda: setattr(stamm, "names_for", alt))
+        self.assertEqual(A.file_name_parts(["erika"], "E. B. <e@example.org>"), ["beispiel", "erika"])
+        stamm.names_for = lambda sender, text="": (_ for _ in ()).throw(OSError("weg"))
+        self.assertEqual(A.file_name_parts(["erika"], "E. B. <e@example.org>"), ["erika"])           # Spiegel weg: nichts verloren
 
     def test_verlegung_mit_vorbehalt_bleibt_verlegung(self):
         w = dict(A.blank_wish("Absenderin"), action="verschieben", old_date="2026-12-15", old_time="11:00", day=15, month=12, hint="Verlegung 15.12.")
