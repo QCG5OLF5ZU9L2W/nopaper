@@ -32,19 +32,20 @@ Repository der Praxis, nicht hier.
 | A10 | **Jeder Treffer wird von einem Menschen angesehen**, bevor er die Praxis verlässt: In derselben Kategorie liegen auch Dokumente ohne Bezug zur Person (Befund vom 2026-12-07). Der Dienst entscheidet nichts über die Herausgabe. |
 | A11 | **Protokoll nur Metadaten:** Nutzer, Aufruf, Anzahl der Treffer, Größe, Dauer, Fehlercode. Nie Person, Beschreibung, Dateiname oder Inhalt. |
 | A12 | **Je Anfrage verbinden und trennen.** Jede Verbindung zählt beim Praxisarchiv als Anmeldung; ein dauernd verbundener Dienst könnte einen Arbeitsplatz belegen. Aufrufe ins Praxisarchiv laufen nacheinander in einem Thread. |
-| A13 | **Alle Dokumente der Person, nicht nur eine Befundart** (Vorgabe des Verantwortlichen vom 2026-12-07: „mach keinen Sinn: Befundarten: erst einmal nur `abstrich`.“). Die Suche liefert alle Dokumente einer Person; `type` (Art = Kategorie des Praxisarchivs, neutral benannt) und `date` filtern nur. Welche Arten es gibt, nennt `GET /v1/types`. Eine fachliche Auswahl wie „Abstrich“ trifft der Nutzer (etwa johm über die Beschreibung). |
+| A13 | **Alle Dokumente der Person, nicht nur eine Befundart** (Vorgabe des Verantwortlichen vom 2026-12-07: „mach keinen Sinn: Befundarten: erst einmal nur `abstrich`.“). Die Suche liefert alle Dokumente einer Person; `type` (Art = Kategorie des Praxisarchivs) und `date` filtern nur. Welche Arten es gibt, nennt `GET /v1/types`. Eine fachliche Auswahl wie „Abstrich“ trifft der Nutzer (etwa johm über die Beschreibung). |
 | A14 | **Wer zugelassen ist, bekommt alles** („wer zugriff hat, darf auch alles bekommen.“). Keine abgestuften Rechte je Feld: Jede `DocumentReference` enthält auch die Beschreibung aus dem Praxisarchiv (`description`, oft schon mit Ergebnis). Die Grenze ist die Zulassung des Nutzers (A3). |
 | A15 | **Zugang mit Bearer-Token, die wir festlegen** („die Bearer Token legen wir fest.“). Je Nutzer ein eigenes Token, vom Betreiber vergeben und im Dienst nur als Hash hinterlegt; Widerruf durch Entfernen. |
 | A16 | **Zertifikat wie beim Remotedesktop-Server der Praxis (Let's Encrypt)** („als Zertifikat nehmen wir das gleiche wie vom RDS.“). Der Dienst wird deshalb über einen Namen angesprochen, den das Zertifikat abdeckt, nicht über eine IP-Adresse; Erneuerung zusammen mit dem Zertifikat des RDS. Name und Ablage des Zertifikats stehen im privaten Repository. |
 | A17 | **Keine Formate ändern, keine Daten verändern** („wir ändern keine Formate und manipulieren keine Daten!“). Jede Datei geht Byte für Byte so heraus, wie das Praxisarchiv sie liefert, mit ihrem eigenen Typ (`application/pdf`, `image/tiff`, `image/jpeg` …): kein Zusammenfügen von Seiten, keine Umwandlung, kein Drehen, kein Schwärzen. Besteht ein Dokument aus mehreren Dateien (z. B. eine Datei je Seite), hat die `DocumentReference` mehrere Anhänge. |
 | A18 | **Port 443 und Laufzeit der Token** (Vorgaben des Verantwortlichen vom 2026-12-07: „Port: warum nicht 443?“ – „der Bearer Token sollten 12 Monate haben“). Der Dienst lauscht auf **TCP 443** (auf dem Rechner frei; vor dem Bau prüfen, dass auch keine Windows-HTTP-Reservierung auf 443 liegt). **Bearer-Token gelten 12 Monate** und werden danach neu vergeben; abgelaufene Token weist der Dienst ab (`TOKEN_ABGELAUFEN`). |
+| A19 | **Arten so, wie sie im Praxisarchiv heißen** (Antwort des Verantwortlichen vom 2026-12-07 auf die Frage nach neutralen Namen: „die sind eh nicht vernünftig beschriftet.“). Keine eigene Benennung und keine Zuordnung: `GET /v1/types` und `type` in den Treffern geben Nummer und Namen der Kategorie unverändert weiter (folgt aus A17). |
 
 ## 3. Schnittstelle (Kurzform, verbindlich ist `openapi.yaml`)
 
 | Aufruf | Eingabe | Antwort |
 |---|---|---|
 | `GET /v1/status` | – | Dienst erreichbar, Praxisarchiv verbunden, Fassung |
-| `GET /v1/types` | – | die Arten (Kategorien des Praxisarchivs, neutral benannt) |
+| `GET /v1/types` | – | die Arten (Kategorien des Praxisarchivs, Nummer und Name unverändert, A19) |
 | `POST /v1/DocumentReference/_search` | `patient`, optional `type` (mehrfach), `date` (mehrfach, `ge…`/`le…`), `_count` | `Bundle` mit `DocumentReference` (mit Beschreibung, A14) |
 | `GET /v1/Binary/{id}` | – | eine Datei, unverändert und mit ihrem eigenen Typ (A17) |
 
@@ -57,7 +58,6 @@ Repository der Praxis, nicht hier.
 ## 5. Offen
 
 1. Gültigkeit der **Kennungen der Treffer** (die `id` einer `DocumentReference`, A6 – nicht die Token): Vorschlag 15 Minuten.
-2. Neutrale Namen der Arten für `GET /v1/types` (Zuordnung zu den Kategorien des Praxisarchivs privat).
-3. Anmeldung am Praxisarchiv ohne angemeldeten Benutzer (Test unter SYSTEM).
+2. Anmeldung am Praxisarchiv ohne angemeldeten Benutzer (Test unter SYSTEM, freigegeben am 2026-12-07).
 
-Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16), Port und Laufzeit der Token (A18).
+Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16), Port und Laufzeit der Token (A18), Namen der Arten (A19).
