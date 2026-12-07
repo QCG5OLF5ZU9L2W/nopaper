@@ -450,4 +450,6 @@ Das Telefon-Gegenstück **johv** (John am Telefon an FreePBX) ist entworfen, nic
 
 Das Papier-Gegenstück **johp** (John am Papier: Patientendaten auf gescannten Schreiben für die Ablage) hat ein Pflichtenheft, nichts gebaut: `johp/AGENTS.md`.
 
+Der **Archiv-Dienst** (nur lesender Zugriff auf Dokumente im Praxisarchiv über eine eigene, herstellerneutrale Schnittstelle nach FHIR-Formen; entstanden aus johm J126) ist entschieden, nicht gebaut: `archiv/AGENTS.md`, Schnittstelle `archiv/openapi.yaml`.
+
 Was ein lokales Sprachmodell in der Praxis darüber hinaus übernehmen könnte, mit Grundsätzen und vorgeschlagener Reihenfolge: `VORHABEN.md` (nichts davon entschieden).

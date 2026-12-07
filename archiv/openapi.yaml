@@ -1,0 +1,202 @@
+openapi: 3.0.3
+info:
+  title: Archiv-Dienst (nur lesend)
+  version: 0.1.0-entwurf
+  description: |
+    Gibt Dokumente einer Person aus dem Praxisarchiv heraus. Entwurf zu archiv/AGENTS.md (A1-A20),
+    entschieden, nicht gebaut. Ressourcen und Felder nach FHIR R4 (DocumentReference, Binary, Bundle);
+    kein voller FHIR-Server.
+    Der Schlüssel der Person (patid_ext) steht nie in der URL (A5). Dateien gehen unverändert heraus (A17).
+servers:
+  - url: https://archiv-dienst.example.org/v1
+    description: Beispieladresse
+security:
+  - schluessel: []
+paths:
+  /status:
+    get:
+      summary: Dienst erreichbar, Praxisarchiv verbunden
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "401": { $ref: "#/components/responses/Fehler" }
+  /types:
+    get:
+      summary: Arten von Dokumenten (Kategorien des Praxisarchivs, Nummer und Name unverändert, A19)
+      responses:
+        "200":
+          description: Liste der Arten
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    code: { type: string, example: "8" }
+                    text: { type: string, example: Labor }
+        "401": { $ref: "#/components/responses/Fehler" }
+  /DocumentReference/_search:
+    post:
+      summary: Dokumente einer Person suchen
+      description: |
+        Formularparameter im Körper (wie FHIR-Suche per POST). Das Datum ist das Datum der Ablage (A9);
+        für einen Zeitraum der Untersuchung einen Puffer nach hinten wählen.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [patient]
+              properties:
+                patient:
+                  type: string
+                  description: patid_ext der Person (Spiegel, E87)
+                  pattern: "^[A-Za-z0-9_-]{1,20}$"
+                type:
+                  type: array
+                  description: Arten aus GET /types; ohne Angabe alle Dokumente der Person (A13)
+                  items:
+                    type: string
+                date:
+                  type: array
+                  description: Grenzen des Ablagedatums, z. B. ge2026-06-01 und le2026-10-31
+                  items:
+                    type: string
+                    pattern: "^(ge|le)\\d{4}-\\d{2}-\\d{2}$"
+                _count:
+                  type: integer
+                  minimum: 1
+                  maximum: 50
+                  default: 20
+            encoding:
+              date:
+                style: form
+                explode: true
+              type:
+                style: form
+                explode: true
+      responses:
+        "200":
+          description: Treffer (auch 0)
+          content:
+            application/fhir+json:
+              schema:
+                $ref: "#/components/schemas/Bundle"
+        "400": { $ref: "#/components/responses/Fehler" }
+        "401": { $ref: "#/components/responses/Fehler" }
+        "404":
+          description: Person nicht im Praxisarchiv (kein Hinweis darauf, ob sie anderswo bekannt ist)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Fehler"
+        "503": { $ref: "#/components/responses/Fehler" }
+  /Binary/{id}:
+    get:
+      summary: Eine Datei eines Dokuments abrufen, unverändert (A17)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Kennung aus der Suche; zufällig, nur für den suchenden Nutzer, gültig bis 24:00 Uhr des Tages der Suche (A6, A20)
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{16,64}$"
+      responses:
+        "200":
+          description: Die Datei Byte für Byte wie im Praxisarchiv, mit ihrem eigenen Typ
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            image/tiff:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Fehler" }
+        "404":
+          description: Kennung unbekannt oder abgelaufen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Fehler"
+        "503": { $ref: "#/components/responses/Fehler" }
+components:
+  securitySchemes:
+    schluessel:
+      type: http
+      scheme: bearer
+      description: Je Nutzer ein eigenes, vom Betreiber festgelegtes Token, im Dienst nur als Hash, gültig 12 Monate (A3, A15, A18).
+  responses:
+    Fehler:
+      description: Fehler
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Fehler"
+  schemas:
+    Status:
+      type: object
+      properties:
+        dienst: { type: string, example: ok }
+        archiv: { type: string, enum: [verbunden, nicht_erreichbar] }
+        fassung: { type: string, example: 0.1.0 }
+    Fehler:
+      type: object
+      properties:
+        code: { type: string, example: KENNUNG_ABGELAUFEN, description: "u. a. TOKEN_ABGELAUFEN, KENNUNG_ABGELAUFEN, ARCHIV_NICHT_ERREICHBAR" }
+        meldung: { type: string }
+    Bundle:
+      type: object
+      properties:
+        resourceType: { type: string, enum: [Bundle] }
+        type: { type: string, enum: [searchset] }
+        total: { type: integer }
+        entry:
+          type: array
+          items:
+            type: object
+            properties:
+              resource:
+                $ref: "#/components/schemas/DocumentReference"
+    DocumentReference:
+      type: object
+      properties:
+        resourceType: { type: string, enum: [DocumentReference] }
+        id: { type: string, description: kurzlebige Kennung (A6) }
+        status: { type: string, enum: [current] }
+        date: { type: string, format: date, description: Datum der Ablage (A9) }
+        type:
+          type: object
+          properties:
+            coding:
+              type: array
+              items:
+                type: object
+                properties:
+                  code: { type: string, example: "8" }
+            text: { type: string, example: Labor }
+        description:
+          type: string
+          description: Beschreibung aus dem Praxisarchiv, für jeden zugelassenen Nutzer (A14); oft schon mit Ergebnis
+        content:
+          type: array
+          description: ein Anhang je Datei; mehrere, wenn das Dokument aus mehreren Dateien besteht (A17)
+          items:
+            type: object
+            properties:
+              attachment:
+                type: object
+                properties:
+                  contentType: { type: string, example: image/tiff }
+                  title: { type: string, description: Originaler Dateiname aus dem Praxisarchiv }
+                  size: { type: integer }
+                  url: { type: string, example: Binary/k7Q2xY9aB3cD4eF5 }
+                  pages: { type: integer, description: Seitenzahl (Erweiterung gegenüber FHIR) }
