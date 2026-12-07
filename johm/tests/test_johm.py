@@ -5532,5 +5532,35 @@ class TelefonAusDerKartei(StammAnzeige):
         self.assertIn('["sms_ask"] if file_phone() else words["missing"]', quelle)   # Bestätigung: nur noch die SMS-Frage
 
 
+class KeineVideosprechstunde(unittest.TestCase):
+    """J125: John bietet in Mails keine Videosprechstunde an."""
+
+    def test_satz_mit_video_faellt_weg(self):
+        import wording
+        text = ("Guten Tag Frau Beispiel,\n\nvielen Dank für Ihre Nachricht. Gern können Sie auch unsere Videosprechstunde nutzen. "
+                "Bitte kommen Sie in die Praxis.\n\nAlternativ bieten wir eine Online-Sprechstunde an.\n\nFreundliche Grüße\nIhr Praxisteam")
+        neu = wording.without_video(text, "Ich brauche ein Rezept.")
+        self.assertNotIn("Video", neu)
+        self.assertNotIn("Online-Sprechstunde", neu)
+        self.assertIn("vielen Dank für Ihre Nachricht. Bitte kommen Sie in die Praxis.", neu)
+        self.assertNotIn("\n\n\n", neu)
+        self.assertTrue(neu.endswith("Ihr Praxisteam"))
+        self.assertEqual(wording.without_video("We offer a video consultation. See you soon.", ""), "See you soon.")
+
+    def test_gefragt_bleibt_fuer_die_mfa(self):
+        import wording
+        text = "Eine Videosprechstunde bieten wir [VON DER MFA ZU ERGÄNZEN]."
+        self.assertEqual(wording.without_video(text, "Geht das auch per Video?"), text)
+        self.assertEqual(wording.without_video("Ohne Bezug.", ""), "Ohne Bezug.")
+
+    def test_regel_in_den_anweisungen(self):
+        quelle = Path(__file__).resolve().parents[1] / "quelle"
+        self.assertIn("Biete nie eine Videosprechstunde", (quelle / "mail.py").read_text(encoding="utf-8"))
+        self.assertIn("text=without_video(text,body)", (quelle / "mail.py").read_text(encoding="utf-8"))
+        desk = (quelle / "desk.py").read_text(encoding="utf-8")
+        self.assertIn("wording.NO_VIDEO_RULE if patient_reply", desk)
+        self.assertIn("wording.without_video(text,", desk)
+
+
 if __name__ == "__main__":
     unittest.main()
