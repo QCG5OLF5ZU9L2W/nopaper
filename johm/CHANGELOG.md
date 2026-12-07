@@ -21,6 +21,12 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
 
+## 0.10.106 (2026-12-07)
+
+- **Archiv: erst die Vorschauen, dann der Volltext (J127 (33)):** Kachel-Vorschauen aller Dateien zuerst, dann große
+  Vorschauen und Ansehen-PDF, erst danach die Texterkennung; Vorschauen einer weiteren Person gehen einer laufenden
+  Texterkennung vor.
+
 ## 0.10.105 (2026-12-07)
 
 Nur offline geprüft.
