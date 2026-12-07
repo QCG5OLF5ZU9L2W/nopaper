@@ -5,6 +5,12 @@ import time
 from pathlib import Path
 from caldav_slots import DAV, D, ET
 
+def titles_ok(cfg):
+    """Every appointment type has a label and only free raster titles - compared like /admin and the slot search do,
+    without case and outer spaces (0.10.91: "AKUT:" from VisitPlan against the raster "akut:" stopped the check)."""
+    free={str(t).strip().casefold() for t in cfg["free_titles"]}
+    return all(t["label"] and t["free_titles"] and {str(r).strip().casefold() for r in t["free_titles"]}<=free for t in cfg["appointment_types"].values())
+
 def probe(config):
     import admin
     cfg=admin.effective(json.loads(Path(config).read_text()))
@@ -16,7 +22,7 @@ def probe(config):
     for rule in [cfg["request_pattern"],*cfg["global_blocks"]]:re.compile(rule,re.I)
     if not cfg["appointment_types"] or not cfg["mailboxes"] or "INBOX" not in cfg["reply_folders"]:
         raise ValueError("Terminarten, Postfächer oder Antwortordner fehlen")
-    if not all(t["label"] and t["free_titles"] and set(t["free_titles"])<=set(cfg["free_titles"]) for t in cfg["appointment_types"].values()):
+    if not titles_ok(cfg):
         raise ValueError("Termintitel passen nicht zur Freigabeliste")
     hosts=cfg.get("hosts")
     if not isinstance(hosts,list) or not hosts or not all(isinstance(h,str) and re.fullmatch(r"[A-Za-z0-9.-]{1,253}",h) for h in hosts):

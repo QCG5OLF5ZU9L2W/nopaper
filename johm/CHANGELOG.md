@@ -13,6 +13,13 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Knöpfe „Erledigt“ und „Löschen“** (J117, 2026-12-06): an jeder Mail; „Löschen“ verschiebt in den Papierkorb, ohne Rückfrage; Termine und Reservierungen bleiben unberührt.
 - **Kartei über einen Namen** (J118, 2026-12-06): Nachname oder Vorname allein auf genau eine Person ist grün; Nachname eindeutig, aber der gelesene Vorname passt nicht (Spitzname), ist gelb. Spitznamen werden noch nicht erkannt.
 
+## 0.10.91 (2026-12-07)
+
+Fehlerbehebung zu 0.10.89 (J119). Nur offline geprüft (313 Tests).
+
+- **Installationsprüfung angehalten:** `johm-kalender-install.sh --check` meldete „Termintitel passen nicht zur Freigabeliste“, wenn eine Terminart ein Kürzel aus VisitPlan in anderer Schreibweise trug als das freie Raster (`AKUT:` gegen `akut:`). `/admin` und die Terminsuche vergleichen ohne Groß- und Kleinschreibung; die Prüfung tut das jetzt auch.
+- **`/admin`:** Beim Übernehmen oder Hinzufügen eines Kürzels aus VisitPlan bleibt die Schreibweise eines vorhandenen Rasters erhalten.
+
 ## 0.10.90 (2026-12-07)
 
 Absage neben einem neuen Wunsch (J120). Nur offline geprüft (312 Tests).
