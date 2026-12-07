@@ -21,7 +21,7 @@ ROOT = Path(__file__).parent
 PREFIX = "/johm/archiv"
 SEITEN = {"": ("archiv.html", "text/html"), "archiv.js": ("archiv.js", "application/javascript"),
           "archiv.css": ("archiv.css", "text/css"), "style.css": ("style.css", "text/css")}
-ZUSTAND = {"sperre": None, "sitzungen": None, "ocr": None}
+ZUSTAND = {"sperre": None, "sitzungen": None, "ocr": None, "bild": None}
 PARALLEL = 6   # archiv A21 (5): so viele Dateien holt johm gleichzeitig
 
 
@@ -77,68 +77,12 @@ async def im_ocr_pool(fn, *args):
     return await asyncio.get_running_loop().run_in_executor(ocr_pool(), fn, *args)
 
 
-def konto(user):
-    return str((user or {}).get("id") or (user or {}).get("email") or "")
-
-
-async def guard(req, handler, identity, allowed, hosts):
-    """Eigene Prüfung für /johm/archiv; wird vom Wächter in desk.py vor allem anderen aufgerufen."""
-    try:
-        if req.method == "POST":
-            if req.headers.get("Origin") not in {"https://" + h for h in hosts} or req.content_type != "application/json":
-                raise web.HTTPForbidden(text="Ungültiger Ursprung.")
-        if req.path != PREFIX:
-            try:
-                user = await asyncio.to_thread(identity, req.cookies.get("token", ""))
-            except web.HTTPUnauthorized:
-                # J127 (25): abgemeldet – die Sitzung dieser Seite ist sofort weg.
-                sid = req.query.get("s") or req.headers.get("X-Archiv-Sitzung", "")
-                if sid:
-                    sitzungen().ende(sid, None, "konto abgemeldet")
-                raise
-            if not allowed(user):
-                raise web.HTTPForbidden(text="Dieses Konto darf das Archiv nicht öffnen.")
-            req["konto"] = konto(user)
-        res = await handler(req)
-    except web.HTTPException as e:
-        res = web.Response(status=e.status, text=e.text)
-    except archiv.Fehler as f:
-        res = web.json_response({"fehler": f.text, "code": f.code}, status=f.status)
-    except ValueError:
-        res = web.json_response({"fehler": "Ungültige Anfrage."}, status=400)
-    except Exception as e:
-        print("Archiv: Seite " + type(e).__name__, flush=True)
-        res = web.json_response({"fehler": "Interner Fehler. Bitte erneut versuchen."}, status=500)
-    if not res.prepared:
-        res.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
-                            "X-Content-Type-Options": "nosniff"})
-        res.headers.setdefault("Content-Security-Policy",
-                               "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-    return res
-
-
-async def heim(req):
-    return web.HTTPFound(PREFIX + "/")
-
-
-async def seite(req):
-    name = req.match_info.get("name", "")
-    if name not in SEITEN:
-        raise web.HTTPNotFound()
-    datei, art = SEITEN[name]
-    return web.Response(body=(ROOT / datei).read_bytes(), content_type=art, charset="utf-8")
-
-
-async def _koerper(req):
-    p = await req.json()
-    if not isinstance(p, dict):
-        raise ValueError
-    return p
-
-
-def _sitzung(req, p=None):
-    sid = p.get("sitzung") if p is not None else (req.query.get("s") or req.headers.get("X-Archiv-Sitzung", ""))
-    return sitzungen().holen(sid, req["konto"])
+def bild_pool():
+    """J127 (31): eigene Threads für Vorschauen und Ansehen-PDF im Hintergrund (halb so viele wie Kerne)."""
+    if ZUSTAND["bild"] is None:
+        n = max(2, (os.cpu_count() or 4) // 2)
+        ZUSTAND["bild"] = concurrent.futures.ThreadPoolExecutor(max_workers=n, thread_name_prefix="archiv-bild")
+    return ZUSTAND["bild"]
 
 
 # ---------------------------------------------------------------- Sitzung
@@ -196,7 +140,8 @@ async def vorab_holen(s, pid, liste):
     """J127 (23): alle Dateien der Liste parallel in den Arbeitsspeicher der Sitzung, dazu der Volltext (24)."""
     beginn = time.monotonic()
     kennungen = [f["kennung"] for d in liste.get("dokumente") or [] for f in d["dateien"] if f["kennung"] not in s.dateien]
-    stand = s.holen.setdefault(pid, {"gesamt": 0, "geholt": 0, "fertig": False, "seiten": 0, "erkannt": 0})
+    stand = s.holen.setdefault(pid, {"gesamt": 0, "geholt": 0, "fertig": False, "seiten": 0, "erkannt": 0,
+                                     "bilder": 0, "bilder_fertig": 0})
     stand["gesamt"] += len(kennungen)
     stand["fertig"] = False
     gesamt = [0, 0]
@@ -219,6 +164,9 @@ async def vorab_holen(s, pid, liste):
             stand["geholt"] += 1
             gesamt[0] += 1
             gesamt[1] += len(daten)
+            # J127 (31): Vorschauen und Ansehen-PDF im Hintergrund, in der Reihenfolge der Liste.
+            stand["bilder"] += 1
+            erkennen.append(asyncio.get_running_loop().create_task(bilder_im_hintergrund(s, k, daten, stand)))
             # J127 (30): ohne brauchbare Textschicht Texterkennung, nachdem die Datei da ist (eigene Warteschlange).
             if len(text) < 40 and ocr_einstellung()[0] and archiv.art_erkennen(daten) != "dicom":
                 erkennen.append(asyncio.get_running_loop().create_task(texterkennung(s, k, daten, stand)))
@@ -229,6 +177,15 @@ async def vorab_holen(s, pid, liste):
     finally:
         stand["fertig"] = True
         archiv.protokoll("vorab", gesamt[0], gesamt[1], beginn)
+
+
+async def bilder_im_hintergrund(s, k, daten, stand):
+    try:
+        await asyncio.get_running_loop().run_in_executor(bild_pool(), archiv.vorberechnen, sitzungen(), s, k, daten)
+    except Exception as e:
+        print("Archiv: Vorschau im Hintergrund " + type(e).__name__, flush=True)
+    finally:
+        stand["bilder_fertig"] += 1
 
 
 async def texterkennung(s, k, daten, stand):
@@ -297,7 +254,19 @@ async def datei(req):
                 _typ, daten = await asyncio.to_thread(_ganz_holen, k)
                 if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
                     s.dateien[k] = (_typ, daten)
-            pdf = await asyncio.to_thread(archiv.anzeige_pdf, daten)
+            art = archiv.art_erkennen(daten)
+            if art == "text":
+                # J127 (32): Text unverändert, mit dem passenden Zeichensatz im Kopf.
+                archiv.protokoll("ansehen text", 1, len(daten), beginn)
+                h = kopf("text/plain")
+                h["Content-Type"] = "text/plain; charset=" + archiv.text_zeichensatz(daten)
+                return web.Response(body=daten, headers=h)
+            if art in ("docx", "zip"):
+                return web.Response(status=415, text=f"{art.upper()} – „Herunterladen“ öffnet die Datei.",
+                                    content_type="text/plain", charset="utf-8")
+            pdf = None if k in s.unlesbar else await asyncio.to_thread(archiv.anzeige_pdf, daten)
+            if pdf is None:
+                s.unlesbar.add(k)
             if pdf is None:
                 archiv.protokoll("ansehen", 0, len(daten), beginn, "FORMAT")
                 # Der Browser öffnet „Ansehen“ in einem eigenen Tab: dort eine lesbare Zeile statt JSON.
@@ -345,21 +314,25 @@ async def vorschau(req):
     groesse = 1100 if req.query.get("gross") == "1" else 360
     bild = s.vorschauen.get((k, groesse))
     n = 0
+    if bild is None and k in s.unlesbar:
+        raise web.HTTPNotFound(text="Keine Vorschau.")
     if bild is None:
-        async with sperre():
-            if k in s.dateien:
-                typ, daten = s.dateien[k]
-            else:
-                try:
-                    typ, daten = await asyncio.to_thread(_ganz_holen, k)
-                except ValueError:
-                    raise web.HTTPNotFound(text="Keine Vorschau.") from None
-                if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
-                    s.dateien[k] = (typ, daten)
-            n = len(daten)
-            bild = await asyncio.to_thread(archiv.vorschau, daten, typ, groesse)
+        # Ein Klick wartet nie auf das Vorab-Holen: liegt die Datei schon in der Sitzung, sofort erzeugen.
+        if k in s.dateien:
+            typ, daten = s.dateien[k]
+        else:
+            try:
+                typ, daten = await asyncio.to_thread(_ganz_holen, k)
+            except ValueError:
+                raise web.HTTPNotFound(text="Keine Vorschau.") from None
+            if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
+                s.dateien[k] = (typ, daten)
+        n = len(daten)
+        bild = await asyncio.to_thread(archiv.vorschau, daten, typ, groesse)
         if bild and sitzungen().lebt(s):
             s.vorschauen[(k, groesse)] = bild
+        elif not bild and archiv.art_erkennen(daten) not in ("docx", "zip"):
+            s.unlesbar.add(k)
     archiv.protokoll("vorschau", 1 if bild else 0, n, beginn)
     if not bild:
         raise web.HTTPNotFound(text="Keine Vorschau.")
@@ -383,8 +356,9 @@ async def zeitgeber(app):
     finally:
         task.cancel()
         sitzungen().alle_verwerfen("dienst beendet")
-        if ZUSTAND["ocr"] is not None:
-            ZUSTAND["ocr"].shutdown(wait=False, cancel_futures=True)
+        for name in ("ocr", "bild"):
+            if ZUSTAND[name] is not None:
+                ZUSTAND[name].shutdown(wait=False, cancel_futures=True)
 
 
 def attach(app):

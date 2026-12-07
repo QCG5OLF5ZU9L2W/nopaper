@@ -325,8 +325,9 @@ class Vorschau(unittest.TestCase):
         self.assertEqual(set(Path(tempfile.gettempdir()).iterdir()) - vorher, set())
 
     def test_ohne_vorschau(self):
-        self.assertIsNone(archiv.vorschau(b"irgendwas", "application/octet-stream"))
-        self.assertIsNone(archiv.vorschau(b"kein bild", "image/tiff"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(archiv.vorschau(b"\x00\x01\x02irgendwas", "application/octet-stream"))
+            self.assertIsNone(archiv.vorschau(b"\x00\x00kein bild", "image/tiff"))
 
 
 
@@ -623,6 +624,97 @@ class Texterkennung(unittest.TestCase):
         pdf = archiv._g4_pdf(fax_tiff(1, text="Labor HPV negativ"))
         self.assertEqual(archiv.volltext(pdf, "application/pdf"), "")          # keine Textschicht
         self.assertIn("negativ", " ".join(archiv.ocr(p) for p in archiv.ocr_seiten(pdf)))
+
+
+class LetzteFormateUndHintergrund(unittest.TestCase):
+    """J127 (31), (32)."""
+
+    def setUp(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow fehlt")
+
+    def test_text_erkannt_und_gezeigt(self):
+        roh = "\r\n\r\nBeste Grüsse\r\nPraxis Beispiel\r\n".encode("cp1252")
+        self.assertEqual(archiv.art_erkennen(roh), "text")
+        self.assertEqual(archiv.text_zeichensatz(roh), "windows-1252")
+        self.assertEqual(archiv.text_zeichensatz("Grüße".encode("utf-8")), "utf-8")
+        self.assertIn("grüsse", archiv.volltext(roh, "text/plain"))
+        self.assertEqual(archiv.vorschau(roh, "text/plain")[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertIsNone(archiv.anzeige_pdf(roh))                         # Text geht als Text, nicht als PDF
+        self.assertEqual(archiv.ocr_seiten(roh), [])
+
+    def test_word(self):
+        import zipfile
+        puffer = io.BytesIO()
+        with zipfile.ZipFile(puffer, "w") as z:
+            z.writestr("[Content_Types].xml", "<Types/>")
+            z.writestr("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>Befund &amp; Bericht</w:t></w:r></w:p>"
+                                            "<w:p><w:r><w:t>HPV negativ</w:t></w:r></w:p></w:body></w:document>")
+        d = puffer.getvalue()
+        self.assertEqual(archiv.art_erkennen(d), "docx")
+        self.assertEqual(archiv.volltext(d, "application/octet-stream"), "befund & bericht hpv negativ")
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            self.assertIsNone(archiv.vorschau(d, ""))
+            self.assertIsNone(archiv.anzeige_pdf(d))
+        self.assertEqual(aus.getvalue(), "")                                # kein „nicht lesbar“ für Word
+
+    def test_abgeschnittene_jpeg(self):
+        from PIL import Image, ImageFile
+        bild = Image.new("RGB", (400, 300), (200, 30, 30))
+        puffer = io.BytesIO()
+        bild.save(puffer, "JPEG", quality=90)
+        kaputt = puffer.getvalue()[:len(puffer.getvalue()) * 2 // 3]
+        self.assertEqual(archiv.vorschau(kaputt, "image/jpeg")[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(archiv.anzeige_pdf(kaputt)[:5], b"%PDF-")
+        self.assertFalse(ImageFile.LOAD_TRUNCATED_IMAGES)                  # danach wieder streng
+
+    def test_vorberechnen_und_unlesbar(self):
+        S = archiv.Sitzungen(je_sitzung=50 << 20, gesamt=50 << 20)
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+            d = dicom_datei()
+            archiv.vorberechnen(S, s, "AbCdEfGhIjKlMnOp", d)
+            self.assertEqual({g for (_k, g) in s.vorschauen}, {360, 1100})
+            self.assertEqual(s.anzeigen["AbCdEfGhIjKlMnOp"][:5], b"%PDF-")
+            archiv.vorberechnen(S, s, "QrStUvWxYz012345", b"\x00\x01\x02\x03 kein bild")
+            self.assertIn("QrStUvWxYz012345", s.unlesbar)
+            vorher = dict(s.vorschauen)
+            archiv.vorberechnen(S, s, "QrStUvWxYz012345", b"\x00\x01\x02\x03 kein bild")   # kein zweiter Versuch
+            self.assertEqual(s.vorschauen, vorher)
+            S.ende(s.sid, "konto")
+        self.assertEqual((s.vorschauen, s.anzeigen, s.unlesbar), ({}, {}, set()))
+
+    def test_vorberechnen_nach_ende_legt_nichts_ab(self):
+        S = archiv.Sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+            S.ende(s.sid, "konto")
+            archiv.vorberechnen(S, s, "AbCdEfGhIjKlMnOp", dicom_datei())
+        self.assertEqual((s.vorschauen, s.anzeigen), ({}, {}))
+
+    def test_groesse_waehrend_ablage(self):
+        import threading
+        S = archiv.Sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+        stop = threading.Event()
+
+        def ablegen():
+            i = 0
+            while not stop.is_set():
+                s.vorschauen[(str(i % 500), 360)] = b"x"
+                s.vorschauen.pop((str((i + 250) % 500), 360), None)
+                i += 1
+        t = threading.Thread(target=ablegen)
+        t.start()
+        try:
+            for _ in range(300):
+                s.groesse()
+        finally:
+            stop.set()
+            t.join()
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):

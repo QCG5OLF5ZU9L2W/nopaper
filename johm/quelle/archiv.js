@@ -221,6 +221,7 @@ async function volltextFragen() {
   const h = d.holen || {};
   const teile = [];
   if (h.gesamt) teile.push(h.geholt >= h.gesamt ? "Dateien geladen (" + h.geholt + "/" + h.gesamt + ")" : "Dateien werden geladen: " + h.geholt + "/" + h.gesamt);
+  if (h.bilder) teile.push(h.bilder_fertig >= h.bilder ? "Vorschauen fertig" : "Vorschauen " + h.bilder_fertig + "/" + h.bilder);
   if (h.seiten) teile.push(h.erkannt >= h.seiten && h.fertig ? "Text erkannt (" + h.seiten + " Seiten)" : "Text wird erkannt: " + h.erkannt + "/" + h.seiten + " Seiten");
   $("vorab").textContent = teile.join(" · ");
   zeigeDocs();
@@ -291,7 +292,9 @@ function kachel(d) {
   let bild;
   if (erste) {
     bild = el("img", { alt: "", loading: "lazy", "data-src": mitSitzung(API + "vorschau/" + erste.kennung) });
-    bild.addEventListener("error", () => bild.replaceWith(el("span", { class: "ohne" }, erste.endung + " – keine Vorschau")));
+    const buero = ["DOCX", "DOC", "XLSX", "XLS", "RTF"].includes(erste.endung);
+    bild.addEventListener("error", () => bild.replaceWith(el("span", { class: "ohne" },
+      erste.endung + (buero ? " – „Herunterladen“ öffnet die Datei" : " – keine Vorschau"))));
     if (beobachter) beobachter.observe(bild); else bild.src = bild.dataset.src;
   } else bild = el("span", { class: "ohne" }, "keine Datei");
   const etikett = el("span", { class: "etikett" }, d.art);
@@ -323,8 +326,15 @@ function herunterladen(f) {
   document.body.append(a); a.click(); a.remove();
 }
 function gross(f) {
-  $("grossbild").src = mitSitzung(API + "vorschau/" + f.kennung + "?gross=1");
-  $("gross").showModal();
+  // J127 (31): altes Bild weg, Hinweis, bis das neue da ist – ein Klick zeigt immer das richtige Objekt.
+  const bild = $("grossbild"), hinweis = $("grosshinweis");
+  bild.hidden = true;
+  bild.removeAttribute("src");
+  hinweis.textContent = "Vorschau wird erstellt …";
+  bild.onload = () => { bild.hidden = false; hinweis.textContent = ""; };
+  bild.onerror = () => { hinweis.textContent = "Keine Vorschau – „Herunterladen“ liefert das Original."; };
+  if (!$("gross").open) $("gross").showModal();
+  bild.src = mitSitzung(API + "vorschau/" + f.kennung + "?gross=1");
 }
 
 // ------------------------------------------------------------ Auswahl zum Versand (J127 (13), (14))

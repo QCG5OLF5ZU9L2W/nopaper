@@ -33,7 +33,10 @@ SPALTEN = ("p.patid_ext, p.nachname, p.vorname, p.namensvorsatz, p.titel, p.gebu
 EXTRA = ", p.schein_quartal, p.schein_karte, p.versicherung"   # J121, wenn der Spiegel sie hat
 ENDUNG = {"application/pdf": "PDF", "image/tiff": "TIFF", "image/jpeg": "JPEG", "image/png": "PNG", "image/bmp": "BMP",
           "image/gif": "GIF", "text/plain": "TXT", "text/rtf": "RTF", "application/rtf": "RTF",
-          "application/msword": "DOC", "application/xml": "XML", "text/xml": "XML"}
+          "application/msword": "DOC", "application/xml": "XML", "text/xml": "XML",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "XLSX",
+          "application/vnd.ms-excel": "XLS", "application/dicom": "DICOM"}
 
 
 class Fehler(Exception):
@@ -314,7 +317,54 @@ def art_erkennen(daten):
         return "gif"
     if daten[:2] == b"BM":
         return "bmp"
+    if daten[:4] == b"PK\x03\x04":
+        return "docx" if _ist_docx(daten) else "zip"
+    if _ist_text(daten):
+        return "text"
     return "anders"
+
+
+def _ist_docx(daten):
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(daten)) as z:
+            return "word/document.xml" in z.namelist()
+    except Exception:
+        return False
+
+
+def _ist_text(daten):
+    """Text ohne Nullbytes und fast nur druckbare Zeichen (UTF-8 oder Windows-1252)."""
+    probe = daten[:8192]
+    if not probe or b"\0" in probe:
+        return False
+    druckbar = sum(1 for b in probe if b >= 32 or b in (9, 10, 13))
+    return druckbar / len(probe) > 0.97
+
+
+def text_zeichensatz(daten):
+    try:
+        daten.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "windows-1252"
+
+
+def text_lesen(daten):
+    return daten.decode(text_zeichensatz(daten), "replace")
+
+
+def docx_text(daten):
+    """Text aus word/document.xml, nur gelesen, im Arbeitsspeicher (J127 (32))."""
+    import zipfile
+    import html
+    try:
+        with zipfile.ZipFile(io.BytesIO(daten)) as z:
+            xml = z.read("word/document.xml")[:16 << 20].decode("utf-8", "replace")
+    except Exception:
+        return ""
+    xml = re.sub(r"</w:p>|<w:br/>|<w:tab/>", " ", xml)
+    return html.unescape(re.sub(r"<[^>]+>", "", xml))
 
 
 def kennung_bytes(daten):
@@ -511,15 +561,32 @@ def bilder(daten, nur_erste=False):
     if art == "dicom":
         b = dicom_bild(daten)
         return [b] if b is not None else []
-    try:
+    if art in ("text", "docx", "zip", "pdf"):
+        return []
+
+    def lesen():
         with Image.open(io.BytesIO(daten)) as bild:
             out = []
             for seite in ImageSequence.Iterator(bild):
+                seite.load()
                 out.append(seite.copy())
                 if nur_erste or len(out) >= 2000:
                     break
             return out
+    try:
+        return lesen()
     except Exception as fehler:
+        if art in ("jpeg", "png") and isinstance(fehler, OSError):
+            # J127 (32): abgeschnittenes Bild anzeigen, so weit es reicht (nur Anzeige).
+            from PIL import ImageFile
+            with _ABGESCHNITTEN:
+                ImageFile.LOAD_TRUNCATED_IMAGES = True
+                try:
+                    return lesen()
+                except Exception:
+                    pass
+                finally:
+                    ImageFile.LOAD_TRUNCATED_IMAGES = False
         if art == "tiff":
             pdf = _g4_pdf(daten)
             if pdf:
@@ -535,11 +602,38 @@ def bilder(daten, nur_erste=False):
         return []
 
 
+_ABGESCHNITTEN = __import__("threading").Lock()
+
+
+def text_vorschau(daten, groesse):
+    """Die ersten Zeilen einer Textdatei als Bild (J127 (32))."""
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        schrift = ImageFont.load_default(size=22)
+    except TypeError:
+        schrift = ImageFont.load_default()
+    bild = Image.new("L", (800, 1100), 255)
+    malen = ImageDraw.Draw(bild)
+    y = 30
+    for zeile in text_lesen(daten[:20000]).splitlines()[:40]:
+        malen.text((30, y), zeile[:70], fill=40, font=schrift)
+        y += 26
+    bild.thumbnail((groesse, groesse))
+    aus = io.BytesIO()
+    bild.save(aus, "PNG")
+    return aus.getvalue()
+
+
 def vorschau(daten, typ, groesse=360):
     """PNG der ersten Seite, klein; nichts auf der Platte. PDF über pdftoppm (Pipes), alles andere über bilder().
     None, wenn es keine Vorschau gibt; dann steht die Formatkennung im Protokoll."""
     groesse = max(120, min(int(groesse), 1400))
-    if art_erkennen(daten) == "pdf":
+    art = art_erkennen(daten)
+    if art == "text":
+        return text_vorschau(daten, groesse)
+    if art in ("docx", "zip"):
+        return None
+    if art == "pdf":
         png = _pdf_seite(daten, 1, groesse=groesse)
         if not png:
             print(f"Archiv: Vorschau nicht möglich kennung={kennung_bytes(daten)} pdftoppm", flush=True)
@@ -565,6 +659,8 @@ def anzeige_pdf(daten):
     art = art_erkennen(daten)
     if art == "pdf":
         return daten
+    if art in ("text", "docx", "zip"):
+        return None
     if art == "tiff":
         try:
             from PIL import Image
@@ -588,7 +684,7 @@ def anzeige_pdf(daten):
 def ocr_seiten(daten):
     """Seitenbilder (PNG, Graustufen) für die Texterkennung; [] für DICOM und Unlesbares."""
     art = art_erkennen(daten)
-    if art == "dicom":
+    if art in ("dicom", "text", "docx", "zip", "anders"):
         return []
     if art == "pdf":
         return [p for p in (_pdf_seite(daten, i, dpi=300, grau=True) for i in range(1, pdf_seiten(daten) + 1)) if p]
@@ -617,7 +713,12 @@ def ocr(png):
 
 def volltext(daten, typ):
     """J127 (24): Text einer PDF mit Textschicht, Ein- und Ausgabe über Pipes; "" für Scans und andere Typen."""
-    if not (typ == "application/pdf" or daten[:5] == b"%PDF-"):
+    art = art_erkennen(daten)
+    if art == "text":
+        return " ".join(text_lesen(daten[:4 << 20]).split()).lower()
+    if art == "docx":
+        return " ".join(docx_text(daten).split()).lower()
+    if art != "pdf":
         return ""
     try:
         r = subprocess.run(["pdftotext", "-q", "-enc", "UTF-8", "fd://0", "-"], input=daten, capture_output=True, timeout=60)
@@ -637,12 +738,14 @@ class Sitzung:
         self.vorschauen = {}  # (kennung, groesse) -> png
         self.texte = {}       # kennung -> kleingeschriebener Volltext ("" = keine Textschicht)
         self.anzeigen = {}    # kennung -> PDF für „Ansehen“ (J127 (28))
+        self.unlesbar = set() # kennungen, die kein Leser öffnet (J127 (32)): nicht erneut versuchen
         self.personen = set()
         self.holen = {}       # pid -> {"gesamt": n, "geholt": n, "fertig": bool}
 
     def groesse(self):
-        return (sum(len(d) for _t, d in self.dateien.values()) + sum(len(b) for b in self.vorschauen.values())
-                + sum(len(t) for t in self.texte.values()) + sum(len(a) for a in self.anzeigen.values()))
+        # Momentaufnahmen: Hintergrund-Threads legen gleichzeitig ab (J127 (31)).
+        return (sum(len(d) for _t, d in list(self.dateien.values())) + sum(len(b) for b in list(self.vorschauen.values()))
+                + sum(len(t) for t in list(self.texte.values())) + sum(len(a) for a in list(self.anzeigen.values())))
 
 
 class Sitzungen:
@@ -720,7 +823,7 @@ class Sitzungen:
     def _verworfen(self, s, grund):
         n, b = len(s.dateien), s.groesse()
         p = len(s.personen)
-        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear()
+        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear()
         s.personen.clear(); s.holen.clear()
         print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
 
@@ -742,3 +845,26 @@ def treffer_volltext(s, woerter):
         w = w.lower()[:60]
         out[w] = sorted(k for k, t in list(s.texte.items()) if t and w in t)
     return out
+
+
+def vorberechnen(sitzungen, s, k, daten, groessen=(360, 1100), mit_pdf=True):
+    """J127 (31): Vorschauen und Ansehen-PDF einer Datei in die Sitzung; läuft in einem Thread des Bild-Pools.
+    Merkt Unlesbares (32), damit es nicht erneut versucht wird; hält Obergrenzen und Verwerfen ein."""
+    art = art_erkennen(daten)
+    for g in groessen:
+        if not sitzungen.lebt(s) or k in s.unlesbar:
+            return
+        if (k, g) not in s.vorschauen:
+            png = vorschau(daten, "", g)
+            if png is None:
+                if art not in ("docx", "zip"):
+                    s.unlesbar.add(k)
+                return
+            if sitzungen.lebt(s) and sitzungen.platz(s, len(png)):
+                s.vorschauen[(k, g)] = png
+    if mit_pdf and art not in ("pdf", "text", "docx", "zip") and k not in s.anzeigen and sitzungen.lebt(s):
+        pdf = anzeige_pdf(daten)
+        if pdf is None:
+            s.unlesbar.add(k)
+        elif sitzungen.lebt(s) and sitzungen.platz(s, len(pdf)):
+            s.anzeigen[k] = pdf
