@@ -722,13 +722,7 @@ class ReihenfolgeVorschauVorText(unittest.TestCase):
 
     def test_reihenfolge(self):
         import asyncio
-        if "aiohttp" not in sys.modules:
-            try:
-                import aiohttp  # noqa: F401
-            except ImportError:
-                sys.modules["aiohttp"] = types.SimpleNamespace(web=types.SimpleNamespace(HTTPException=Exception,
-                                                                                       HTTPUnauthorized=Exception))
-        import archiv_web
+        archiv_web = archiv_web_laden()
         ablauf = []
         alt = (archiv_web._ganz_holen, archiv.vorberechnen, archiv.ocr_seiten, archiv.ocr, archiv.volltext)
 
@@ -771,6 +765,86 @@ class ReihenfolgeVorschauVorText(unittest.TestCase):
         for pool in ("ocr", "bild"):
             if archiv_web.ZUSTAND[pool]:
                 archiv_web.ZUSTAND[pool].shutdown()
+
+
+def archiv_web_laden():
+    """archiv_web ohne aiohttp laden (Platzhalter nur für den Import)."""
+    if "aiohttp" not in sys.modules:
+        try:
+            import aiohttp  # noqa: F401
+        except ImportError:
+            sys.modules["aiohttp"] = types.SimpleNamespace(web=types.SimpleNamespace(HTTPException=Exception,
+                                                                                   HTTPUnauthorized=Exception))
+    import archiv_web
+    return archiv_web
+
+
+class WebModulVollstaendig(unittest.TestCase):
+    """Anlass 0.10.105: Wächter und Seitenauslieferung fehlten nach einem Umbau; johm wäre nicht gestartet."""
+
+    def test_attach_und_waechter(self):
+        w = archiv_web_laden()
+        for name in ("mine", "guard", "attach", "heim", "seite", "konto", "_koerper", "_sitzung", "holen", "erneuern"):
+            self.assertTrue(callable(getattr(w, name, None)), name)
+        routen = []
+        app = types.SimpleNamespace(cleanup_ctx=[], router=types.SimpleNamespace(
+            add_get=lambda pfad, h: routen.append(("GET", pfad, h)), add_post=lambda pfad, h: routen.append(("POST", pfad, h))))
+        w.attach(app)
+        self.assertIn(("GET", "/johm/archiv", w.heim), routen)
+        self.assertTrue(all(callable(h) for _m, _p, h in routen))
+        desk = (ROOT / "quelle" / "desk.py").read_text(encoding="utf-8")
+        for name in re.findall(r"archiv_web\.(\w+)", desk):
+            self.assertTrue(hasattr(w, name), name)
+
+
+class KennungErneuern(unittest.TestCase):
+    """J127 (34): unbekannte Kennung -> Liste einmal neu abfragen, gleiche Datei mit neuer Kennung."""
+
+    def test_erneuern_einmal_fuer_alle(self):
+        import asyncio
+        w = archiv_web_laden()
+        w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "erneuern": {}})
+        S = w.sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+
+        def liste(prefix):
+            return {"dokumente": [{"datum": "2026-0%d-01" % i, "art_code": "11", "beschreibung": "B%d" % i, "freitext": "",
+                                   "dateien": [{"kennung": "%s%015d" % (prefix, i)}]} for i in range(1, 6)]}
+        alt, neu = liste("a"), liste("n")
+        neu["dokumente"].reverse()                                   # andere Reihenfolge, Zuordnung über Inhalt
+        s.listen[("99001", (), "", "")] = alt
+        abfragen = []
+        orig = (w._ganz_holen, archiv.dokumente)
+
+        def holen(k):
+            if k.startswith("a"):
+                raise archiv.Fehler(410, "x", "KENNUNG_ABGELAUFEN")
+            return "application/pdf", b"%PDF-" + k.encode()
+
+        def dokumente(*schluessel):
+            abfragen.append(schluessel)
+            return neu
+        w._ganz_holen, archiv.dokumente = holen, dokumente
+        self.addCleanup(lambda: (setattr(w, "_ganz_holen", orig[0]), setattr(archiv, "dokumente", orig[1])))
+
+        async def lauf():
+            with contextlib.redirect_stdout(io.StringIO()):
+                return await asyncio.gather(*(w.holen(s, f["kennung"]) for d in alt["dokumente"] for f in d["dateien"]))
+        ergebnisse = asyncio.run(lauf())
+        self.assertEqual(len(abfragen), 1)                           # nur eine Neuabfrage für fünf Abrufe
+        for (typ, daten), d in zip(ergebnisse, alt["dokumente"]):
+            i = int(d["dateien"][0]["kennung"][1:])
+            self.assertEqual(daten, b"%PDF-" + ("n%015d" % i).encode())  # richtiges Dokument trotz anderer Reihenfolge
+        self.assertIn(alt["dokumente"][0]["dateien"][0]["kennung"], s.dateien)   # Seite behält ihre Kennung
+
+    def test_zuordnen(self):
+        a = {"dokumente": [{"datum": "1", "art_code": "8", "beschreibung": "x", "freitext": "", "dateien": [{"kennung": "A1"}, {"kennung": "A2"}]},
+                           {"datum": "1", "art_code": "8", "beschreibung": "x", "freitext": "", "dateien": [{"kennung": "A3"}, {"kennung": "A4"}]}]}
+        n = {"dokumente": [{"datum": "1", "art_code": "8", "beschreibung": "x", "freitext": "", "dateien": [{"kennung": "N1"}, {"kennung": "N2"}]},
+                           {"datum": "1", "art_code": "8", "beschreibung": "x", "freitext": "", "dateien": [{"kennung": "N3"}, {"kennung": "N4"}]}]}
+        self.assertEqual(archiv.zuordnen(a, n), {"A1": "N1", "A2": "N2", "A3": "N3", "A4": "N4"})
+        self.assertEqual(archiv.zuordnen(a, {"dokumente": []}), {})
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):

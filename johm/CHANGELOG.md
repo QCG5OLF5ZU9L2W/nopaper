@@ -21,6 +21,17 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
 
+## 0.10.107 (2026-12-07)
+
+Nur offline geprüft. Passt zu Archiv-Dienst 0.4.0 (A23), setzt ihn aber nicht voraus.
+
+- **Fehler behoben (0.10.105, 0.10.106):** Wächter und Seitenauslieferung der Archiv-Seite fehlten nach einem Umbau;
+  johm wäre nicht gestartet, die Installationsprüfung hätte die Installation abgebrochen. Neuer Test prüft das Modul
+  vollständig.
+- **Abgelaufene Kennungen selbst erneuern (J127 (34)):** Nach einem Neustart des Archiv-Dienstes fragt johm die Liste
+  einmal neu ab und holt die Datei mit der neuen Kennung; Vorschau, Ansehen, Herunterladen und Vorab-Holen laufen
+  weiter. In einem Tab steht ein Satz statt JSON.
+
 ## 0.10.106 (2026-12-07)
 
 - **Archiv: erst die Vorschauen, dann der Volltext (J127 (33)):** Kachel-Vorschauen aller Dateien zuerst, dann große
