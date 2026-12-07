@@ -3,12 +3,12 @@ info:
   title: Archiv-Dienst (nur lesend)
   version: 0.1.0-entwurf
   description: |
-    Gibt Dokumente einer Person aus dem Praxisarchiv heraus. Entwurf zu archiv/AGENTS.md (A1-A17),
+    Gibt Dokumente einer Person aus dem Praxisarchiv heraus. Entwurf zu archiv/AGENTS.md (A1-A18),
     entschieden, nicht gebaut. Ressourcen und Felder nach FHIR R4 (DocumentReference, Binary, Bundle);
     kein voller FHIR-Server.
     Der Schlüssel der Person (patid_ext) steht nie in der URL (A5). Dateien gehen unverändert heraus (A17).
 servers:
-  - url: https://archiv-dienst.example.org:8443/v1
+  - url: https://archiv-dienst.example.org/v1
     description: Beispieladresse
 security:
   - schluessel: []
@@ -133,7 +133,7 @@ components:
     schluessel:
       type: http
       scheme: bearer
-      description: Je Nutzer ein eigenes, vom Betreiber festgelegtes Token, im Dienst nur als Hash (A3, A15).
+      description: Je Nutzer ein eigenes, vom Betreiber festgelegtes Token, im Dienst nur als Hash, gültig 12 Monate (A3, A15, A18).
   responses:
     Fehler:
       description: Fehler
@@ -151,7 +151,7 @@ components:
     Fehler:
       type: object
       properties:
-        code: { type: string, example: KENNUNG_ABGELAUFEN }
+        code: { type: string, example: KENNUNG_ABGELAUFEN, description: "u. a. TOKEN_ABGELAUFEN, KENNUNG_ABGELAUFEN, ARCHIV_NICHT_ERREICHBAR" }
         meldung: { type: string }
     Bundle:
       type: object

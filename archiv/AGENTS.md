@@ -37,6 +37,7 @@ Repository der Praxis, nicht hier.
 | A15 | **Zugang mit Bearer-Token, die wir festlegen** („die Bearer Token legen wir fest.“). Je Nutzer ein eigenes Token, vom Betreiber vergeben und im Dienst nur als Hash hinterlegt; Widerruf durch Entfernen. |
 | A16 | **Zertifikat wie beim Remotedesktop-Server der Praxis (Let's Encrypt)** („als Zertifikat nehmen wir das gleiche wie vom RDS.“). Der Dienst wird deshalb über einen Namen angesprochen, den das Zertifikat abdeckt, nicht über eine IP-Adresse; Erneuerung zusammen mit dem Zertifikat des RDS. Name und Ablage des Zertifikats stehen im privaten Repository. |
 | A17 | **Keine Formate ändern, keine Daten verändern** („wir ändern keine Formate und manipulieren keine Daten!“). Jede Datei geht Byte für Byte so heraus, wie das Praxisarchiv sie liefert, mit ihrem eigenen Typ (`application/pdf`, `image/tiff`, `image/jpeg` …): kein Zusammenfügen von Seiten, keine Umwandlung, kein Drehen, kein Schwärzen. Besteht ein Dokument aus mehreren Dateien (z. B. eine Datei je Seite), hat die `DocumentReference` mehrere Anhänge. |
+| A18 | **Port 443 und Laufzeit der Token** (Vorgaben des Verantwortlichen vom 2026-12-07: „Port: warum nicht 443?“ – „der Bearer Token sollten 12 Monate haben“). Der Dienst lauscht auf **TCP 443** (auf dem Rechner frei; vor dem Bau prüfen, dass auch keine Windows-HTTP-Reservierung auf 443 liegt). **Bearer-Token gelten 12 Monate** und werden danach neu vergeben; abgelaufene Token weist der Dienst ab (`TOKEN_ABGELAUFEN`). |
 
 ## 3. Schnittstelle (Kurzform, verbindlich ist `openapi.yaml`)
 
@@ -55,9 +56,8 @@ Repository der Praxis, nicht hier.
 
 ## 5. Offen
 
-1. **Port:** Vorschlag TCP 8443 (frei, außerhalb der dynamischen Ports und der Ausschlussbereiche von Windows).
-2. Gültigkeit der Kennungen (Vorschlag 15 Minuten).
-3. Neutrale Namen der Arten für `GET /v1/types` (Zuordnung zu den Kategorien des Praxisarchivs privat).
-4. Anmeldung am Praxisarchiv ohne angemeldeten Benutzer (Test unter SYSTEM).
+1. Gültigkeit der **Kennungen der Treffer** (die `id` einer `DocumentReference`, A6 – nicht die Token): Vorschlag 15 Minuten.
+2. Neutrale Namen der Arten für `GET /v1/types` (Zuordnung zu den Kategorien des Praxisarchivs privat).
+3. Anmeldung am Praxisarchiv ohne angemeldeten Benutzer (Test unter SYSTEM).
 
-Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16).
+Erledigt am 2026-12-07: Zugang je Nutzer (A15), Beschreibung in der Trefferliste (A14), Befundarten (A13), Zusammenfügen von Bildseiten (entfällt, A17), Zertifikat (A16), Port und Laufzeit der Token (A18).
