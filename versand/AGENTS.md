@@ -118,3 +118,27 @@ an) und fehlgeschlagene Passworteingaben je Kennung am Protokoll des Proxys zäh
 IP-Adresse plus 8-stelliger Code und TOTP genügen, Löschen spätestens nach einer Stunde.
 
 **Nachtrag 2026-12-08, 08:17 – Gokapi wird genommen** (Entscheidung des Verantwortlichen: „dann würde ich gokapi nehmen, weil wir praktisch fertig sind. TOTP ist derzeit ja noch nicht fertig.“; **entschieden, nicht eingerichtet**; beantwortet Abschnitt 4 Punkt 8). (a) Der Versanddienst ist eine unveränderte Gokapi-Instanz auf der VM in der DMZ, betrieben nach Abschnitt 5 (Proxy, `SaveIp` aus, neutraler Dateiname, Schlüssel für johm nur zum Hochladen). (b) TOTP (V3 (3)) kommt später als Beitrag an Gokapi (Nachtrag 08:15 (a)); bis dahin Link plus SMS-Code als Passwort. (c) Weiter offen: V6/V7 über das Skript auf der VM oder gelockert (Nachtrag 08:15 (b)); Verschlüsselungsstufe; die Folgen für die TOTP-Ablage im Spiegel (Abschnitt 4 Punkt 2) erst, wenn TOTP kommt. (d) **Aussehen:** ohne Änderung am Code anpassbar über den Ordner `custom/` (`custom.css` für Farben, Schrift und Logo, `public.js` für die öffentlichen Seiten, `favicon.png`), den „Public Name“ im Seitentitel und eine Weiterleitung der Startseite auf die Website der Praxis. Gokapi hat keine Übersetzung; die englischen Texte der Abholseite („Password required“, „Continue“, „Incorrect password!“) werden über `public.js` ins Deutsche gesetzt oder bleiben – eine Änderung der Vorlagen hieße wieder ein eigener Zweig.
+
+**Nachtrag 2026-12-08, 08:30 – Installer für Ubuntu 26.04 LTS** (Antworten des Verantwortlichen: Betrieb „Binary +
+systemd“, Proxy „caddy via OPNsense, die macht alles schon“, V6/V7 „Lockern“, Freigabe „Ja, bau“; **entschieden**).
+(a) **V6 und V7 gelockert:** Gegen Raten gilt die Bremse je IP-Adresse von Gokapi plus ein Code von mindestens
+8 Zeichen; abgerufene und abgelaufene Pakete löscht Gokapi spätestens nach einer Stunde. Kein Skript auf der VM.
+(b) **TLS, Zertifikat und Pfadregeln macht Caddy auf der OPNsense.** Der Installer richtet keinen Proxy ein. Aus dem
+Internet nur die Abholseite (`/d`, `/d/*`, `/dh/*`, `/downloadFile`, `/error*`, `/assets/*`, `/css/*`, `/js/*`,
+`/custom/*`, `/favicon*`, `/site.webmanifest`, `/robots.txt`, `/main.wasm`, `/serviceworker/*`, `/`); `/api/*` nur von
+`llm`; alles andere (Anmeldung, Verwaltung, `/apidocumentation`) gesperrt. Verwaltung nur über einen SSH-Tunnel auf
+`127.0.0.1` der VM. Die Regeln stehen in `versand/BETRIEB.md`. (c) **Auf der VM** nimmt Gokapi Verbindungen nur von der
+OPNsense und von `localhost` an – doppelt: Firewall (ufw) und Netzsperre im systemd-Dienst (`IPAddressAllow`). Gokapi
+baut selbst keine Verbindung nach außen auf. (d) **Keine offene Ersteinrichtung:** Gokapi öffnet beim ersten Start
+ohne Konfiguration einen Einrichtungs-Assistenten **ohne Anmeldung**. Der Installer schreibt deshalb `config.json`
+selbst und legt das Administratorkonto mit `--deployment-password` an; das Passwort wird mit `read -s` abgefragt.
+(e) **Gokapi 2.2.4** (letzte stabile Fassung), Release-Datei von GitHub, Prüfsumme gegen die von GitHub zur Datei
+angegebene SHA-256 oder gegen eine fest vorgegebene; ohne Prüfsumme keine Installation. Hinweis: In 2.2.4 werden
+Passwörter der Dateien noch als gesalzenes SHA-1 gespeichert (Argon2id erst ab der nächsten Fassung); bei einem
+Diebstahl der Platte sind kurze Codes damit schnell zu raten – die Dateien liegen dort ohnehin unverschlüsselt (f).
+(f) **Verschlüsselungsstufe 0** (keine): Die Stufen mit Schlüssel auf derselben Platte schützen nicht, die Stufe mit
+Passwort beim Start verträgt keinen unbeaufsichtigten Neustart, Ende-zu-Ende kann johm über die API nicht hochladen.
+Schutz der Platte über die Verschlüsselung der VM bzw. ihres Wirts – offen. (g) Einstellungen: `SaveIp` aus,
+Dateiname nicht in der URL, Kennung der Links 32 Zeichen (`GOKAPI_LENGTH_ID`), Passwort mindestens 8 Zeichen,
+Daten unter `/var/lib/versanddienst`, eigener Systembenutzer, systemd-Härtung wie nopaper, keine Auslagerung, keine
+Speicherabbilder. (h) Ein zweiter Lauf aktualisiert nur Programm und Dienst; Konfiguration, Konto und Pakete bleiben.
