@@ -846,6 +846,50 @@ class KennungErneuern(unittest.TestCase):
         self.assertEqual(archiv.zuordnen(a, n), {"A1": "N1", "A2": "N2", "A3": "N3", "A4": "N4"})
         self.assertEqual(archiv.zuordnen(a, {"dokumente": []}), {})
 
+
+class ZaehlerVorabHolen(unittest.TestCase):
+    """Fehler bis 0.10.107: Holte ein Klick eine Datei vor dem Vorab-Holen, oder scheiterte sie, blieb der Zähler
+    stehen („9/93“) und die Datei bekam weder Volltext noch Hintergrund-Vorschau."""
+
+    def test_jede_datei_einmal(self):
+        import asyncio
+        w = archiv_web_laden()
+        verarbeitet = []
+        alt = (w._ganz_holen, archiv.vorberechnen, archiv.volltext)
+
+        def holen(k):
+            if k == "k3":
+                raise archiv.Fehler(503, "x", "DATEI_NICHT_LESBAR")
+            if k == "k0":
+                s.dateien["k1"] = ("application/pdf", b"%PDF-k1")       # „Klick“ holt k1 währenddessen
+            return "application/pdf", b"%PDF-" + k.encode()
+
+        w._ganz_holen = holen
+        archiv.vorberechnen = lambda _S, _s, k, _d, g=(360, 1100), p=True: verarbeitet.append((k, g[0]))
+        archiv.volltext = lambda d, t: "text " + d[5:].decode()
+        self.addCleanup(lambda: (setattr(w, "_ganz_holen", alt[0]), setattr(archiv, "vorberechnen", alt[1]),
+                                 setattr(archiv, "volltext", alt[2])))
+        w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None, "ocr": None, "bild": None})
+        w.ocr_einstellung = lambda: (False, 1)
+        S = w.sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+        liste = {"dokumente": [{"dateien": [{"kennung": f"k{i}"}]} for i in range(5)]}
+
+        async def lauf():
+            w.ZUSTAND["sperre"] = asyncio.Semaphore(1)
+            with contextlib.redirect_stdout(io.StringIO()):
+                await w.vorab_holen(s, "99001", liste)
+        asyncio.run(lauf())
+        st = s.holen["99001"]
+        self.assertEqual((st["geholt"], st["gesamt"], st["fertig"]), (5, 5, True))
+        self.assertEqual(s.texte.get("k1"), "text k1")                  # vom Klick geholt, trotzdem Volltext
+        self.assertIn(("k1", 360), verarbeitet)
+        self.assertNotIn("k3", s.dateien)
+        for pool in ("ocr", "bild"):
+            if w.ZUSTAND[pool]:
+                w.ZUSTAND[pool].shutdown()
+
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):
         """Die Sicherheitsregel der Seite (default-src 'self') verbietet Inline-Stile und -Skripte."""
