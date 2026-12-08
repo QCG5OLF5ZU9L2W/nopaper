@@ -262,7 +262,7 @@ async function volltextFragen() {
   S.dienstWeg = !!h.dienst_weg;
   if (h.dienst_weg) {
     teile.unshift("Archiv-Dienst nicht erreichbar – nicht alle Dateien geladen");
-    if (h.fertig && !$("nochmal")) fehlerZeigen(NICHT_ERREICHBAR, "NICHT_ERREICHBAR");
+    if (h.fertig && !$("status").querySelector("button")) fehlerZeigen(NICHT_ERREICHBAR, "NICHT_ERREICHBAR");
   }
   $("vorab").textContent = teile.join(" · ");
   for (const k of d.geaendert || []) kachelNeu(k);
