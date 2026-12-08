@@ -31,6 +31,9 @@ Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Sei
 - **Kachelansicht wieder ein lückenloses Raster (J127 (42)):** keine Jahres- und Monatszeilen mehr in „Kacheln“; sie
   gelten nur in „Liste“ und „Zeitachse“. Die Sprungleiste springt in den Kacheln zur ersten Kachel des Zeitraums.
 - Hervorgehobenes Jahr in der Sprungleiste nach dem ersten mindestens halb sichtbaren Dokument.
+- **Art-Chips wie Tag-Filter in paperless (J127 (43)):** mehrere wählbar, gewählte in der Farbe der Art mit „×“;
+  „Filter zurücksetzen“ leert auch die Chips und ist nur gefüllt, solange ein Filter wirkt; Klick auf das Etikett
+  einer Kachel setzt den Filter seiner Art. Zwischenspeicher der Seite damit `?v=archiv-9`.
 
 ## 0.10.110 (2026-12-08)
 

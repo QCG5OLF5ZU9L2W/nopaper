@@ -1159,6 +1159,17 @@ class BedienungUndRuhe(unittest.TestCase):
         self.assertIn("(k && k.el)", js)
         self.assertIn('"data-jahr": dj', js)
 
+    def test_chips_wie_paperless(self):
+        """J127 (43): mehrere Art-Filter, einzeln entfernbar, „Filter zurücksetzen“ leert sie und zeigt, ob etwas wirkt."""
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        css = (ROOT / "quelle" / "archiv.css").read_text(encoding="utf-8")
+        self.assertNotIn("chipArt ", js.replace("chipArten", ""))
+        self.assertIn("S.chipArten.has(d.art_code)", js)
+        rueck = js[js.index('$("freset").addEventListener'):]
+        self.assertIn("S.chipArten.clear()", rueck[:rueck.index("});")])
+        self.assertIn("artFilter(d.art_code, true)", js)                    # Etikett setzt den Filter
+        self.assertIn("#freset.aktiv", css)
+
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):
