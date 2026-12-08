@@ -38,6 +38,18 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Vergrößerung beim Überfahren des Vorschaubilds** (J127 (47), 2026-12-08): wie paperless nach etwa einer halben Sekunde die erste Seite groß daneben, nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc.
 - **Doppeltermin mit Grund im Kalender** (J134, 2026-12-08): Hinter dem Haken „Doppeltermin“ steht der Vermerk als „Grund (in den Kalender)“; ist er leer, schlägt John ein Stichwort aus dem Mailverlauf der letzten vier Tage vor (wörtlicher Zusatz ohne Modell, sonst kurzer Aufruf des Sprachmodells, jedes Wort im Verlauf belegt). Der Grund steht wie bisher in beiden Hälften des Termins.
 
+## 0.10.121 (2026-12-08)
+
+J134 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher der Seite: `?v=runden-5`.
+
+- **Grund eines Doppeltermins im Kalender (J134):** Ist ein Wunsch ein Doppeltermin, steht der Vermerk im Termin direkt
+  hinter dem Haken als „Grund (in den Kalender)“; sonst bleibt er, wo er war. Ist das Feld leer, holt die Seite einen
+  Vorschlag (`double-reason`): ein wörtlicher Zusatz aus der Mail ohne Modell, sonst ein Stichwort des Sprachmodells aus
+  der geöffneten Mail und den Mails von und an dieselbe Adresse der letzten vier Tage vor ihrem Eingang (alle Ordner wie
+  J106, höchstens zehn Mails, 6.000 Zeichen). Jedes Wort muss im Verlauf stehen; Namen, Ziffern und mehr als drei Wörter
+  oder 40 Zeichen werden verworfen (`DOPPEL_GRUND_OHNE_BELEG`). Die Plätze erscheinen sofort, das Feld füllt sich nach.
+  Was die MFA tippt, bleibt beim Umschalten des Hakens stehen; ein Vorschlag von John verschwindet ohne Haken.
+
 ## 0.10.120 (2026-12-08)
 
 Nur offline geprüft (Spiegel und Modell als Stellvertreter; im Browser mit erfundenen Daten). Zwischenspeicher der Seite:

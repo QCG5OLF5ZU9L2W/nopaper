@@ -343,3 +343,12 @@ geöffnete Mail über diesen Morgen wird so trotzdem erkannt. (b) J128 (2) ist n
 Text genannten Tag; ein Datum ohne Schlusspunkt („8.12“) erkennt `days_in_text` nicht. (d) J129 entfernt für die Länge
 auch lange Ziffernfolgen (Telefon, volles Datum).
 
+**Nachtrag 2026-12-08 (J134 gebaut, 0.10.121):** Freigabe des Verantwortlichen „bau“. Server:
+`appointments.double_reason` und `reason_backed` (Beleg: jedes Wort ohne „und“, „mit“, „+“ als Wortstamm im Verlauf ohne
+Leer- und Bindestriche, damit „Brustultraschall“ auch „Brust-Ultraschall“ findet; keine Ziffern, kein „@“, kein Teil
+eines Namens von Absenderin oder Kartei-Person), `desk.recent_texts` (eigener Text jeder Mail, ohne die geöffnete) und
+`desk.double_reason`, Aktion `double-reason`. Oberfläche: das bestehende Vermerkfeld wandert bei einem Doppeltermin hinter
+den Haken; je Mail merkt sich die Seite den Vorschlag (ein Aufruf je Wunsch) und den Text der MFA. Ist das Feld durch einen Zusatz
+aus der Mail schon gefüllt (J36), ruft die Seite nichts auf. Keine Abweichung vom Text. Gemessen ist nichts; die Dauer steht im Protokoll
+(„Doppeltermin-Grund: Verlauf n Mails · ms“).
+

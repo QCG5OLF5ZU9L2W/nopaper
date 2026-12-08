@@ -369,8 +369,10 @@ function applySlots(base,phrases){
   el("draft").value=body;dirty=true;saveKey=null;
 }
 let calRequest=0, calOverride=null, calShown=null, calDouble=null, calLookup={}, lookupDraft="";
+// J134: per wish, what staff typed as note (kept when the double box changes) and John's reason, asked once per mail.
+let calNotes={}, calReasons={};
 function clearCalendar(){
-  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;calDouble=null;calLookup={};lookupDraft="";
+  ++calRequest;picks.clear();waitPick=null;waitOpeners.clear();draftBlock="";calOverride=null;calShown=null;calDouble=null;calLookup={};lookupDraft="";calNotes={};calReasons={};
   el("caldays").value="";el("calfacts").hidden=true;el("calendar").hidden=true;el("offerpreview").hidden=true;el("wishes").replaceChildren();
 }
 function previewOffer(){
@@ -582,7 +584,9 @@ async function loadCalendar(source,days,override,double){
         db.type="checkbox";db.checked=!!w.double;dl.className="hint";
         dl.append(db," Doppeltermin (zwei Plätze hintereinander, gleicher Behandler)");
         db.onchange=()=>{const d=Object.assign({},calDouble||{});d[index]=db.checked;loadCalendar(source,Number(el("caldays").value)||undefined,calOverride,d);};
-        section.append(dl);
+        // J134 (1): with a double appointment the note sits right behind the box as the reason for the calendar.
+        const reasonSlot=document.createElement("span");reasonSlot.className="reason";
+        section.append(dl,reasonSlot);w._reasonSlot=reasonSlot;
       }
       if(w.action==="absagen"){section.append(cancelView(w,index,source));el("wishes").append(section);return;}
       if(w.action==="verspaetet"){section.append(lateView(w,index,source));el("wishes").append(section);return;}
@@ -623,10 +627,10 @@ async function loadCalendar(source,days,override,double){
           section.append(note);
         }
         // J36 part 2: what the mail asks for in addition; it goes into the calendar entry, staff may change or clear it.
-        const extra=document.createElement("input");extra.value=w.note||"";extra.maxLength=120;extra.className="extra";
+        const extra=document.createElement("input");extra.value=calNotes[index]!==undefined?calNotes[index]:(w.note||"");extra.maxLength=120;extra.className="extra";
         extra.placeholder="Vermerk im Termin (z. B. Zusatzleistung)";extra.setAttribute("aria-label","Vermerk im Termin");
         extra.title=(w.extras||[]).length?"Aus der Mail: "+w.extras.map(x=>"„"+x.quote+"“").join(", "):"";
-        extra.oninput=()=>{for(const pick of picks.values())if(pick.index===index)pick.note=extra.value.trim();};
+        extra.oninput=()=>{calNotes[index]=extra.value;delete extra.dataset.john;for(const pick of picks.values())if(pick.index===index)pick.note=extra.value.trim();};
         // J51: the offer asks "and gladly earlier" next to each appointment; staff can switch it off.
         const nrBox=document.createElement("input");nrBox.type="checkbox";nrBox.checked=true;
         const nrLabel=document.createElement("label");nrLabel.className="hint";nrLabel.append(nrBox," Im Angebot fragen: „und gern früher, falls etwas frei wird“");
@@ -766,8 +770,29 @@ async function loadCalendar(source,days,override,double){
         if(result.live){
           name.hidden=true;
           name.oninput=()=>{for(const pick of picks.values())if(pick.index===index)pick.name=name.value.trim();};
-          const extraLabel=document.createElement("label");extraLabel.className="hint";extraLabel.append("Vermerk im Termin ",extra);
-          section.append(name,extraLabel,nrLabel);
+          const extraLabel=document.createElement("label");extraLabel.className="hint";
+          if(w.double&&w._reasonSlot){
+            // J134: one field; empty → John suggests a keyword from the mail history, staff may change or clear it.
+            extra.placeholder="Grund (z. B. Zusatzuntersuchung)";extra.setAttribute("aria-label","Grund des Doppeltermins (in den Kalender)");
+            extraLabel.append(" Grund (in den Kalender) ",extra);w._reasonSlot.append(extraLabel);section.append(name,nrLabel);
+            const fill=reason=>{
+              if(!reason||extra.value.trim()||calNotes[index]!==undefined||version!==calRequest||item!==source)return;
+              extra.value=reason;extra.dataset.john="1";extra.title="Vorschlag von John aus dem Mailverlauf – bitte prüfen";
+              for(const pick of picks.values())if(pick.index===index)pick.note=reason;
+            };
+            if(!extra.value.trim()&&calNotes[index]===undefined){
+              if(calReasons[index]!==undefined)fill(calReasons[index]);
+              else{
+                const hint=document.createElement("small");hint.className="hint";hint.textContent=" John sucht einen Grund …";extraLabel.append(hint);
+                api("double-reason",{id:source.id,revision:source.revision,extras:w.extras||[]})
+                  .then(r=>{calReasons[index]=(r&&r.reason)||"";hint.remove();fill(calReasons[index]);})
+                  .catch(()=>{hint.remove();});
+              }
+            }
+          }else{
+            extraLabel.append("Vermerk im Termin ",extra);
+            section.append(name,extraLabel,nrLabel);
+          }
         }
       }
       if(w.waitlist)section.append(waitlistView(w,index,source,version,result.days));

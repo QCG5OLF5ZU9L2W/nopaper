@@ -16,6 +16,7 @@ import time
 import types
 import urllib.parse
 import unittest
+import email.utils
 from email import policy
 from email.parser import BytesParser
 from email.message import EmailMessage
@@ -3758,18 +3759,58 @@ class ChatUebersicht(unittest.TestCase):
         self.assertEqual([r["title"] for r in frage(art="vorsorge")["rows"]], ["Termin:"])
 
 
+class DoppelterminGrund(unittest.TestCase):
+    """J134: Grund eines Doppeltermins für den Kalender, Stichwort aus dem Mailverlauf, jedes Wort belegt."""
+
+    def setUp(self):
+        self.alt = A.reading
+        A.reading = types.SimpleNamespace(query=lambda *a, **k: {"stichwort": self.antwort})
+        self.addCleanup(setattr, A, "reading", self.alt)
+        self.antwort = ""
+
+    def test_beleg_wort_fuer_wort(self):
+        verlauf = "Ich hätte gern die Vorsorge und dazu einen Brust-Ultraschall. Außerdem möchte ich über Verhütung sprechen."
+        self.assertEqual(A.reason_backed("Brustultraschall", verlauf), "Brustultraschall")            # Wortverbindung
+        self.assertEqual(A.reason_backed("Vorsorge + Ultraschall", verlauf), "Vorsorge + Ultraschall")
+        self.assertEqual(A.reason_backed("Beratung Verhütung", verlauf), "")                          # „Beratung“ steht nicht da
+        self.assertEqual(A.reason_backed("Ultraschall 14:00", verlauf), "")                           # Uhrzeit
+        self.assertEqual(A.reason_backed("Vorsorge Ultraschall Verhütung Gespräch", verlauf), "")     # mehr als drei Wörter
+        self.assertEqual(A.reason_backed("x" * 41, verlauf + "x" * 41), "")                           # mehr als 40 Zeichen
+        self.assertEqual(A.reason_backed("Erika", "Gruß Erika", ["Erika Beispiel"]), "")             # kein Name
+
+    def test_zusatz_aus_der_mail_ohne_modell(self):
+        A.reading = types.SimpleNamespace(query=lambda *a, **k: self.fail("kein Modellaufruf"))
+        r = A.double_reason("Bitte mit Brustultraschall.", [], [{"what": "Brustultraschall", "quote": "mit Brustultraschall"}])
+        self.assertEqual(r, {"reason": "Brustultraschall", "source": "mail"})
+
+    def test_vorschlag_aus_dem_verlauf_nur_mit_beleg(self):
+        self.antwort = "Spirale legen"
+        r = A.double_reason("Passt der Montag?", ["Ich möchte mir die Spirale legen lassen."])
+        self.assertEqual(r, {"reason": "Spirale legen", "source": "john"})
+        self.antwort = "Spirale entfernen"                                                             # „entfernen“ steht nicht da
+        self.assertEqual(A.double_reason("Passt der Montag?", ["Ich möchte mir die Spirale legen lassen."]), {"reason": "", "source": "keiner"})
+        # höchstens zehn Mails und 6.000 Zeichen, die geöffnete Mail zuerst
+        self.antwort = "Spirale legen"
+        lang = ["Füllmail " + "x" * 2990] * 12 + ["Ich möchte mir die Spirale legen lassen."]
+        self.assertEqual(A.double_reason("Passt der Montag?", lang)["reason"], "")
+        def kaputt(*a, **k): raise OSError("aus")
+        A.reading = types.SimpleNamespace(query=kaputt)
+        self.assertEqual(A.double_reason("Passt der Montag?", ["Spirale legen"]), {"reason": "", "source": "fehler"})
+
+
 class MailVerlauf(unittest.TestCase):
     """J106: Verlauf mit der Absenderadresse aus allen Ordnern, nur lesend."""
 
     def setUp(self):
         import ast
         baum = ast.parse((ROOT / "quelle" / "desk.py").read_text(encoding="utf-8"))
-        namen = ("trail_folders", "trail_address", "mail_trail", "received_at", "trail_mail")
+        namen = ("trail_folders", "trail_address", "mail_trail", "received_at", "trail_mail", "recent_texts")
         teile = [n for n in baum.body if (isinstance(n, ast.FunctionDef) and n.name in namen)
                  or (isinstance(n, ast.Assign) and any(getattr(t, "id", "") in ("TRAIL", "TRAIL_SKIP", "TRAIL_NAMES") for t in n.targets))]
         zeit = lambda tag: dt.datetime(2026, 12, tag, 10, 0)
         def mail(von, an, betreff, mid, tag):
-            roh = f"From: {von}\r\nTo: {an}\r\nSubject: {betreff}\r\nMessage-ID: {mid}\r\n\r\nText {betreff}".encode()
+            datum = email.utils.format_datetime(zeit(tag).replace(tzinfo=ZONE))
+            roh = f"From: {von}\r\nTo: {an}\r\nSubject: {betreff}\r\nMessage-ID: {mid}\r\nDate: {datum}\r\n\r\nText {betreff}".encode()
             return {"roh": roh, "zeit": zeit(tag)}
         P = "Erika Beispiel <patientin@example.org>"
         self.ordner = {
@@ -3810,7 +3851,8 @@ class MailVerlauf(unittest.TestCase):
                    "mailbox": postfach, "context": lambda c, f, i: (None, ctx), "review_context": lambda *a: (None, ctx),
                    "fetch_message": lambda c, uid: (BytesParser(policy=policy.default).parsebytes(test.ordner[c.aktuell][uid]["roh"]), "x"),
                    "mailbody": lambda m: m.get_body(("plain",)).get_content(), "anhaenge": types.SimpleNamespace(names=lambda m: []),
-                   "appointments": types.SimpleNamespace(enabled=lambda: True, settings=lambda: {},
+                   "appointments": types.SimpleNamespace(enabled=lambda: True, settings=lambda: {}, own_text=A.own_text,
+                                                         reference_time=lambda ctx, zone, now: int(dt.datetime(2026, 12, 3, 10, 0, tzinfo=ZONE).timestamp()),
                                                          mail_status=lambda src, mid, betreff: "John: gebucht" if "[OK" in betreff else ""),
                    "print": lambda *a, **k: None}
         exec(compile(ast.Module(body=teile, type_ignores=[]), "desk.py", "exec"), self.ns)
@@ -3825,6 +3867,16 @@ class MailVerlauf(unittest.TestCase):
         self.assertEqual(zeilen[0]["when"], "Do 03.12.2026 10:00")
         with self.assertRaises(RuntimeError):
             self.ns["mail_trail"]("5-1", "alt")                                          # Mail inzwischen geändert
+
+    def test_j134_mails_der_letzten_vier_tage_ohne_die_geoeffnete(self):
+        lesen = lambda tage: self.ns["recent_texts"](*self.ns["mailbox"]().__enter__()[::2], "patientin@example.org", {"mid": "<m1@x>"}, days=tage)
+        # neueste zuerst, doppelte Mail einmal, ohne Spam, Entwürfe und fremde Adresse
+        vier = [t.strip() for t in lesen(4)]
+        self.assertEqual(len(vier), 2)
+        self.assertTrue(vier[0].startswith("Text Terminbest") and vier[1] == "Text Ihr Termin")
+        eins = [t.strip() for t in lesen(1)]                                                     # Eingang 03.12., 10:00
+        self.assertEqual(len(eins), 1)
+        self.assertTrue(eins[0].startswith("Text Terminbest"))
 
     def test_verlauf_mail_lesen_nur_mit_dieser_adresse(self):
         zeilen = self.ns["mail_trail"]("5-1", "r1")
