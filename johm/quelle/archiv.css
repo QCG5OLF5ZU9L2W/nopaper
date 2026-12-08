@@ -235,4 +235,20 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 .akte-text{flex:1 1 300px;min-width:0;overflow-wrap:anywhere}
 .akte-wer{flex:0 0 170px;font-size:13px}
 .akte-ref{border:0;background:transparent;padding:0;font:inherit;color:#1b6156;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+/* J136: Anruf-Tab */
+.anruf{display:flex;flex-direction:column;gap:10px;padding:0;border:0;background:transparent;align-self:stretch}
+.anruf-kopf{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.anruf-kopf label{display:flex;gap:8px;align-items:center;margin:0;font-weight:400}
+.anruf-kopf select{min-height:40px;padding:0 8px;border:1px solid #9aaea8;border-radius:6px;font:inherit}
+.anruf-band{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;border-radius:8px;padding:12px 16px}
+.anruf-band .rechts{margin-left:auto;font-size:14px}
+.anruf-band .anruf-name{font-size:18px;font-weight:700}
+.anruf-band .anruf-nummer{font-variant-numeric:tabular-nums}
+.anruf-band.gespraech{background:#1b6156;color:#fff}
+.anruf-band.aufgelegt{background:#e3e8e6;color:#163632}
+.anruf-band.klingelt{background:#fff8ee;color:#6b3d0b;border:1px solid #e3b878}
+.anruf-wahl{display:flex;flex-direction:column;gap:8px}
+.anruf-person{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;background:#fff;border:1px solid #dde4e1;border-radius:8px;padding:10px 14px}
+.anruf-person button{margin-left:auto;min-height:44px}
+.anruf-leer{margin:0;background:#fff;border:1px dashed #b7c3bf;border-radius:8px;padding:28px 20px;text-align:center;color:#415c55}
 

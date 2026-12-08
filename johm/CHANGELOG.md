@@ -40,6 +40,22 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Anruf-Tab** (J136, 2026-12-08): Archiv-Seite, die die Anrufe einer Nebenstelle verfolgt – beim Klingeln vorbereiten, Akte nur an der Nebenstelle, die annimmt; bleibt nach dem Auflegen stehen, im Hintergrund geleert; Auswahl bei geteilter Nummer.
 - **Doppeltermin mit Grund im Kalender** (J134, 2026-12-08): Hinter dem Haken „Doppeltermin“ steht der Vermerk als „Grund (in den Kalender)“; ist er leer, schlägt John ein Stichwort aus dem Mailverlauf der letzten vier Tage vor (wörtlicher Zusatz ohne Modell, sonst kurzer Aufruf des Sprachmodells, jedes Wort im Verlauf belegt). Der Grund steht wie bisher in beiden Hälften des Termins.
 
+## 0.10.121 (2026-12-08)
+
+Nur offline geprüft (Spiegel und Telefonanlage als Stellvertreter; im Browser mit erfundenen Daten). Zwischenspeicher
+der Seite: `?v=archiv-19`. Braucht die Kartei im Spiegel (0.10.120); der Anruf-Tab zusätzlich den Abschnitt `anruf` in
+`kalender.json` und `/etc/nopaper-mail/anruf-ami.pw` – ohne beides zeigt er „Telefonanlage nicht eingerichtet“.
+
+- **Ansicht „Akte“ (J135):** vierter Knopf in der Ansichtsleiste. Oben die Zeitachse der Kartei (neueste zuerst, nach
+  Monat, mit Archivdokumenten dazwischen), darunter Diagnosen und das Raster Bereiche × Jahre (neueste links,
+  umschaltbar auf Quartale); ein Klick filtert die Zeitachse. Einträge mit Verweis auf das Praxisarchiv zeigen beim
+  Darüberfahren die erste Seite des Dokuments, wenn es am selben Tag genau eines mit dieser Beschreibung gibt.
+  Neue Einstellungen `archiv.kartei_bereiche` und `archiv.kartei_archiv`.
+- **Anruf-Tab (J136):** `/johm/archiv/?anruf=21` verfolgt über die Asterisk-Schnittstelle der Telefonanlage (nur
+  lesend) die Anrufe der Nebenstelle 21. Beim Klingeln „Anruf klingelt“ ohne Namen und die Kartei wird vorbereitet;
+  nimmt diese Nebenstelle an, erscheint die Akte der anrufenden Person; nach dem Auflegen bleibt sie stehen; im
+  Hintergrund wird der Tab geleert. Bei geteilter Nummer eine Auswahl, bei unbekannter nur die Nummer.
+
 ## 0.10.120 (2026-12-08)
 
 Nur offline geprüft (Spiegel und Modell als Stellvertreter; im Browser mit erfundenen Daten). Zwischenspeicher der Seite:

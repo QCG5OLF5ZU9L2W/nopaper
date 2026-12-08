@@ -2,6 +2,12 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-19"><link rel="stylesheet" href="archiv.css?v=archiv-19"><script src="archiv.js?v=archiv-19" defer></script></head>
 <body><header><strong>John</strong><span>Archiv</span><a href="/johm/">Postfächer</a><a href="/">Zum Chat</a></header>
 <div class="seite">
+<section id="anruf" class="anruf" aria-label="Anruf" hidden>
+  <div class="anruf-kopf"><strong>Anruf-Tab</strong><label>Nebenstelle dieses Platzes <select id="anruf-neben"><option value="">bitte wählen</option></select></label><small id="anruf-anlage" class="dezent" aria-live="polite"></small></div>
+  <div id="anruf-band" class="anruf-band" role="status" aria-live="polite" hidden></div>
+  <div id="anruf-wahl" class="anruf-wahl" hidden></div>
+  <p id="anruf-leer" class="anruf-leer" hidden></p>
+</section>
 <section class="karte" aria-label="Person suchen">
   <div class="kopf"><h1>Person suchen</h1><small>Ein Feld für alles: Name, Vorname, Geburtsdatum (auch als Ziffern), patid_ext, Mailadresse. Mehrere Wortanfänge mit Leerzeichen oder Komma, z. B. „mus, e“.</small></div>
   <div class="suche">

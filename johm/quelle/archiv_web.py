@@ -19,6 +19,7 @@ from aiohttp import web
 import archiv
 import archiv_chat
 import archiv_kartei
+import anruf
 import versand
 
 ROOT = Path(__file__).parent
@@ -789,7 +790,9 @@ async def _kartei_holen(s, pid):
     """J133: Kartei der Person aus dem Spiegel in die Sitzung, einmal je Sitzung und Person (nur Arbeitsspeicher)."""
     k = s.kartei.get(pid)
     if k is None or k.get("fehlt") in ("NICHT_ERREICHBAR", "FEHLER"):
-        k = await asyncio.get_running_loop().run_in_executor(None, archiv_kartei.laden, pid)
+        k = anruf.zentrale().vorrat_holen(pid)              # J136 (4): beim Klingeln schon vorbereitet
+        if k is None:
+            k = await asyncio.get_running_loop().run_in_executor(None, archiv_kartei.laden, pid)
         if sitzungen().lebt(s):
             s.kartei[pid] = k
     return k
@@ -817,6 +820,37 @@ async def kartei_eintrag(req):
     if e is None:
         raise archiv.Fehler(404, "Diesen Kartei-Eintrag gibt es nicht.", "EINTRAG_FEHLT")
     return web.json_response(e, headers={"Cache-Control": "no-store"})
+
+
+async def anruf_einstellung(req):
+    """J136 (2): Nebenstellen für die Auswahl im Tab und ob die Anlage verbunden ist (keine Zugangsdaten)."""
+    cfg = anruf.einstellung()
+    return web.json_response({"eingerichtet": bool(cfg["host"] and cfg["benutzer"]), "verbunden": anruf.zentrale().verbunden,
+                              "nebenstellen": cfg["nebenstellen"]})
+
+
+async def anruf_strom(req):
+    """J136: Ereignisstrom (text/event-stream) für den Tab einer Nebenstelle – Zustand sofort, dann jede Änderung."""
+    n = req.query.get("n", "")
+    if not anruf.NEBENSTELLE.match(n):
+        raise archiv.Fehler(400, "Nebenstelle ungültig.", "NEBENSTELLE_UNGUELTIG")
+    z = anruf.zentrale()
+    res = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-store",
+                                      "X-Content-Type-Options": "nosniff", "X-Accel-Buffering": "no"})
+    await res.prepare(req)
+    q = z.abonnieren(n)
+    try:
+        while True:
+            try:
+                d = await asyncio.wait_for(q.get(), anruf.TAKT_S)
+                await res.write(("data: " + json.dumps(d, ensure_ascii=False) + "\n\n").encode())
+            except asyncio.TimeoutError:
+                await res.write(b": takt\n\n")
+    except (ConnectionResetError, asyncio.CancelledError):
+        pass
+    finally:
+        z.abbestellen(n, q)
+    return res
 
 
 async def akte(req):
@@ -950,6 +984,7 @@ async def zeitgeber(app):
 
 def attach(app):
     app.cleanup_ctx.append(zeitgeber)
+    app.cleanup_ctx.append(anruf.lauschen)      # J136
     app.router.add_get(PREFIX, heim)
     app.router.add_post(PREFIX + "/api/sitzung", sitzung_neu)
     app.router.add_post(PREFIX + "/api/leben", leben)
@@ -972,4 +1007,6 @@ def attach(app):
     app.router.add_post(PREFIX + "/api/kartei", kartei)
     app.router.add_post(PREFIX + "/api/kartei_eintrag", kartei_eintrag)
     app.router.add_post(PREFIX + "/api/akte", akte)
+    app.router.add_post(PREFIX + "/api/anruf_einstellung", anruf_einstellung)
+    app.router.add_get(PREFIX + "/api/anruf_strom", anruf_strom)
     app.router.add_get(PREFIX + "/{name:.*}", seite)

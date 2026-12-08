@@ -860,6 +860,111 @@ function akteDokZeile(d) {
     el("span", { class: "akte-wer dezent" }, "Archiv"));
 }
 
+// ------------------------------------------------------------ J136: Anruf-Tab (dieselbe Seite mit ?anruf=1)
+
+const ANRUF = { an: new URLSearchParams(location.search).has("anruf"), quelle: null, letzt: null, geleert: false };
+const ANRUF_LEER = {
+  ruhe: "Kein Gespräch. Nimmt dieser Platz einen Anruf an, erscheint hier die Akte der anrufenden Person. Suchen geht jederzeit.",
+  hintergrund: "Der Tab lag im Hintergrund und wurde geleert. Beim nächsten Anruf erscheint hier wieder die Akte.",
+  wahl: "Bitte zuerst die Nebenstelle dieses Platzes wählen."
+};
+
+// J136 (2): die Nebenstelle steht in der Adresse (?anruf=21) – als Lesezeichen gemerkt, nichts im Speicher des Browsers
+function anrufNebenGemerkt() { return new URLSearchParams(location.search).get("anruf") || ""; }
+function anrufNebenMerken(n) { history.replaceState(null, "", "?anruf=" + encodeURIComponent(n || "1")); }
+
+async function anrufStart() {
+  $("anruf").hidden = false;
+  document.title = "Anruf · John";
+  const kopf = document.querySelector("header span");
+  if (kopf) kopf.textContent = "Anruf";
+  let d = { eingerichtet: false, nebenstellen: [] };
+  try { d = await rufen("anruf_einstellung", {}); } catch (e) { $("anruf-anlage").textContent = e.message; }
+  const sel = $("anruf-neben");
+  sel.append(...d.nebenstellen.map((n) => el("option", { value: n.nummer }, n.nummer + (n.name ? " – " + n.name : ""))));
+  const gemerkt = anrufNebenGemerkt();
+  if (d.nebenstellen.some((n) => n.nummer === gemerkt)) sel.value = gemerkt;
+  $("anruf-anlage").textContent = d.eingerichtet ? "" : "Telefonanlage nicht eingerichtet.";
+  sel.addEventListener("change", () => { anrufNebenMerken(sel.value); anrufVerbinden(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) anrufLeeren("hintergrund"); });
+  anrufVerbinden();
+}
+
+function anrufVerbinden() {
+  if (ANRUF.quelle) { ANRUF.quelle.close(); ANRUF.quelle = null; }
+  const n = $("anruf-neben").value;
+  anrufBand(null);
+  if (!n) { anrufLeerText("wahl"); return; }
+  if (!S.person) anrufLeerText("ruhe");
+  ANRUF.quelle = new EventSource(API + "anruf_strom?n=" + encodeURIComponent(n));
+  ANRUF.quelle.onmessage = (ev) => { try { anrufZustand(JSON.parse(ev.data)); } catch (_) { /* unvollständig */ } };
+  ANRUF.quelle.onopen = () => { $("anruf-anlage").textContent = ""; };
+  ANRUF.quelle.onerror = () => { $("anruf-anlage").textContent = "Verbindung zu johm unterbrochen – wird erneut versucht."; };
+}
+
+function anrufLeerText(art) {
+  const p = $("anruf-leer");
+  p.textContent = ANRUF_LEER[art] || "";
+  p.hidden = !p.textContent || !!S.person;
+}
+
+function anrufLeeren(grund) {
+  // J136 (7): im Hintergrund wird die Seite geleert – Sitzung beenden (Arbeitsspeicher von johm frei), Anzeige leer
+  if (!S.person && !S.personen.length) { anrufLeerText(grund); return; }
+  abmelden();
+  S.person = null; S.personen = []; S.docs = []; S.akte = null; S.kartei = null; S.sel.clear();
+  akteLeeren(); chatLeerenAnzeige(); zeigeAuswahl(); zeigePersonen();
+  $("bereich").hidden = true;
+  $("gewaehlt").textContent = "Noch keine Person gewählt.";
+  $("anruf-wahl").hidden = true; anrufBand(null);
+  ANRUF.geleert = true;
+  anrufLeerText(grund);
+  sitzungAnlegen().catch(() => { /* beim nächsten Aufruf */ });
+}
+
+function anrufBand(d, text) {
+  const b = $("anruf-band");
+  if (!d) { b.hidden = true; b.replaceChildren(); return; }
+  b.className = "anruf-band " + d;
+  b.replaceChildren(...text);
+  b.hidden = false;
+}
+
+function anrufPerson(p) { return p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : ""); }
+
+function anrufZustand(d) {
+  $("anruf-anlage").textContent = d.anlage ? "Telefonanlage verbunden" : "Telefonanlage nicht verbunden";
+  const z = d.zustand, pers = d.personen || [], nr = d.nummer || "Nummer unterdrückt";
+  const neu = !ANRUF.letzt || ANRUF.letzt.zeit !== d.zeit;
+  ANRUF.letzt = d;
+  if (z === "klingelt") {
+    anrufBand("klingelt", [el("strong", {}, "Anruf klingelt"), el("span", {}, "Akte wird vorbereitet – sie erscheint an dem Platz, der abnimmt")]);
+    if (!S.person) anrufLeerText("ruhe");
+    return;
+  }
+  if (z === "gespraech" || z === "aufgelegt") {
+    const seit = (d.seit || "").slice(11, 16);
+    anrufBand(z === "gespraech" ? "gespraech" : "aufgelegt", [
+      el("strong", {}, z === "gespraech" ? "Im Gespräch" : "Aufgelegt"),
+      el("span", { class: "anruf-name" }, pers.length === 1 ? anrufPerson(pers[0]) : pers.length > 1 ? pers.length + " Personen mit dieser Nummer" : "Nummer nicht im Spiegel"),
+      el("span", { class: "anruf-nummer" }, nr),
+      el("span", { class: "rechts" }, z === "gespraech" ? "seit " + seit + " · angenommen an " + d.nebenstelle : "Akte bleibt bis zum nächsten Anruf")]);
+    if (z === "gespraech" && neu) {
+      ANRUF.geleert = false;
+      const w = $("anruf-wahl");
+      w.hidden = pers.length < 2;
+      w.replaceChildren(...(pers.length > 1 ? pers.map((p) => el("div", { class: "anruf-person" },
+        el("strong", {}, anrufPerson(p)), el("span", { class: "dezent" }, p.besuch ? "letzter Besuch " + p.besuch : ""),
+        el("button", { type: "button", onclick: () => { w.hidden = true; waehlen(p); ansichtSetzen("akte"); } }, "Akte öffnen"))) : []));
+      if (pers.length === 1) { $("anruf-leer").hidden = true; waehlen(pers[0]); ansichtSetzen("akte"); }
+      else { $("anruf-leer").hidden = true; if (!pers.length) $("q").focus(); }
+    }
+    return;
+  }
+  anrufBand(null);
+  if (!S.person) anrufLeerText(ANRUF.geleert ? "hintergrund" : "ruhe");
+}
+
 // ------------------------------------------------------------ Tastatur auf der Seite (J127 (38 k))
 
 function kachelFokus(schritt, zeilenweise) {
@@ -1253,6 +1358,7 @@ document.addEventListener("DOMContentLoaded", () => {
     S.vdMailNr = (S.vdMailNr || 0) + 1; S.vdGriff = ""; $("vd-an").value = ""; $("vd-mail-status").textContent = ""; });
   zeigeAuswahl();
   sitzungAnlegen().then(arten).catch((e) => status(e.message));
+  if (ANRUF.an) anrufStart();     // J136
   setInterval(lebenszeichen, 30000);
   window.addEventListener("pagehide", abmelden);
   // (38 g): Klick links/rechts blättert, Mitte zoomt, Mausrad zoomt, Wischen blättert
