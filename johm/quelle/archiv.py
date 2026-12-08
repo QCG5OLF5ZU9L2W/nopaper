@@ -795,28 +795,54 @@ def ocr_plan(daten):
 
 def _ocr_pdf_seite(daten, i):
     png = _pdf_seite(daten, i, dpi=300, grau=True)
-    return ocr(png) if png else ""
+    return ocr_roh(png) if png else ""
 
 
 def _ocr_bild(bild):
     aus = io.BytesIO()
     bild.convert("L").save(aus, "PNG")
-    return ocr(aus.getvalue())
+    return ocr_roh(aus.getvalue())
 
 
-def ocr(png):
+def ocr_roh(png):
     """Text einer Seite mit Tesseract (deu), von stdin nach stdout; ein Thread je Aufruf, die Parallelität kommt von
-    außen. "" bei Fehlern."""
+    außen. "" bei Fehlern. J132: Schreibweise wie erkannt (für den Chat); `ocr` klein für die Suche."""
     try:
         r = subprocess.run(["tesseract", "stdin", "stdout", "-l", "deu", "--psm", "3"], input=png, capture_output=True,
                            timeout=180, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
     except Exception as e:
         print("Archiv: Texterkennung nicht möglich " + type(e).__name__, flush=True)
         return ""
-    return " ".join(r.stdout.decode("utf-8", "replace").split()).lower() if r.returncode == 0 else ""
+    return " ".join(r.stdout.decode("utf-8", "replace").split()) if r.returncode == 0 else ""
+
+
+def ocr(png):
+    return ocr_roh(png).lower()
 
 
 # ---------------------------------------------------------------- Sitzung der Seite (J127 (22)–(27))
+
+def seiten_text(daten):
+    """J132: Text je Seite in der Schreibweise des Dokuments (PDF mit Textschicht: Seiten über den Seitenvorschub von
+    pdftotext; Text und Word: eine Seite); [] für Scans und Bilder. Nur im Arbeitsspeicher."""
+    art = art_erkennen(daten)
+    if art == "text":
+        return [" ".join(text_lesen(daten[:4 << 20]).split())]
+    if art == "docx":
+        return [" ".join(docx_text(daten).split())]
+    if art != "pdf":
+        return []
+    try:
+        r = subprocess.run(["pdftotext", "-q", "-enc", "UTF-8", "fd://0", "-"], input=daten, capture_output=True, timeout=60)
+    except Exception:
+        return []
+    if r.returncode != 0:
+        return []
+    seiten = r.stdout[:4 << 20].decode("utf-8", "replace").split("\f")
+    if seiten and not seiten[-1].strip():
+        seiten = seiten[:-1]
+    return [" ".join(s.split()) for s in seiten]
+
 
 def volltext(daten, typ):
     """J127 (24): Text einer PDF mit Textschicht, Ein- und Ausgabe über Pipes; "" für Scans und andere Typen."""
@@ -844,6 +870,8 @@ class Sitzung:
         self.dateien = {}     # kennung -> (typ, bytes)
         self.vorschauen = {}  # (kennung, groesse) -> png
         self.texte = {}       # kennung -> kleingeschriebener Volltext ("" = keine Textschicht)
+        self.seiten = {}      # J132: kennung -> [Text je Seite, Schreibweise des Dokuments]
+        self.chats = {}       # J132: pid -> [(Frage, Antwort)] des Chats, nur im Arbeitsspeicher
         self.anzeigen = {}    # kennung -> PDF für „Ansehen“ (J127 (28))
         self.unlesbar = set() # kennungen, die kein Leser öffnet (J127 (32)): nicht erneut versuchen
         self.alias = {}       # J127 (34): Kennung der Seite -> aktuell gültige Kennung des Dienstes
@@ -869,7 +897,8 @@ class Sitzung:
     def groesse(self):
         # Momentaufnahmen: Hintergrund-Threads legen gleichzeitig ab (J127 (31)).
         return (sum(len(d) for _t, d in list(self.dateien.values())) + sum(len(b) for b in list(self.vorschauen.values()))
-                + sum(len(t) for t in list(self.texte.values())) + sum(len(a) for a in list(self.anzeigen.values())))
+                + sum(len(t) for t in list(self.texte.values())) + sum(len(a) for a in list(self.anzeigen.values()))
+                + sum(len(x) for v in list(self.seiten.values()) for x in v))
 
 
 class Sitzungen:
@@ -948,7 +977,7 @@ class Sitzungen:
         n, b = len(s.dateien), s.groesse()
         p = len(s.personen)
         s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear(); s.alias.clear(); s.generation.clear(); s.archiv_fehler.clear()
-        s.hashes.clear(); s.aenderung.clear()
+        s.hashes.clear(); s.aenderung.clear(); s.seiten.clear(); s.chats.clear()
         s.personen.clear(); s.holen.clear()
         print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
 
@@ -1006,6 +1035,7 @@ def vorberechnen(sitzungen, s, k, daten, groessen=(360, 1100), mit_pdf=True):
         s.merke(k)
         if not s.texte.get(k):
             s.texte[k] = volltext(pdf, "application/pdf")
+            s.seiten[k] = seiten_text(pdf)
     elif art not in ("pdf",) and art not in KEIN_BILD:
         pdf = anzeige_pdf(daten)
         if pdf is None:

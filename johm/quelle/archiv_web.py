@@ -8,6 +8,7 @@ Archiv-Dienstes sieht er nie, die patid_ext steht nie in einer URL (J127 (4)).
 J127 (22)–(27): Jede offene Seite hat eine Sitzung. Solange sie lebt, liegen Listen, Dateien, Vorschauen und Volltext
 der gewählten Personen im Arbeitsspeicher dieses Dienstes; beim Verlassen der Seite wird alles verworfen."""
 import asyncio
+import json
 import concurrent.futures
 import os
 import time
@@ -16,6 +17,7 @@ from pathlib import Path
 from aiohttp import web
 
 import archiv
+import archiv_chat
 import versand
 
 ROOT = Path(__file__).parent
@@ -255,8 +257,10 @@ async def vorab_holen(s, pid, liste):
             text = s.texte.get(k)
             if text is None:
                 text = await asyncio.to_thread(archiv.volltext, daten, typ)
+                seiten = await asyncio.to_thread(archiv.seiten_text, daten) if len(text) >= 40 else []
                 if sitzungen().lebt(s):
                     s.texte[k] = text
+                    s.seiten[k] = seiten                       # J132
             gesamt[0] += 1
             gesamt[1] += len(daten)
             geholt.append((k, daten, text))
@@ -319,7 +323,8 @@ async def texterkennung(s, k, daten, stand):
 
     texte = await asyncio.gather(*(eine(a) for a in plan))
     if sitzungen().lebt(s):
-        s.texte[k] = " ".join(t for t in texte if t)
+        s.texte[k] = " ".join(t for t in texte if t).lower()
+        s.seiten[k] = [t or "" for t in texte]                  # J132: Seiten wie erkannt
     archiv.protokoll("texterkennung", len(plan), len(daten), beginn)
 
 
@@ -747,6 +752,119 @@ async def abholschein(req):
                               "qr": qr})
 
 
+# ---------------------------------------------------------------- J132: Chat über das Archiv einer Person
+
+def chat_einstellung():
+    """Modell und Seiten je Frage aus dem Abschnitt `archiv` (Vorgaben: Modell von johm, 12). Der Kontext ist fest
+    32768 (J19), damit Ollama das Modell nicht neu lädt."""
+    try:
+        cfg = archiv.appointments.settings().get("archiv") or {}
+    except Exception:
+        cfg = {}
+    import mail
+    modell = str(cfg.get("chat_modell") or getattr(mail, "MODEL", "qwen3.8:27b"))
+    try:
+        seiten = max(1, min(int(cfg.get("chat_seiten") or archiv_chat.SEITEN), 40))
+    except (TypeError, ValueError):
+        seiten = archiv_chat.SEITEN
+    return getattr(mail, "API", "http://127.0.0.1:11435"), modell, seiten
+
+
+def chat_sperre():
+    """Eine Frage nach der anderen am Modell (die Grafikkarte teilt sich John mit Mail und Texterkennung)."""
+    if ZUSTAND.get("chat") is None:
+        ZUSTAND["chat"] = asyncio.Semaphore(1)
+    return ZUSTAND["chat"]
+
+
+def _chat_person(s, p):
+    pid = str(p.get("patient", ""))
+    if pid not in s.personen or not archiv.PID.match(pid):
+        raise archiv.Fehler(400, "Person ungültig. Bitte die Seite neu laden.", "PERSON_UNGUELTIG")
+    return pid
+
+
+async def chat(req):
+    """J132: Frage zur gewählten Person; Antwort als Strom (eine JSON-Zeile je Stück), Verlauf nur in der Sitzung."""
+    beginn = time.monotonic()
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = _chat_person(s, p)
+    frage = " ".join(str(p.get("frage") or "").split())[:archiv_chat.FRAGE_MAX]
+    if not frage:
+        raise archiv.Fehler(400, "Bitte eine Frage eingeben.", "FRAGE_LEER")
+    api, modell, seiten = chat_einstellung()
+    doks, auszuege = archiv_chat.auswahl(s, pid, frage, seiten=seiten,
+                                         zeichen=archiv_chat.ZEICHEN_GESAMT)
+    verlauf = list(s.chats.get(pid) or [])
+    botschaften = archiv_chat.nachrichten(s, pid, frage, doks, auszuege, verlauf)
+    stand = s.holen.get(pid) or {}
+    erkennung = not stand.get("fertig") or stand.get("erkannt", 0) < stand.get("seiten", 0)
+    res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store",
+                                      "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
+    await res.prepare(req)
+
+    async def zeile(obj):
+        await res.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    await zeile({"art": "start", "quellen": archiv_chat.quellen(s, doks), "erkennung": erkennung,
+                 "seiten": len(auszuege), "hinweis": archiv_chat.HINWEIS})
+    loop = asyncio.get_running_loop()
+    schlange = asyncio.Queue()
+    ENDE = object()
+
+    def arbeiten():
+        try:
+            for stueck in archiv_chat.strom(api, modell, botschaften):
+                if not sitzungen().lebt(s):
+                    break
+                loop.call_soon_threadsafe(schlange.put_nowait, stueck)
+        except Exception as e:
+            loop.call_soon_threadsafe(schlange.put_nowait, e)
+        finally:
+            loop.call_soon_threadsafe(schlange.put_nowait, ENDE)
+
+    antwort, fehler = [], None
+    async with chat_sperre():
+        loop.run_in_executor(None, arbeiten)
+        while True:
+            x = await schlange.get()
+            if x is ENDE:
+                break
+            if isinstance(x, Exception):
+                fehler = type(x).__name__
+                continue
+            antwort.append(x)
+            try:
+                await zeile({"art": "text", "t": x})
+            except (ConnectionResetError, RuntimeError):
+                fehler = "ABGEBROCHEN"
+    text = "".join(antwort).strip()
+    if fehler and fehler != "ABGEBROCHEN":
+        try:
+            await zeile({"art": "fehler", "text": "John ist gerade nicht erreichbar (Modell). Bitte gleich noch einmal fragen."})
+        except (ConnectionResetError, RuntimeError):
+            pass
+    if text and sitzungen().lebt(s):
+        gemerkt = s.chats.setdefault(pid, [])
+        gemerkt.append((frage, text))
+        del gemerkt[:-20]
+    archiv_chat.protokoll("frage", len(auszuege), sum(len(a["text"]) for a in auszuege), beginn, fehler or "")
+    try:
+        await zeile({"art": "ende"})
+        await res.write_eof()
+    except (ConnectionResetError, RuntimeError):
+        pass
+    return res
+
+
+async def chat_leeren(req):
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    s.chats.pop(_chat_person(s, p), None)
+    return web.json_response({"ok": True})
+
+
 async def zeitgeber(app):
     """J127 (25), (26): unabhängig von Anfragen alle 15 s abgelaufene Sitzungen verwerfen; beim Beenden alle."""
     async def lauf():
@@ -786,4 +904,6 @@ def attach(app):
     app.router.add_post(PREFIX + "/api/versand_mail_vorschlag", versand_mail_vorschlag)
     app.router.add_post(PREFIX + "/api/versand_mail", versand_mail)
     app.router.add_post(PREFIX + "/api/abholschein", abholschein)
+    app.router.add_post(PREFIX + "/api/chat", chat)
+    app.router.add_post(PREFIX + "/api/chat_leeren", chat_leeren)
     app.router.add_get(PREFIX + "/{name:.*}", seite)
