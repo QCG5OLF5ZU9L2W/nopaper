@@ -177,10 +177,34 @@ def vp_fingerprint(ev):
     return hashlib.sha256(json.dumps([str(ev.get("X-JOHM-CODE","")),str(ev.get("UID","")),str(ev.get("DTSTART").to_ical() if ev.get("DTSTART") is not None and hasattr(ev.get("DTSTART"),"to_ical") else ev.get("DTSTART")),
                                       f.get("name",""),f.get("vorname","")]).encode()).hexdigest()
 
+# J137: the name in the calendar is always "Nachname, Vorname". A name prefix belongs to the last name, a title goes.
+NAME_PREFIXES={"von","van","de","zu","vom","zur","ten","ter","der","den"}
+NAME_TITLES=re.compile(r"(?i)^(?:dr|prof|med|dipl|ing|rer|nat|phil|jur|dent|mag|frau|herr|fr|hr)\.?$")
+
 def vp_split(person):
-    """VisitPlan reads the last word as the name, the words before as the first name."""
-    words=str(person or "").split()
-    return (words[-1],(" ".join(words[:-1]))) if words else ("","")
+    """J137 (3): (last name with prefix, first name). "Nachname, Vorname" when a comma is there; otherwise the last word,
+    with the prefix words in front of it, is the last name and the words before are the first name. Titles are dropped."""
+    text=" ".join(str(person or "").split())
+    clean=lambda part:[w for w in part.split() if not NAME_TITLES.match(w)]
+    if "," in text:
+        last,first=text.split(",",1)
+        return " ".join(clean(last))," ".join(clean(first))
+    words=clean(text)
+    if not words:return ("","")
+    i=len(words)-1
+    while i>0 and words[i-1].casefold() in NAME_PREFIXES:i-=1
+    return " ".join(words[i:])," ".join(words[:i])
+
+def calendar_name(person):
+    """J137 (1): "Nachname, Vorname" (or the last name alone); a mail address or nothing stays as it is."""
+    text=" ".join(str(person or "").split())
+    if not text or "@" in text:return text
+    last,first=vp_split(text)
+    return last+(", "+first if first else "") if last else text
+
+def title_names(title,name):
+    """J137: the titles an entry John booked may carry: "Nachname, Vorname", or the name as typed (written before)."""
+    return {norm(title+" "+calendar_name(name)),norm(title+" "+str(name or ""))}
 
 def keep_note(text,add=""):
     """J36: the note of a slot without VisitPlan's "Reserviert bis …", plus a note that is not in it yet."""
@@ -197,7 +221,7 @@ def vp_fill(ev,name,first,extra,note):
     for k in ("DESCRIPTION","SUMMARY","X-VISITPLAN-STATE")+VP_PERSON:ev.pop(k,None)
     ev.add("DESCRIPTION",ev_desc)
     ev.add("X-VISITPLAN-STATE","booked")
-    ev.add("SUMMARY",(code+": "+" ".join(v for v in (first,name) if v)).strip()+("; "+note if note else ""))
+    ev.add("SUMMARY",(code+": "+(name+(", "+first if first else "") if name else first)).strip()+("; "+note if note else ""))
     for key,prop in (("name","X-VISITPLAN-PERSON"),("vorname","X-VISITPLAN-FIRSTNAME"),("email","X-VISITPLAN-EMAIL"),("telefon","X-VISITPLAN-PHONE"),("anmerkung","X-VISITPLAN-NOTE")):
         if values.get(key):ev.add(prop,values[key])
     ev.add("X-VISITPLAN-SMS","1" if values.get("sms")=="ja" else "0")
@@ -780,10 +804,10 @@ class DAV:
         tag=headers.get("ETag","")
         if not tag.startswith('"'):return False
         cal=Calendar.from_ical(raw)
-        expected=norm(slot["title"]+" "+name)
+        expected=title_names(slot["title"],name)
         for ev in cal.walk("VEVENT"):
             if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE"):continue
-            if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY",""))!=expected:continue
+            if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY","")) not in expected:continue
             if dry:return True
             if is_vp(ev):vp_clear(ev,(name+", " if name else "")+"Absage per Mail")
             else:
@@ -808,11 +832,11 @@ class DAV:
         tag=headers.get("ETag","")
         if not tag.startswith('"'):return "changed"
         cal=Calendar.from_ical(raw)
-        expected=norm(slot["title"]+" "+name)
+        expected=title_names(slot["title"],name)
         digits=lambda v:re.sub(r"\D","",str(v or ""))
         for ev in cal.walk("VEVENT"):
             if any(k in ev for k in ("RRULE","RDATE")) or ev.get("X-JOHM-CODE"):continue
-            if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY",""))!=expected:continue
+            if interval(ev,self.zone)!=(slot["start"],slot["end"]) or norm(ev.get("SUMMARY","")) not in expected:continue
             if is_vp(ev):
                 f=vp_fields(ev.get("DESCRIPTION",""))
                 if fill and digits(f.get("telefon")):return "had"
@@ -1058,13 +1082,15 @@ class DAV:
             self.unmark(ev)
             ev.add("X-JOHM-ORIGINAL",title)
             ev.add("X-JOHM-CODE",code)
-            ev.pop("SUMMARY",None);ev.add("SUMMARY",f"RESERVIERT für {name or code} · bis {until} · {title}")
+            person,_,rest=str(name or "").partition(" · ")
+            shown=calendar_name(person)+(" · "+rest if rest else "") if person else ""
+            ev.pop("SUMMARY",None);ev.add("SUMMARY",f"RESERVIERT für {shown or code} · bis {until} · {title}")
         else:
             if str(ev.get("X-JOHM-CODE",""))!=code or fingerprint()!=expected:
                 raise ValueError("Reservierung manuell geändert. Bitte prüfen.")
             title=str(ev.pop("X-JOHM-ORIGINAL"))
             ev.pop("X-JOHM-CODE")
-            ev.pop("SUMMARY",None);ev.add("SUMMARY",title if action=="release" else f"{title} {name}")
+            ev.pop("SUMMARY",None);ev.add("SUMMARY",title if action=="release" else f"{title} {calendar_name(name)}")
             if action=="book":
                 desc=str(ev.get("DESCRIPTION",""))
                 # J72: the address the offer went to, so a cancellation by mail finds the appointment by it.

@@ -39,6 +39,36 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Ansicht „Akte“** (J135, 2026-12-08): vierte Ansicht auf `/johm/archiv/` – Suchzeile, Zeitachse der Kartei, darunter Diagnosen und Raster (Bereiche × Jahre, neueste links, Klick filtert), ganz unten Dokumente mit Chat; Vorschau bei Verweisen auf das Praxisarchiv vorerst über gleichen Tag und gleiche Beschreibung.
 - **Anruf-Tab** (J136, 2026-12-08): Archiv-Seite, die die Anrufe einer Nebenstelle verfolgt – beim Klingeln vorbereiten, Akte nur an der Nebenstelle, die annimmt; bleibt nach dem Auflegen stehen, im Hintergrund geleert; Auswahl bei geteilter Nummer.
 - **Doppeltermin mit Grund im Kalender** (J134, 2026-12-08): Hinter dem Haken „Doppeltermin“ steht der Vermerk als „Grund (in den Kalender)“; ist er leer, schlägt John ein Stichwort aus dem Mailverlauf der letzten vier Tage vor (wörtlicher Zusatz ohne Modell, sonst kurzer Aufruf des Sprachmodells, jedes Wort im Verlauf belegt). Der Grund steht wie bisher in beiden Hälften des Termins.
+- **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
+
+## 0.10.123 (2026-12-08)
+
+J137 gebaut. Nur offline geprüft (erfundene Daten).
+
+- **Name im Kalender immer „Nachname, Vorname“ (J137):** VisitPlan-Titel `Code: Nachname, Vorname; Vermerk`, die
+  VisitPlan-Felder getrennt; in Raster-Kalendern „RESERVIERT für Nachname, Vorname · …“ und beim Buchen „Titel
+  Nachname, Vorname“. `vp_split` nimmt ein Komma als „Nachname, Vorname“, sonst das letzte Wort samt Namensvorsatz (von,
+  van, de, zu, vom, zur, ten, ter, der, den) als Nachnamen; Titel (Dr., Prof., med. …) entfallen. Gilt auch beim Chat-
+  Eintrag und beim Nachtragen von Telefon und SMS.
+- **Spiegel zuerst:** Ist die Absenderin im Spiegel sicher erkannt und der Wunsch für sie selbst, kommt der Name mit
+  Namensvorsatz aus dem Spiegel (`stamm.calendar_name`); er steht im Angebot (`cal_name`) und gilt beim Reservieren,
+  beim Buchen beider Hälften und beim Nachtragen. Für eine andere Person (Tochter …) oder ohne sicheren Treffer: der
+  Name aus der Mail. Das Protokoll nennt nur `Kalendername: quelle=spiegel|mail`.
+- **Suche nach dem Namen** findet weiter jede Reihenfolge (ganze Wörter im Titel); Kontaktdaten und Absage erkennen
+  einen gebuchten Eintrag in alter und neuer Form.
+
+## 0.10.122 (2026-12-08)
+
+J134 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher der Seite: `?v=runden-6`.
+
+- **Grund eines Doppeltermins im Kalender (J134):** Ist ein Wunsch ein Doppeltermin, steht der Vermerk im Termin in
+  einer Zeile mit dem Haken: „☐ Doppeltermin  Grund: …“ (Vorgabe des Verantwortlichen: „einfach in eine zeile,
+  doppeltermin reicht grund: … nen mouse hover gibt details raus“); Erklärungen nur im Tooltip. Sonst bleibt er, wo er war. Ist das Feld leer, holt die Seite einen
+  Vorschlag (`double-reason`): ein wörtlicher Zusatz aus der Mail ohne Modell, sonst ein Stichwort des Sprachmodells aus
+  der geöffneten Mail und den Mails von und an dieselbe Adresse der letzten vier Tage vor ihrem Eingang (alle Ordner wie
+  J106, höchstens zehn Mails, 6.000 Zeichen). Jedes Wort muss im Verlauf stehen; Namen, Ziffern und mehr als drei Wörter
+  oder 40 Zeichen werden verworfen (`DOPPEL_GRUND_OHNE_BELEG`). Die Plätze erscheinen sofort, das Feld füllt sich nach.
+  Was die MFA tippt, bleibt beim Umschalten des Hakens stehen; ein Vorschlag von John verschwindet ohne Haken.
 
 ## 0.10.121 (2026-12-08)
 
