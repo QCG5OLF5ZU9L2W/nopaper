@@ -194,6 +194,11 @@ async def dokumente(req):
     von, bis = str(p.get("von") or ""), str(p.get("bis") or "")
     schluessel = (pid, tuple(codes), von, bis)
     liste = s.listen.get(schluessel)
+    stand = s.holen.get(pid) or {}
+    if liste is not None and stand.get("dienst_weg") and stand.get("fertig"):
+        # J127 (46 b): „Erneut versuchen“ nach einem Ausfall – die fehlenden Dateien noch einmal holen
+        stand["dienst_weg"] = False
+        asyncio.get_running_loop().create_task(vorab_holen(s, pid, liste))
     if liste is None:
         liste = await asyncio.to_thread(archiv.dokumente, pid, codes, von, bis)
         if not sitzungen().lebt(s):
@@ -231,8 +236,14 @@ async def vorab_holen(s, pid, liste):
                     if k in s.dateien:
                         typ, daten = s.dateien[k]
                     else:
+                        if stand.get("dienst_weg"):
+                            return              # J127 (46 c): Dienst weg – nicht jede Datei einzeln warten lassen
                         try:
                             typ, daten = await holen(s, k)
+                        except archiv.Fehler as f:
+                            if f.code == "NICHT_ERREICHBAR":
+                                stand["dienst_weg"] = True
+                            return
                         except Exception:
                             return
             if not sitzungen().lebt(s):
