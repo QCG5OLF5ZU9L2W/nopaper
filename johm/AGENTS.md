@@ -347,8 +347,10 @@ auch lange Ziffernfolgen (Telefon, volles Datum).
 `appointments.double_reason` und `reason_backed` (Beleg: jedes Wort ohne „und“, „mit“, „+“ als Wortstamm im Verlauf ohne
 Leer- und Bindestriche, damit „Brustultraschall“ auch „Brust-Ultraschall“ findet; keine Ziffern, kein „@“, kein Teil
 eines Namens von Absenderin oder Kartei-Person), `desk.recent_texts` (eigener Text jeder Mail, ohne die geöffnete) und
-`desk.double_reason`, Aktion `double-reason`. Oberfläche: das bestehende Vermerkfeld wandert bei einem Doppeltermin hinter
-den Haken; je Mail merkt sich die Seite den Vorschlag (ein Aufruf je Wunsch) und den Text der MFA. Ist das Feld durch einen Zusatz
+`desk.double_reason`, Aktion `double-reason`. Oberfläche: das bestehende Vermerkfeld steht bei einem Doppeltermin in einer
+Zeile mit dem Haken, kurz „Doppeltermin“ und „Grund:“; die Erklärungen stehen im Tooltip (Vorgabe vom selben Tag: „einfach
+in eine zeile, doppeltermin reicht grund: damit wird das auf wesentliches eingedampft. nen mouse hover gibt details
+raus.“); je Mail merkt sich die Seite den Vorschlag (ein Aufruf je Wunsch) und den Text der MFA. Ist das Feld durch einen Zusatz
 aus der Mail schon gefüllt (J36), ruft die Seite nichts auf. Keine Abweichung vom Text. Gemessen ist nichts; die Dauer steht im Protokoll
 („Doppeltermin-Grund: Verlauf n Mails · ms“).
 

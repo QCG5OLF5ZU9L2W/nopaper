@@ -40,10 +40,11 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 
 ## 0.10.121 (2026-12-08)
 
-J134 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher der Seite: `?v=runden-5`.
+J134 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher der Seite: `?v=runden-6`.
 
-- **Grund eines Doppeltermins im Kalender (J134):** Ist ein Wunsch ein Doppeltermin, steht der Vermerk im Termin direkt
-  hinter dem Haken als „Grund (in den Kalender)“; sonst bleibt er, wo er war. Ist das Feld leer, holt die Seite einen
+- **Grund eines Doppeltermins im Kalender (J134):** Ist ein Wunsch ein Doppeltermin, steht der Vermerk im Termin in
+  einer Zeile mit dem Haken: „☐ Doppeltermin  Grund: …“ (Vorgabe des Verantwortlichen: „einfach in eine zeile,
+  doppeltermin reicht grund: … nen mouse hover gibt details raus“); Erklärungen nur im Tooltip. Sonst bleibt er, wo er war. Ist das Feld leer, holt die Seite einen
   Vorschlag (`double-reason`): ein wörtlicher Zusatz aus der Mail ohne Modell, sonst ein Stichwort des Sprachmodells aus
   der geöffneten Mail und den Mails von und an dieselbe Adresse der letzten vier Tage vor ihrem Eingang (alle Ordner wie
   J106, höchstens zehn Mails, 6.000 Zeichen). Jedes Wort muss im Verlauf stehen; Namen, Ziffern und mehr als drei Wörter

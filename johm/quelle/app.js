@@ -582,11 +582,13 @@ async function loadCalendar(source,days,override,double){
       if(w.action!=="absagen"&&w.action!=="verspaetet"&&w.kind!=="manuell"){
         const dl=document.createElement("label"),db=document.createElement("input");
         db.type="checkbox";db.checked=!!w.double;dl.className="hint";
-        dl.append(db," Doppeltermin (zwei Plätze hintereinander, gleicher Behandler)");
+        dl.append(db," Doppeltermin");dl.title="Zwei Plätze direkt hintereinander beim selben Behandler";
         db.onchange=()=>{const d=Object.assign({},calDouble||{});d[index]=db.checked;loadCalendar(source,Number(el("caldays").value)||undefined,calOverride,d);};
         // J134 (1): with a double appointment the note sits right behind the box as the reason for the calendar.
+        // J134: one line "Doppeltermin  Grund: …"; the details are in the hover text.
+        const row=document.createElement("div");row.className="hint doublerow";
         const reasonSlot=document.createElement("span");reasonSlot.className="reason";
-        section.append(dl,reasonSlot);w._reasonSlot=reasonSlot;
+        row.append(dl,reasonSlot);section.append(row);w._reasonSlot=reasonSlot;
       }
       if(w.action==="absagen"){section.append(cancelView(w,index,source));el("wishes").append(section);return;}
       if(w.action==="verspaetet"){section.append(lateView(w,index,source));el("wishes").append(section);return;}
@@ -630,7 +632,7 @@ async function loadCalendar(source,days,override,double){
         const extra=document.createElement("input");extra.value=calNotes[index]!==undefined?calNotes[index]:(w.note||"");extra.maxLength=120;extra.className="extra";
         extra.placeholder="Vermerk im Termin (z. B. Zusatzleistung)";extra.setAttribute("aria-label","Vermerk im Termin");
         extra.title=(w.extras||[]).length?"Aus der Mail: "+w.extras.map(x=>"„"+x.quote+"“").join(", "):"";
-        extra.oninput=()=>{calNotes[index]=extra.value;delete extra.dataset.john;for(const pick of picks.values())if(pick.index===index)pick.note=extra.value.trim();};
+        extra.oninput=()=>{calNotes[index]=extra.value;if(extra.dataset.john){delete extra.dataset.john;extra.title="";}for(const pick of picks.values())if(pick.index===index)pick.note=extra.value.trim();};
         // J51: the offer asks "and gladly earlier" next to each appointment; staff can switch it off.
         const nrBox=document.createElement("input");nrBox.type="checkbox";nrBox.checked=true;
         const nrLabel=document.createElement("label");nrLabel.className="hint";nrLabel.append(nrBox," Im Angebot fragen: „und gern früher, falls etwas frei wird“");
@@ -773,8 +775,9 @@ async function loadCalendar(source,days,override,double){
           const extraLabel=document.createElement("label");extraLabel.className="hint";
           if(w.double&&w._reasonSlot){
             // J134: one field; empty → John suggests a keyword from the mail history, staff may change or clear it.
-            extra.placeholder="Grund (z. B. Zusatzuntersuchung)";extra.setAttribute("aria-label","Grund des Doppeltermins (in den Kalender)");
-            extraLabel.append(" Grund (in den Kalender) ",extra);w._reasonSlot.append(extraLabel);section.append(name,nrLabel);
+            extra.placeholder="z. B. Zusatzuntersuchung";extra.setAttribute("aria-label","Grund des Doppeltermins (in den Kalender)");
+            extraLabel.title="Steht im Kalender in beiden Hälften: „…; Grund · Doppeltermin 1/2“ und „2/2“";
+            extraLabel.className="";extraLabel.append("Grund: ",extra);w._reasonSlot.append(extraLabel);section.append(name,nrLabel);
             const fill=reason=>{
               if(!reason||extra.value.trim()||calNotes[index]!==undefined||version!==calRequest||item!==source)return;
               extra.value=reason;extra.dataset.john="1";extra.title="Vorschlag von John aus dem Mailverlauf – bitte prüfen";
@@ -783,7 +786,7 @@ async function loadCalendar(source,days,override,double){
             if(!extra.value.trim()&&calNotes[index]===undefined){
               if(calReasons[index]!==undefined)fill(calReasons[index]);
               else{
-                const hint=document.createElement("small");hint.className="hint";hint.textContent=" John sucht einen Grund …";extraLabel.append(hint);
+                const hint=document.createElement("small");hint.className="hint";hint.textContent=" John sucht …";hint.title="John sucht einen Grund im Mailverlauf der letzten vier Tage";extraLabel.append(hint);
                 api("double-reason",{id:source.id,revision:source.revision,extras:w.extras||[]})
                   .then(r=>{calReasons[index]=(r&&r.reason)||"";hint.remove();fill(calReasons[index]);})
                   .catch(()=>{hint.remove();});
