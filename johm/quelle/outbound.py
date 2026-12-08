@@ -53,7 +53,7 @@ def move_original(c, valid, uid, target):
         raise ValueError("Die Eingangsmail liegt weiterhin im Posteingang. Bitte die Ablage prüfen.")
 
 
-def submit(c, cfg, folder, item, revision, text, password, context, review_context, Conflict, picks=None, waitlist=None):
+def submit(c, cfg, folder, item, revision, text, password, context, review_context, Conflict, picks=None, waitlist=None, check=None):
     from mail import reply_address, FAX_ADDRESS
     is_new = item.startswith("r-")
     old, ctx = review_context(c, cfg, folder, item) if is_new else context(c, folder, item)
@@ -86,6 +86,9 @@ def submit(c, cfg, folder, item, revision, text, password, context, review_conte
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=cfg["sender"].rsplit("@",1)[-1])
     msg.set_content(text)
+    # J130 (11), (15): no valid pickup code in a mail unless staff confirmed with "JA!".
+    if check:
+        check([str(msg["Subject"] or ""), text])
     raw = msg.as_bytes()
     sent = special(c, b"\\sent", {"sent", "gesendet", "sent items", "sent messages"})
     if not sent or sent in (folder,"INBOX"):
@@ -197,7 +200,7 @@ def seven_bit(raw):
     return out.getvalue()
 
 
-def forward(c, cfg, folder, item, revision, to, note, password, context, review_context, Conflict):
+def forward(c, cfg, folder, item, revision, to, note, password, context, review_context, Conflict, check=None):
     """Forward the original incoming mail, complete with its attachments, to any address the MFA enters.
     The original stays in the inbox and is marked as forwarded."""
     from email.parser import BytesParser
@@ -227,6 +230,9 @@ def forward(c, cfg, folder, item, revision, to, note, password, context, review_
         text = mailbody(original) or ""
     except (ValueError, LookupError, TypeError):
         text = ""
+    # J130 (11), (15): the forwarded mail and the note count as well.
+    if check:
+        check([subject, note, text])
     msg = EmailMessage(policy=policy.SMTP)
     msg["From"] = cfg["sender"]
     msg["To"] = ", ".join(targets)

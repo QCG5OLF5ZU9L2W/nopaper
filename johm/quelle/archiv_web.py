@@ -16,6 +16,7 @@ from pathlib import Path
 from aiohttp import web
 
 import archiv
+import versand
 
 ROOT = Path(__file__).parent
 PREFIX = "/johm/archiv"
@@ -110,6 +111,8 @@ async def guard(req, handler, identity, allowed, hosts):
         res = await handler(req)
     except web.HTTPException as e:
         res = web.Response(status=e.status, text=e.text)
+    except versand.Fehler as f:
+        res = web.json_response({"fehler": f.text, "code": f.code}, status=f.status)
     except archiv.Fehler as f:
         if req.method == "GET" and ("/api/datei/" in req.path or "/api/vorschau/" in req.path):
             # J127 (34): in einem eigenen Tab ein Satz statt JSON
@@ -519,6 +522,100 @@ async def vorschau(req):
 
 # ---------------------------------------------------------------- Zeitgeber
 
+# ---------------------------------------------------------------- Versand (J130)
+
+def _datei_der_person(s, pid, k):
+    """(Dokument, Datei) zur Kennung k aus den Listen dieser Person in der Sitzung, sonst None."""
+    for schluessel, liste in list(s.listen.items()):
+        if schluessel[0] != pid:
+            continue
+        for d in liste.get("dokumente") or []:
+            for f in d.get("dateien") or []:
+                if f.get("kennung") == k:
+                    return d, f
+    return None
+
+
+async def versenden(req):
+    """J130 (1)–(9): die Auswahl als ZIP an den Versanddienst, Code von johm, Zeile im Spiegel; Link und Code nur
+    in dieser Antwort (J130 (4))."""
+    beginn = time.monotonic()
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = str(p.get("patient", ""))
+    if pid not in s.personen or not archiv.PID.match(pid):
+        raise archiv.Fehler(400, "Person ungültig. Bitte die Seite neu laden.", "PERSON_UNGUELTIG")
+    if p.get("gesehen") is not True:
+        raise archiv.Fehler(400, "Bitte bestätigen, dass alle Dokumente angesehen wurden (J126 (8)).", "NICHT_BESTAETIGT")
+    ks = p.get("dateien")
+    if not isinstance(ks, list) or not 1 <= len(ks) <= 200 or not all(isinstance(k, str) and archiv.KENNUNG.match(k) for k in ks) \
+            or len(set(ks)) != len(ks):
+        raise archiv.Fehler(400, "Auswahl ungültig.", "AUSWAHL_UNGUELTIG")
+    cfg = versand.einstellungen()
+    if not cfg:
+        raise archiv.Fehler(503, "Versand nicht eingerichtet (Adresse des Versanddienstes oder Schlüssel fehlt).", "VERSAND_FEHLT")
+    teile = []
+    for k in ks:
+        gefunden = _datei_der_person(s, pid, k)
+        if not gefunden:
+            raise archiv.Fehler(400, "Die Auswahl passt nicht zur Liste dieser Person. Bitte die Seite neu laden.",
+                                "AUSWAHL_FREMD")
+        teile.append((k, *gefunden))
+    dateien = []
+    for k, _d, _f in teile:
+        async with sperre():
+            _typ, daten = await holen(s, k)
+        dateien.append(daten)
+    groesse = sum(len(x) for x in dateien)
+    if groesse > versand.MAX_PAKET:
+        raise archiv.Fehler(413, "Die Auswahl ist zu groß für ein Paket.", "PAKET_ZU_GROSS")
+    namen = versand.dateinamen([(d.get("datum"), d.get("art"), f.get("endung")) for _k, d, f in teile])
+    paket = versand.zip_bauen(list(zip(namen, dateien)))
+    del dateien
+    r = versand.regeln()
+    code = versand.code_erzeugen(r["zeichen"])
+    hoch = await asyncio.to_thread(versand.hochladen, cfg, paket, r["downloads"], r["tage"], code)
+    del paket
+    await asyncio.to_thread(versand.vermerken, pid, hoch, code)
+    versand.protokoll("versendet", len(namen), groesse, beginn)
+    return web.json_response({"link": hoch["link"], "code": code, "dateien": len(namen),
+                              "bis": hoch["ablauf"].replace(tzinfo=__import__("datetime").timezone.utc).isoformat()})
+
+
+def _iso(t):
+    return t.isoformat() if t else ""
+
+
+async def pakete(req):
+    """J130 (18): gültige Pakete der Person – ohne Link und Code; die zeigt erst „anzeigen“."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = str(p.get("patient", ""))
+    if pid not in s.personen or not archiv.PID.match(pid):
+        raise archiv.Fehler(400, "Person ungültig.", "PERSON_UNGUELTIG")
+    if not versand.einstellungen():
+        return web.json_response({"eingerichtet": False, "pakete": []})
+    liste = await asyncio.to_thread(versand.pakete, pid)
+    return web.json_response({"eingerichtet": True,
+                              "pakete": [{"griff": x["griff"], "angelegt": _iso(x["angelegt"]), "bis": _iso(x["bis"])} for x in liste]})
+
+
+async def paket_zeigen(req):
+    """J130 (18): Link und Code eines gültigen Pakets erneut anzeigen; Protokoll „Code erneut angezeigt“."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = str(p.get("patient", ""))
+    if pid not in s.personen or not archiv.PID.match(pid):
+        raise archiv.Fehler(400, "Person ungültig.", "PERSON_UNGUELTIG")
+    liste = await asyncio.to_thread(versand.pakete, pid)
+    treffer = [x for x in liste if x["griff"] == str(p.get("griff", ""))]
+    if len(treffer) != 1:
+        raise archiv.Fehler(404, "Dieses Paket ist nicht mehr gültig.", "PAKET_WEG")
+    versand.protokoll("code erneut angezeigt")
+    x = treffer[0]
+    return web.json_response({"link": x["link"], "code": x["code"], "bis": _iso(x["bis"])})
+
+
 async def zeitgeber(app):
     """J127 (25), (26): unabhängig von Anfragen alle 15 s abgelaufene Sitzungen verwerfen; beim Beenden alle."""
     async def lauf():
@@ -551,4 +648,7 @@ def attach(app):
     app.router.add_post(PREFIX + "/api/volltext", volltext)
     app.router.add_get(PREFIX + "/api/datei/{kennung}", datei)
     app.router.add_get(PREFIX + "/api/vorschau/{kennung}", vorschau)
+    app.router.add_post(PREFIX + "/api/versenden", versenden)
+    app.router.add_post(PREFIX + "/api/pakete", pakete)
+    app.router.add_post(PREFIX + "/api/paket", paket_zeigen)
     app.router.add_get(PREFIX + "/{name:.*}", seite)

@@ -155,7 +155,7 @@ function waehlen(p) {
   const g = $("gewaehlt");
   g.replaceChildren("Gewählt: ", el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : "")),
     " ", el("span", { class: "dezent" }, "patid_ext " + p.pid + " · " + zeile2(p) + (p.arzt ? " · " + p.arzt : "")));
-  if (neu) { S.sel.clear(); zeigeAuswahl(); }   // J127 (14)
+  if (neu) { S.sel.clear(); zeigeAuswahl(); $("pakete").hidden = true; $("pakete").replaceChildren(); }   // J127 (14)
   if (!S.personen.some((x) => x.pid === p.pid)) S.personen.push(p);   // (38 h)
   zeigePersonen();
   laden();
@@ -235,6 +235,7 @@ async function laden() {
   sel.value = typen.includes(alt) ? alt : "";
   zeigeDocs();
   volltextFragen();
+  paketeLaden();
 }
 
 let vtWarte = null, vtTakt = null;
@@ -707,6 +708,7 @@ function umschalten(d) {
 
 function zeigeAuswahl() {
   $("selzahl").textContent = S.sel.size;
+  $("versenden").disabled = !S.sel.size || !S.person;   // J130 (1)
   $("selleeren").hidden = !S.sel.size;      // J127 (44)
   const box = $("auswahl");
   box.replaceChildren();
@@ -721,6 +723,73 @@ function alleWaehlen(liste) {
   // (38 i): von doppelten Ablagen nur eine
   for (const d of liste) if (!S.dubletten.has(d.schluessel)) S.sel.set(d.schluessel, d);
   zeigeAuswahl(); zeigeDocs();
+}
+
+// ------------------------------------------------------------ Versenden (J130)
+
+function datumZeit(iso) {
+  if (!iso) return "";
+  const t = new Date(iso);
+  return Number.isNaN(t.getTime()) ? "" : t.toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function versandOeffnen() {
+  if (!S.sel.size || !S.person) return;
+  const p = S.person;
+  $("vd-frage").hidden = false; $("vd-ergebnis").hidden = true;
+  $("vd-link").textContent = ""; $("vd-code").textContent = "";
+  $("vd-gesehen").checked = false; $("vd-los").disabled = true; $("vd-status").textContent = "";
+  const liste = $("vd-liste");
+  liste.replaceChildren(el("li", {}, el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : ""))));
+  for (const d of S.sel.values()) liste.append(el("li", {}, d.datum_text + " · " + d.art + " · " + titel(d) + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : "")));
+  $("versand-dlg").showModal();
+}
+
+async function versandLos() {
+  const ks = [...S.sel.values()].flatMap((d) => d.dateien.map((f) => f.kennung));
+  $("vd-los").disabled = true; $("vd-status").textContent = "Paket wird gepackt und hochgeladen …";
+  try {
+    const r = await rufen("versenden", { patient: S.person.pid, dateien: ks, gesehen: $("vd-gesehen").checked });
+    ergebnisZeigen(r, r.dateien + " Datei" + (r.dateien > 1 ? "en" : "") + " · ");
+    paketeLaden();
+  } catch (e) {
+    $("vd-status").textContent = e.message; $("vd-los").disabled = !$("vd-gesehen").checked;
+  }
+}
+
+function ergebnisZeigen(r, vorne) {
+  $("vd-frage").hidden = true; $("vd-ergebnis").hidden = false;
+  $("vd-link").textContent = r.link; $("vd-code").textContent = r.code;
+  $("vd-bis").textContent = (vorne || "") + "abholbar bis " + datumZeit(r.bis);
+}
+
+async function kopieren(id, knopf) {
+  try { await navigator.clipboard.writeText($(id).textContent); knopf.textContent = "Kopiert"; setTimeout(() => { knopf.textContent = "Kopieren"; }, 1500); }
+  catch (_) { knopf.textContent = "Bitte markieren und kopieren"; }
+}
+
+async function paketeLaden() {
+  const box = $("pakete"), p = S.person;
+  if (!p) return;
+  let r;
+  try { r = await rufen("pakete", { patient: p.pid }); } catch (_) { box.hidden = true; return; }
+  if (S.person !== p) return;
+  box.replaceChildren();
+  box.hidden = !r.eingerichtet || !r.pakete.length;
+  if (box.hidden) return;
+  box.append(el("strong", {}, "Gültige Pakete dieser Person (" + r.pakete.length + "): "));
+  for (const x of r.pakete) {
+    box.append(el("span", { class: "chip" }, "bereitgestellt " + datumZeit(x.angelegt) + " · bis " + datumZeit(x.bis),
+      el("button", { type: "button", class: "umriss", onclick: () => paketZeigen(x.griff) }, "Link und Code anzeigen")));
+  }
+}
+
+async function paketZeigen(griff) {
+  try {
+    const r = await rufen("paket", { patient: S.person.pid, griff });
+    ergebnisZeigen(r, "");
+    $("versand-dlg").showModal();
+  } catch (e) { status(e.message); paketeLaden(); }
 }
 
 // ------------------------------------------------------------ Start
@@ -754,6 +823,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (markTakt) return;
     markTakt = requestAnimationFrame(() => { markTakt = 0; sprungMarkieren(); });
   }, { passive: true });
+  $("versenden").addEventListener("click", versandOeffnen);
+  $("vd-gesehen").addEventListener("change", (e) => { $("vd-los").disabled = !e.target.checked; });
+  $("vd-los").addEventListener("click", versandLos);
+  $("vd-link-kopie").addEventListener("click", (e) => kopieren("vd-link", e.target));
+  $("vd-code-kopie").addEventListener("click", (e) => kopieren("vd-code", e.target));
+  // J130 (4): Link und Code stehen nur, solange der Dialog offen ist
+  $("versand-dlg").addEventListener("close", () => { $("vd-link").textContent = ""; $("vd-code").textContent = ""; });
   zeigeAuswahl();
   sitzungAnlegen().then(arten).catch((e) => status(e.message));
   setInterval(lebenszeichen, 30000);

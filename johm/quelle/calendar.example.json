@@ -134,5 +134,9 @@
     "speicher_gesamt_mb": 3072,
     "texterkennung": true,
     "texterkennung_parallel": 0
+  },
+  "versand": {
+    "adresse": "",
+    "ca_datei": ""
   }
 }

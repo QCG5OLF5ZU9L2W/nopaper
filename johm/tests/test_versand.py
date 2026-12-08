@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Offline-Tests für J130 (Versenden über den Versanddienst). Gokapi, Spiegel und Archiv-Dienst sind Stellvertreter;
+nur erfundene Personen und Dokumente."""
+import asyncio
+import contextlib
+import datetime as dt
+import email
+import email.policy
+import io
+import json
+import re
+import sqlite3
+import sys
+import types
+import unittest
+import zipfile
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "quelle")]
+EINST = {}
+sys.modules.setdefault("appointments", types.SimpleNamespace(settings=lambda: dict(EINST)))
+import versand  # noqa: E402
+import stamm  # noqa: E402
+
+JETZT = dt.datetime(2026, 12, 8, 10, 0, 0)
+STILL = contextlib.redirect_stdout(io.StringIO())
+
+
+class Spiegel:
+    """pymysql-artige Verbindung über SQLite für die Tabelle `versand` (Zeiten als Text, UTC)."""
+
+    def __init__(self, jetzt=JETZT):
+        self.db = sqlite3.connect(":memory:")
+        self.jetzt = jetzt
+        self.db.create_function("UTC_TIMESTAMP", 0, lambda: self.jetzt.strftime("%Y-%m-%d %H:%M:%S"))
+        self.db.execute("CREATE TABLE versand (kennung TEXT PRIMARY KEY, patid_ext TEXT, link TEXT, code TEXT, "
+                        "angelegt TEXT, gueltig_bis TEXT)")
+        self.commits = 0
+        self.zu = False
+        self.fehler = None
+
+    def cursor(self):
+        spiegel = self
+
+        class C:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                pass
+
+            def execute(self, sql, args=()):
+                if spiegel.fehler:
+                    raise spiegel.fehler
+                werte = [a.strftime("%Y-%m-%d %H:%M:%S") if isinstance(a, dt.datetime) else a for a in args]
+                self.zeilen = spiegel.db.execute(sql.replace("%s", "?"), werte).fetchall()
+
+            def fetchall(self):
+                return [tuple(dt.datetime.fromisoformat(v) if isinstance(v, str) and re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", v)
+                              else v for v in z) for z in self.zeilen]
+        return C()
+
+    def commit(self):
+        self.commits += 1
+
+    def close(self):
+        self.zu = True
+
+
+class Code(unittest.TestCase):
+    def test_laenge_zeichen_und_arten(self):
+        for _ in range(200):
+            c = versand.code_erzeugen(["ziffern", "klein", "gross"])
+            self.assertEqual(len(c), 12)
+            self.assertFalse(set(c) & set("0Oo1lIi"), c)
+            self.assertTrue(any(x in versand.ZEICHEN["ziffern"] for x in c))
+            self.assertTrue(any(x in versand.ZEICHEN["klein"] for x in c))
+            self.assertTrue(any(x in versand.ZEICHEN["gross"] for x in c))
+
+    def test_nur_ziffern_und_sonderzeichen(self):
+        c = versand.code_erzeugen(["ziffern"])
+        self.assertTrue(c.isdigit() and len(c) == 12)
+        c = versand.code_erzeugen(["ziffern", "sonder"])
+        self.assertTrue(set(c) <= set(versand.ZEICHEN["ziffern"] + versand.ZEICHEN["sonder"]))
+        self.assertNotIn("-", versand.ZEICHEN["sonder"])     # Bindestriche zählen bei der Sperre nicht
+
+    def test_jedes_paket_neu(self):
+        self.assertEqual(len({versand.code_erzeugen() for _ in range(100)}), 100)
+
+
+class Regeln(unittest.TestCase):
+    def test_vorgabe(self):
+        self.assertEqual(versand.regeln({}), {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"]})
+
+    def test_aus_admin(self):
+        r = versand.regeln({"versand_regeln": {"downloads": 2, "tage": 14, "zeichen": ["sonder", "ziffern"]}})
+        self.assertEqual(r, {"downloads": 2, "tage": 14, "zeichen": ["ziffern", "sonder"]})
+
+    def test_ungueltiges_faellt_auf_vorgabe(self):
+        r = versand.regeln({"versand_regeln": {"downloads": 0, "tage": "7", "zeichen": ["emoji"]}})
+        self.assertEqual(r, versand.VORGABE)
+
+    def test_pruefen_fuer_admin(self):
+        self.assertTrue(versand.regeln_pruefen({"downloads": 1, "tage": 30, "zeichen": ["ziffern"]}))
+        for falsch in ({"downloads": 11}, {"tage": 0}, {"zeichen": []}, {"zeichen": ["ziffern", "ziffern"]}, []):
+            with self.assertRaises(ValueError):
+                versand.regeln_pruefen(falsch)
+
+    def test_admin_validate_kennt_den_schluessel(self):
+        import admin
+        self.assertIn("versand_regeln", admin.EDITABLE)
+
+
+class Paket(unittest.TestCase):
+    def test_dateinamen(self):
+        namen = versand.dateinamen([("2026-11-03", "Labor", "PDF"), ("2026-11-03", "Labor", "PDF"),
+                                    ("2026-10-01", "Brief/Arzt: \"neu\"", "DOCX"), ("", "", "")])
+        self.assertEqual(namen, ["2026-11-03 Labor.pdf", "2026-11-03 Labor (2).pdf", "2026-10-01 Brief Arzt neu.docx",
+                                 "Dokument.bin"])
+
+    def test_zip_unveraendert_ohne_kompression(self):
+        inhalt = [("a.pdf", b"%PDF-1.4 Muster"), ("b.tif", bytes(range(256)) * 10)]
+        z = zipfile.ZipFile(io.BytesIO(versand.zip_bauen(inhalt)))
+        self.assertEqual([i.filename for i in z.infolist()], ["a.pdf", "b.tif"])
+        self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist()))
+        self.assertEqual(z.read("b.tif"), inhalt[1][1])
+
+
+class Antwort:
+    def __init__(self, status, koerper):
+        self.status, self.koerper = status, koerper
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+    def read(self, n=-1):
+        return self.koerper
+
+
+class Oeffner:
+    def __init__(self, antwort=None, fehler=None):
+        self.antwort, self.fehler, self.anfragen = antwort, fehler, []
+
+    def open(self, anfrage, timeout=None):
+        self.anfragen.append(anfrage)
+        if self.fehler:
+            raise self.fehler
+        return self.antwort
+
+
+def gokapi_ok(**mehr):
+    info = {"Id": "AbCdEfGhIjKlMnOpQrStUvWxYz012345", "UrlDownload": "https://abholung.example.org/d?id=AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+            "ExpireAt": 1765792800, "IsPasswordProtected": True, "Name": "Dokumente.zip"}
+    info.update(mehr)
+    return Antwort(200, json.dumps({"Result": "OK", "FileInfo": info, "IncludeFilename": False}).encode())
+
+
+CFG = {"adresse": "https://abholung.example.org", "ca_datei": None, "schluessel": "geheimer-schluessel"}
+
+
+class Hochladen(unittest.TestCase):
+    def test_ein_aufruf_mit_feldern(self):
+        o = Oeffner(gokapi_ok())
+        with STILL:
+            r = versand.hochladen(CFG, b"PK-paket", 1, 7, "Ab3dEf7hJk9M", oeffner=o)
+        self.assertEqual(len(o.anfragen), 1)
+        a = o.anfragen[0]
+        self.assertEqual(a.full_url, "https://abholung.example.org/api/files/add")
+        self.assertEqual(a.get_method(), "POST")
+        self.assertEqual(a.headers.get("Apikey"), "geheimer-schluessel")
+        teile = email.message_from_bytes(b"Content-Type: " + a.headers["Content-type"].encode() + b"\r\n\r\n" + a.data,
+                                         policy=email.policy.HTTP)
+        felder = {t.get_param("name", header="content-disposition"): t for t in teile.iter_parts()}
+        self.assertEqual(felder["allowedDownloads"].get_content().strip(), "1")
+        self.assertEqual(felder["expiryDays"].get_content().strip(), "7")
+        self.assertEqual(felder["password"].get_content().strip(), "Ab3dEf7hJk9M")
+        self.assertEqual(felder["file"].get_filename(), "Dokumente.zip")
+        self.assertEqual(felder["file"].get_payload(decode=True), b"PK-paket")
+        self.assertEqual(r["kennung"], "AbCdEfGhIjKlMnOpQrStUvWxYz012345")
+        self.assertTrue(r["link"].startswith("https://"))
+        self.assertEqual(r["ablauf"], dt.datetime(2025, 12, 15, 10, 0))
+
+    def test_protokoll_ohne_code_link_schluessel(self):
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            versand.hochladen(CFG, b"PK", 1, 7, "Ab3dEf7hJk9M", oeffner=Oeffner(gokapi_ok()))
+        text = aus.getvalue()
+        for geheim in ("Ab3dEf7hJk9M", "AbCdEfGh", "geheimer", "https://"):
+            self.assertNotIn(geheim, text)
+
+    def test_fehler(self):
+        for fehler, code in ((HTTPError("u", 401, "x", {}, None), "VERSAND_SCHLUESSEL"),
+                             (HTTPError("u", 400, "x", {}, None), "VERSAND_ABGELEHNT"),
+                             (HTTPError("u", 502, "x", {}, None), "HTTP_502"),
+                             (URLError("weg"), "VERSAND_NICHT_ERREICHBAR")):
+            with STILL, self.assertRaises(versand.Fehler) as f:
+                versand.hochladen(CFG, b"PK", 1, 7, "c", oeffner=Oeffner(fehler=fehler))
+            self.assertEqual(f.exception.code, code)
+
+    def test_unerwartete_antwort_ohne_passwortschutz(self):
+        with STILL, self.assertRaises(versand.Fehler) as f:
+            versand.hochladen(CFG, b"PK", 1, 7, "c", oeffner=Oeffner(gokapi_ok(IsPasswordProtected=False)))
+        self.assertEqual(f.exception.code, "VERSAND_ANTWORT")
+
+
+class ImSpiegel(unittest.TestCase):
+    def setUp(self):
+        self.spiegel = Spiegel()
+        alt = (stamm.settings, stamm.connect)
+        stamm.settings = lambda: {"host": "db.example.org"}
+        stamm.connect = lambda cfg: self.spiegel
+        self.addCleanup(lambda: (setattr(stamm, "settings", alt[0]), setattr(stamm, "connect", alt[1])))
+
+    def paket(self, kennung, bis):
+        return {"kennung": kennung, "link": "https://abholung.example.org/d?id=" + kennung, "ablauf": bis}
+
+    def test_mehrere_pakete_je_person_und_abgelaufene_nicht(self):
+        with STILL:
+            versand.vermerken("99001", self.paket("K1aaaaaaaa", JETZT + dt.timedelta(days=7)), "Code1Code1AB")
+            versand.vermerken("99001", self.paket("K2aaaaaaaa", JETZT + dt.timedelta(days=3)), "Code2Code2AB")
+            versand.vermerken("99001", self.paket("K3aaaaaaaa", JETZT - dt.timedelta(hours=1)), "Code3Code3AB")
+            versand.vermerken("99417", self.paket("K4aaaaaaaa", JETZT + dt.timedelta(days=7)), "Code4Code4AB")
+            liste = versand.pakete("99001")
+            codes = versand.gueltige_codes()
+        self.assertEqual(self.spiegel.commits, 4)
+        self.assertEqual(sorted(x["code"] for x in liste), ["Code1Code1AB", "Code2Code2AB"])
+        self.assertEqual(sorted(codes), ["Code1Code1AB", "Code2Code2AB", "Code4Code4AB"])
+        self.assertTrue(all(len(x["griff"]) == 16 and "K1" not in x["griff"] for x in liste))
+        self.assertTrue(self.spiegel.zu)
+
+    def test_schreibfehler_wird_klar_gemeldet(self):
+        self.spiegel.fehler = Exception(1142, "INSERT command denied")
+        with STILL, self.assertRaises(versand.Fehler) as f:
+            versand.vermerken("99001", self.paket("K1aaaaaaaa", JETZT), "c")
+        self.assertEqual(f.exception.code, "SPIEGEL_SCHREIBEN")
+
+
+class Sperre(unittest.TestCase):
+    CODES = ["Ab3dEf7hJk9M"]
+
+    def test_treffer_unabhaengig_von_schreibweise(self):
+        for text in ("Ihr Code: Ab3dEf7hJk9M", "code ab3d ef7h jk9m", "AB3D-EF7H-JK9M", "Ab3dEf7h\nJk9M"):
+            with STILL, self.assertRaises(versand.CodeInMail) as f:
+                versand.pruefen(["Betreff", text], codes=self.CODES)
+            self.assertIn("JA!", f.exception.text)
+
+    def test_im_betreff(self):
+        with STILL, self.assertRaises(versand.CodeInMail):
+            versand.pruefen(["Code Ab3dEf7hJk9M", "Text"], codes=self.CODES)
+
+    def test_kein_treffer(self):
+        versand.pruefen(["Betreff", "Hier ist der Link: https://abholung.example.org/d?id=xyz"], codes=self.CODES)
+        versand.pruefen(["Betreff", "Ab3dEf7hJk9"], codes=self.CODES)       # ein Zeichen fehlt
+
+    def test_ja_sendet(self):
+        with STILL:
+            versand.pruefen(["Ab3dEf7hJk9M"], ja="JA!", codes=self.CODES)
+        with STILL, self.assertRaises(versand.CodeInMail):
+            versand.pruefen(["Ab3dEf7hJk9M"], ja="ja", codes=self.CODES)
+
+    def test_kartei_nicht_erreichbar_fragt_nach(self):
+        alt = (stamm.settings, stamm.connect)
+        self.addCleanup(lambda: (setattr(stamm, "settings", alt[0]), setattr(stamm, "connect", alt[1])))
+        stamm.settings = lambda: {"host": "db.example.org"}
+
+        def weg(cfg):
+            raise OSError("weg")
+        stamm.connect = weg
+        with STILL, self.assertRaises(versand.CodeInMail) as f:
+            versand.pruefen(["Text"])
+        self.assertIn("nicht prüfen", f.exception.text)
+
+    def test_ohne_spiegel_keine_pruefung(self):
+        alt = stamm.settings
+        self.addCleanup(lambda: setattr(stamm, "settings", alt))
+        stamm.settings = lambda: None
+        versand.pruefen(["irgendwas"])
+
+    def test_outbound_ruft_die_pruefung_vor_dem_senden(self):
+        text = (ROOT / "quelle" / "outbound.py").read_text(encoding="utf-8")
+        self.assertLess(text.index("check([str(msg[\"Subject\"]"), text.index("appointments.prepare("))
+        self.assertLess(text.index("check([subject, note, text])"), text.index("smtplib.SMTP(", text.index("def forward")))
+        desk = (ROOT / "quelle" / "desk.py").read_text(encoding="utf-8")
+        self.assertIn("versand.CodeInMail", desk)
+        self.assertIn('p.get("ja")', desk)
+
+
+# ---------------------------------------------------------------- Seite: Versenden aus der Sitzung
+
+def archiv_web_laden():
+    try:
+        import aiohttp  # noqa: F401
+    except ImportError:
+        web = sys.modules.get("aiohttp", types.SimpleNamespace()).__dict__.get("web") if "aiohttp" in sys.modules else None
+        if web is None:
+            web = types.SimpleNamespace(HTTPException=Exception, HTTPUnauthorized=Exception)
+            sys.modules["aiohttp"] = types.SimpleNamespace(web=web)
+        web.json_response = lambda data, status=200: types.SimpleNamespace(data=data, status=status)
+    import archiv_web
+    return archiv_web
+
+
+def koerper(antwort):
+    return getattr(antwort, "data", None) if hasattr(antwort, "data") else json.loads(antwort.text)
+
+
+class Anfrage(dict):
+    def __init__(self, daten):
+        super().__init__(konto="mfa-1")
+        self.daten = daten
+
+    async def json(self):
+        return self.daten
+
+
+class Versenden(unittest.TestCase):
+    def setUp(self):
+        self.w = archiv_web_laden()
+        import archiv
+        self.archiv = archiv
+        self.w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None})
+        self.s = self.w.sitzungen().holen(self.w.sitzungen().neu("mfa-1"), "mfa-1")
+        self.s.personen.add("99001")
+        doks = [{"datum": "2026-11-03", "art": "Labor", "dateien": [{"kennung": "A" * 20, "endung": "PDF"}]},
+                {"datum": "2026-10-01", "art": "Brief", "dateien": [{"kennung": "B" * 20, "endung": "PDF"},
+                                                                     {"kennung": "C" * 20, "endung": "TIFF"}]}]
+        self.s.listen[("99001", (), "", "")] = {"dokumente": doks}
+        self.s.dateien.update({"A" * 20: ("application/pdf", b"%PDF-A"), "B" * 20: ("application/pdf", b"%PDF-B"),
+                               "C" * 20: ("image/tiff", b"II*\x00C")})
+        self.hoch, self.vermerkt = [], []
+        alt = (versand.einstellungen, versand.hochladen, versand.vermerken, versand.regeln)
+        self.addCleanup(lambda: (setattr(versand, "einstellungen", alt[0]), setattr(versand, "hochladen", alt[1]),
+                                 setattr(versand, "vermerken", alt[2]), setattr(versand, "regeln", alt[3])))
+        versand.einstellungen = lambda: CFG
+        versand.regeln = lambda cfg=None: {"downloads": 1, "tage": 5, "zeichen": ["ziffern"]}
+
+        def hochladen(cfg, paket, downloads, tage, code):
+            self.hoch.append((paket, downloads, tage, code))
+            return {"kennung": "K" * 32, "link": "https://abholung.example.org/d?id=" + "K" * 32,
+                    "ablauf": dt.datetime(2026, 12, 13, 10, 0)}
+        versand.hochladen = hochladen
+        versand.vermerken = lambda pid, paket, code: self.vermerkt.append((pid, paket["kennung"], code))
+
+    def rufen(self, **daten):
+        daten.setdefault("sitzung", self.s.sid)
+        with STILL:
+            return asyncio.run(self.w.versenden(Anfrage(daten)))
+
+    def test_ganze_auswahl_als_ein_paket(self):
+        r = koerper(self.rufen(patient="99001", dateien=["A" * 20, "B" * 20, "C" * 20], gesehen=True))
+        self.assertEqual(len(self.hoch), 1)
+        paket, downloads, tage, code = self.hoch[0]
+        self.assertEqual((downloads, tage), (1, 5))
+        self.assertTrue(code.isdigit() and len(code) == 12)
+        z = zipfile.ZipFile(io.BytesIO(paket))
+        self.assertEqual(z.namelist(), ["2026-11-03 Labor.pdf", "2026-10-01 Brief.pdf", "2026-10-01 Brief.tiff"])
+        self.assertEqual(z.read("2026-10-01 Brief.tiff"), b"II*\x00C")
+        self.assertEqual(self.vermerkt, [("99001", "K" * 32, code)])
+        self.assertEqual(r["code"], code)
+        self.assertTrue(r["link"].endswith("K" * 32))
+        self.assertEqual(r["dateien"], 3)
+
+    def test_ohne_bestaetigung_nichts(self):
+        with self.assertRaises(self.archiv.Fehler) as f:
+            self.rufen(patient="99001", dateien=["A" * 20], gesehen=False)
+        self.assertEqual(f.exception.code, "NICHT_BESTAETIGT")
+        self.assertEqual(self.hoch, [])
+
+    def test_fremde_person_oder_fremde_datei(self):
+        with self.assertRaises(self.archiv.Fehler):
+            self.rufen(patient="99417", dateien=["A" * 20], gesehen=True)
+        with self.assertRaises(self.archiv.Fehler) as f:
+            self.rufen(patient="99001", dateien=["Z" * 20], gesehen=True)
+        self.assertEqual(f.exception.code, "AUSWAHL_FREMD")
+        self.assertEqual(self.hoch, [])
+
+    def test_nicht_eingerichtet(self):
+        versand.einstellungen = lambda: None
+        with self.assertRaises(self.archiv.Fehler) as f:
+            self.rufen(patient="99001", dateien=["A" * 20], gesehen=True)
+        self.assertEqual(f.exception.code, "VERSAND_FEHLT")
+
+    def test_ohne_vermerk_kein_code(self):
+        def kaputt(pid, paket, code):
+            raise versand.Fehler(503, "nicht vermerkt", "SPIEGEL_SCHREIBEN")
+        versand.vermerken = kaputt
+        with self.assertRaises(versand.Fehler):
+            self.rufen(patient="99001", dateien=["A" * 20], gesehen=True)
+
+    def test_routen(self):
+        routen = []
+        app = types.SimpleNamespace(cleanup_ctx=[], router=types.SimpleNamespace(
+            add_get=lambda pfad, h: routen.append(pfad), add_post=lambda pfad, h: routen.append(pfad)))
+        self.w.attach(app)
+        for pfad in ("/johm/archiv/api/versenden", "/johm/archiv/api/pakete", "/johm/archiv/api/paket"):
+            self.assertIn(pfad, routen)
+        self.assertLess(routen.index("/johm/archiv/api/paket"), routen.index("/johm/archiv/{name:.*}"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -71,6 +71,16 @@ async function api(action,body){
   }
   return response.json();
 }
+// J130 (15): a valid pickup code in the mail – send only after the staff member types JA!
+async function apiCode(action,body){
+  try{return await api(action,body);}
+  catch(e){
+    if(e.status!==428)throw e;
+    const answer=prompt(e.message);
+    if(answer!=="JA!"){const stop=new Error("Nicht gesendet. Die Mail bleibt im Entwurf.");stop.status=428;throw stop;}
+    return await api(action,{...body,ja:"JA!"});
+  }
+}
 async function task(fn){
   if(busy)return;
   busy=true;
@@ -280,7 +290,7 @@ el("send").onclick=()=>task(async()=>{
   if(!item || !text.trim()){notice("Bitte zuerst einen Antworttext eingeben.");return;}
   if(!confirm("Antwort jetzt an "+item.to+" senden?"+(picks.size?" Dabei "+picks.size+" Termin(e) reservieren"+([...picks.values()].some(p=>p.old)?" und den bisherigen Termin freigeben":"")+".":"")+(waitPick?" Auf die Nachrückliste: "+waitPick.label+".":"")))return;
   const first=earliest();
-  const result=await api("send",{id:item.id,revision:item.revision,text,picks:[...picks.values()].map(p=>({...p,deadline:first.deadline})),waitlist:waitPick});
+  const result=await apiCode("send",{id:item.id,revision:item.revision,text,picks:[...picks.values()].map(p=>({...p,deadline:first.deadline})),waitlist:waitPick});
   reset();
   notice(result.notice);
   try{await loadList();notice(result.notice);}catch{notice(result.notice+" Liste bitte aktualisieren.");}
@@ -307,7 +317,7 @@ el("fwdsend").onclick=()=>task(async()=>{
   const known=new Set((item.forwardBook||[]).map(e=>e.address.toLowerCase()));
   const lines=list.map(a=>"• "+a+(known.has(a.toLowerCase())?"":"   ← bitte Schreibweise prüfen"));
   if(!confirm("Originalmail mit allen Anhängen weiterleiten an:\n\n"+lines.join("\n")+"\n\nBetreff: "+item.subject))return;
-  const result=await api("forward",{id:item.id,revision:item.revision,to:list.join(", "),note:el("fwdnote").value});
+  const result=await apiCode("forward",{id:item.id,revision:item.revision,to:list.join(", "),note:el("fwdnote").value});
   el("forwardpanel").hidden=true;el("fwdto").value="";el("fwdnote").value="";
   notice(result.notice);
 });
