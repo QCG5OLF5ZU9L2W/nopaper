@@ -436,7 +436,10 @@ function cancelView(w,index,source){
     bestaetigung:"Absage angekündigt für "+c.when+", aber nicht von der im Termin hinterlegten Adresse. John hat dorthin einen Bestätigungslink geschickt; der Termin bleibt bis zur Bestätigung. Nach Rücksprache können Sie ihn unten selbst freigeben.",
     gescheitert:"Freigabe vom Kalender abgelehnt (Eintrag geändert oder Serie). Bitte prüfen.",fehler:"Kalender nicht erreichbar. Bitte später erneut öffnen.",
     offen:"Termin nicht sicher gefunden. Bitte den richtigen freigeben:"};
-  line.textContent=texts[c.state]||texts.fehler;box.append(line);
+  line.textContent=texts[c.state]||texts.fehler;
+  // J128 (4): why a move freed the old appointment at once.
+  if(c.state==="freigegeben"&&w.why)line.textContent=line.textContent.replace(/\.$/,w.why==="bald"?" (Termin heute/morgen).":" (Absage in der Mail).");
+  box.append(line);
   if(c.state==="offen"||c.state==="gescheitert"||c.state==="bestaetigung"){
     const weak=(c.options||[]).filter(o=>o.weak);
     if(weak.length){
