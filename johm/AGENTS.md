@@ -393,3 +393,5 @@ Kasten, über die Höhe des Fensters und beim Scrollen stehend, Jahre neueste ob
 die Menge; das Jahr, das gerade zu sehen ist, ist markiert. Klick auf ein Jahr springt dorthin (auch auf eine andere
 Hunderterseite); beim Überfahren erscheinen daneben die Quartale mit Anzahl, Klick springt zum ersten Dokument des Quartals.
 Die Dreiecke und das Filtern nach Zeitraum entfallen; eingrenzen geht weiter mit „von“ und „bis“.
+Ergänzung 19:57: „memories hat auch ein "logarythmische" optik drin. das war schon nett“ – die Höhe eines Jahres in beiden
+Leisten wächst logarithmisch mit der Zahl der Einträge (1 + log2 n), damit volle Jahre die dünnen nicht wegdrängen.

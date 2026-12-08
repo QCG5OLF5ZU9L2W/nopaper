@@ -10,8 +10,7 @@ const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: f
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
             sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null,
             ansicht: "kacheln", dienstWeg: false, unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArten: new Set(), personen: [], kartei: null,
-            akte: null, akteFilter: { bereich: null, spalte: null }, akteQuartale: false,
-            zeitraum: null, offen: new Set(), offenFuer: "" };   // J138 (2): Zeitraum aus der Zeitleiste, aufgeklappte Jahre/Quartale
+            akte: null, akteFilter: { bereich: null, spalte: null }, akteQuartale: false };
 const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
@@ -159,7 +158,6 @@ function waehlen(p) {
     " ", el("span", { class: "dezent" }, "patid_ext " + p.pid + " · " + zeile2(p) + (p.arzt ? " · " + p.arzt : "")));
   if (neu) { S.sel.clear(); zeigeAuswahl(); $("pakete").hidden = true; $("pakete").replaceChildren(); }   // J127 (14)
   if (neu) { chatLeerenAnzeige(); S.kartei = null; karteiZeile(); karteiLaden(); }   // J132, J133: Anzeige gehört zur Person
-  if (neu) S.zeitraum = null;   // J138 (2)
   if (neu) { S.akte = null; S.akteFilter = { bereich: null, spalte: null }; akteLeeren(); if (S.ansicht === "akte") akteLaden(); }   // J135
   if (!S.personen.some((x) => x.pid === p.pid)) S.personen.push(p);   // (38 h)
   zeigePersonen();
@@ -302,17 +300,7 @@ function nurImText(d) {
   return suchWoerter().some((w) => !meta.includes(w) && d.dateien.some((f) => (S.vt[w] || []).includes(f.kennung)));
 }
 
-function quartal(iso) { return /^\d{4}-\d{2}/.test(iso || "") ? Math.floor((+iso.slice(5, 7) - 1) / 3) + 1 : 0; }
-
-function imZeitraum(d) {
-  // J138 (2): nur das gewählte Jahr bzw. Quartal der Zeitleiste
-  const z = S.zeitraum;
-  return !z || ((d.datum || "").slice(0, 4) === z.j && (!z.q || quartal(d.datum) === z.q));
-}
-
-function sichtbar() { return sichtbarAlleZeit().filter(imZeitraum); }
-
-function sichtbarAlleZeit() {
+function sichtbar() {
   const t = suchWoerter();
   const typ = $("ftyp").value;
   let liste = S.docs.filter((d) => {
@@ -369,83 +357,52 @@ function zeitGruppen(liste) {
 }
 
 function zeigeSprung(gruppen, liste) {
-  // J138 (2), (5): ersetzt die Jahresliste von J127 (41). Kacheln, Liste, Zeitachse: Jahre und Quartale zum Aufklappen,
-  // Klick wählt den Zeitraum. Akte: schmale Jahresleiste wie Nextcloud Memories, springt im Kasten der Dokumente.
+  // J138 (2) Nachtrag 19:56: in allen Ansichten die schmale Jahresleiste wie Nextcloud Memories (ersetzt J127 (41)).
+  // Kacheln, Liste, Zeitachse: am Fensterrand stehend, springt auf der Seite; Quartale beim Überfahren.
+  // Akte: im Kasten der Dokumente.
   const box = $("sprung");
-  const alle = sichtbarAlleZeit().filter((d) => /^\d{4}/.test(d.datum || "")).sort((a, b) => b.datum.localeCompare(a.datum));
-  const jahre = [...new Set(alle.map((d) => d.datum.slice(0, 4)))];
   const akte = S.ansicht === "akte";
-  const an = akte ? jahre.length > 1 && gruppen.size > 0 : jahre.length > 0 && (jahre.length > 1 || !!S.zeitraum);
+  const jahre = [...gruppen.entries()].filter(([j]) => j).map(([j, x]) => [j, x.n]);
+  const an = jahre.length > 1;
   box.hidden = !an;
-  box.classList.toggle("mleiste", akte);
+  box.classList.add("mleiste");
+  box.classList.toggle("im-fenster", !akte);
   $("bereich").classList.toggle("mit-sprung", an);
-  zeitraumZeigen();
   if (!an) { box.replaceChildren(); return; }
-  if (akte) {
-    mLeiste(box, [...gruppen.entries()].filter(([j]) => j).map(([j, x]) => [j, x.n]),
-            $("docs"), "j-", "Dokumente");
-    return;
-  }
-  if (S.offenFuer !== (S.person ? S.person.pid : "")) {   // neue Person: das jüngste Jahr offen
-    S.offenFuer = S.person ? S.person.pid : ""; S.offen = new Set(jahre.slice(0, 1));
-  }
-  const z = S.zeitraum;
-  const dreieck = (schluessel, text) => {
-    const auf = S.offen.has(schluessel);
-    return el("button", { type: "button", class: "zl-dreieck", "aria-expanded": String(auf), "aria-label": (auf ? "Zuklappen: " : "Aufklappen: ") + text,
-                          onclick: () => { if (auf) S.offen.delete(schluessel); else S.offen.add(schluessel); zeigeSprung(gruppen, liste); } }, auf ? "▾" : "▸");
-  };
-  box.replaceChildren(el("h3", { class: "zl-titel" }, "Zeitleiste"), ...jahre.map((j) => {
-    const dj = alle.filter((d) => d.datum.slice(0, 4) === j);
-    const jahrAn = !!z && z.j === j && !z.q;
-    const teile = [el("div", { class: "zl-zeile" }, dreieck(j, j),
-      el("button", { type: "button", class: "zl-wahl jahrknopf" + (jahrAn ? " gewaehlt" : ""), "aria-pressed": String(jahrAn),
-                     title: jahrAn ? "Wieder alle Jahre zeigen" : "Nur " + j + " zeigen",
-                     onclick: () => zeitraumSetzen(jahrAn ? null : { j }) }, el("span", {}, j), el("span", { class: "zahl" }, String(dj.length))))];
-    if (S.offen.has(j)) {
-      const qs = [4, 3, 2, 1].map((q) => [q, dj.filter((d) => quartal(d.datum) === q)]).filter(([, x]) => x.length);
-      teile.push(el("div", { class: "zl-quartale" }, ...qs.map(([q, dq]) => {
-        const sch = j + "-" + q, qAn = !!z && z.j === j && z.q === q;
-        const zeile = [el("div", { class: "zl-zeile" }, dreieck(sch, q + ". Quartal " + j),
-          el("button", { type: "button", class: "zl-wahl" + (qAn ? " gewaehlt" : ""), "aria-pressed": String(qAn),
-                         title: qAn ? "Wieder alle Jahre zeigen" : "Nur " + q + ". Quartal " + j + " zeigen",
-                         onclick: () => zeitraumSetzen(qAn ? null : { j, q }) }, el("span", {}, q + ". Quartal"), el("span", { class: "zahl" }, String(dq.length))))];
-        if (S.offen.has(sch)) zeile.push(el("ul", { class: "zl-doks" }, ...dq.map((d) => el("li", {},
-          el("span", { class: "dezent" }, d.datum.slice(8, 10) + "." + d.datum.slice(5, 7) + "."),
-          el("button", { type: "button", class: "zl-dok", title: titel(d), onclick: () => zuKachel(d) }, titel(d))))));
-        return el("div", { class: "zl-quartal" }, ...zeile);
-      })));
-    }
-    return el("div", { class: "sprung-jahr", "data-jahr": j }, ...teile);
+  if (akte) { mLeiste(box, jahre, $("docs"), "j-", "Dokumente"); return; }
+  box.replaceChildren(...jahre.map(([j, n]) => {
+    const qs = [4, 3, 2, 1].map((q) => [q, liste.find((d) => (d.datum || "").slice(0, 4) === j && quartal(d.datum) === q),
+                                        liste.filter((d) => (d.datum || "").slice(0, 4) === j && quartal(d.datum) === q).length])
+      .filter(([, d]) => d);
+    return el("div", { class: "ml-eintrag sprung-jahr", "data-jahr": j, style: "flex-grow:" + ml_hoehe(n) },
+      ml_knopf(j, n, "Dokumente", () => springen(liste, j)),
+      el("div", { class: "ml-quartale", role: "group", "aria-label": "Quartale " + j }, ...qs.map(([q, d, m]) =>
+        el("button", { type: "button", onclick: () => springen(liste, j, null, d) }, q + ". Quartal " + j, el("span", { class: "zahl" }, String(m))))));
   }));
   sprungMarkieren();
 }
 
-function zeitraumSetzen(z) {
-  S.zeitraum = z;
-  if (z) S.offen.add(z.j);
-  S.seite = 0;
-  zeigeDocs();
+function quartal(iso) { return /^\d{4}-\d{2}/.test(iso || "") ? Math.floor((+iso.slice(5, 7) - 1) / 3) + 1 : 0; }
+
+function ml_hoehe(n) {
+  // J138 Nachtrag 19:57: logarithmisch wie Memories – volle Jahre drängen dünne nicht weg (1 → 1, 10 → 4,3, 100 → 7,6)
+  return (1 + Math.log2(Math.max(1, n))).toFixed(2);
 }
 
-function zeitraumZeigen() {
-  const z = S.zeitraum;
-  $("zeitraum").hidden = !z;
-  $("zeitraum-text").textContent = z ? "Nur " + (z.q ? z.q + ". Quartal " : "") + z.j : "";
-}
-
-function zuKachel(d) {
-  // J138 (2): Klick auf ein Dokument der Zeitleiste – Zeitraum passend wählen, dann zur Kachel
-  if (!imZeitraum(d)) { S.zeitraum = null; zeigeDocs(); }
-  springen(sichtbar(), d.datum.slice(0, 4), null, d);
+function ml_knopf(j, n, wort, klick) {
+  return el("button", { type: "button", class: "ml-jahr", title: j + " · " + n + " " + wort,
+                        "aria-label": j + ": " + n + " " + wort + " – dorthin springen", onclick: klick },
+    el("span", { class: "ml-zahl" }, j),
+    el("span", { class: "ml-punkte", "aria-hidden": "true" }, ...Array.from({ length: Math.min(4, Math.max(0, n - 1)) }, () => el("span", {}))));
 }
 
 function mLeiste(nav, jahre, kasten, praefix, wort) {
   // J138 (3), (5): schmale Jahresleiste wie Nextcloud Memories – neueste oben, jedes Jahr so hoch, wie es Einträge hat
-  nav.replaceChildren(...jahre.map(([j, n]) => el("button", { type: "button", class: "ml-jahr", style: "flex-grow:" + Math.max(1, n),
-      title: j + " · " + n + " " + wort, "aria-label": j + ": " + n + " " + wort + " – dorthin springen", onclick: () => kastenSprung(kasten, $(praefix + j)) },
-    el("span", { class: "ml-zahl" }, j),
-    el("span", { class: "ml-punkte", "aria-hidden": "true" }, ...Array.from({ length: Math.min(4, Math.max(0, n - 1)) }, () => el("span", {}))))));
+  nav.replaceChildren(...jahre.map(([j, n]) => {
+    const k = ml_knopf(j, n, wort, () => kastenSprung(kasten, $(praefix + j)));
+    k.style.flexGrow = ml_hoehe(n);
+    return k;
+  }));
 }
 
 function kastenSprung(box, ziel) {
@@ -466,6 +423,7 @@ function springen(liste, j, m, dok) {
 }
 
 function sprungMarkieren() {
+  if (S.ansicht === "akte") return;
   // Jahr des sichtbaren Bereichs hervorheben
   // (42): nach den Dokumenten selbst, damit es auch ohne Zwischenzeilen geht – das erste, das noch zu sehen ist
   const karten = document.querySelectorAll("#docs article.doc");
@@ -511,7 +469,7 @@ function artFilter(code, setzen) {
 
 function filterMarkieren() {
   // J127 (43 c): „Filter zurücksetzen“ hervorheben, solange irgendein Filter wirkt
-  const aktiv = !!($("ftext").value.trim() || $("ftyp").value || $("fvon").value || $("fbis").value || S.artwahl.size || S.chipArten.size || S.zeitraum);
+  const aktiv = !!($("ftext").value.trim() || $("ftyp").value || $("fvon").value || $("fbis").value || S.artwahl.size || S.chipArten.size);
   $("freset").classList.toggle("aktiv", aktiv);
 }
 
@@ -1405,7 +1363,6 @@ document.addEventListener("DOMContentLoaded", () => {
     $("ftext").value = ""; $("ftyp").value = ""; $("fvon").value = ""; $("fbis").value = "";
     S.artwahl.clear(); document.querySelectorAll("#fart-liste input").forEach((c) => { c.checked = false; }); artSumme();
     S.chipArten.clear(); zeigeChips();     // (43 c)
-    S.zeitraum = null;                     // J138 (2)
     if (S.person) laden(); else filterMarkieren();
   });
   $("selseite").addEventListener("click", () => alleWaehlen(aktuelleSeite()));
@@ -1415,7 +1372,6 @@ document.addEventListener("DOMContentLoaded", () => {
   $("selleeren").addEventListener("click", auswahlLeeren);   // (44): dasselbe, oben im Kasten
   for (const b of document.querySelectorAll("#ansicht button")) b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht));
   $("akte-aufheben").addEventListener("click", () => akteFiltern(null, null));      // J135
-  $("zeitraum-weg").addEventListener("click", () => zeitraumSetzen(null));         // J138 (2)
   for (const id of ["akte-zeit", "docs"]) $(id).addEventListener("scroll", lupeWeg, { passive: true });   // J138: Lupe im Kasten
   $("akte-doks").addEventListener("change", akteZeitachse);
   for (const [id, q] of [["akte-jahre", false], ["akte-quartale", true]]) $(id).addEventListener("click", () => {
