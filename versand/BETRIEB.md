@@ -9,7 +9,8 @@ Entscheidungen: `versand/AGENTS.md` (V1–V10, Abschnitt 5 und Nachträge).
 sudo bash install.sh
 ```
 
-Der Installer fragt beim ersten Lauf: öffentliche Adresse der Abholseite, Name der Praxis, Website der Praxis, die
+Der Installer fragt beim ersten Lauf: öffentliche Adresse der Abholseite, Name der Praxis, Website der Praxis (Ziel,
+wenn jemand die Adresse ohne gültigen Link aufruft: `/` → `/index` → Website), die
 IP-Adresse, mit der die OPNsense die VM erreicht, und das Passwort des Administrators (verdeckt, mindestens
 12 Zeichen). Alles außer dem Passwort lässt sich vorab als Umgebungsvariable setzen (Kopf von `install.sh`).
 
@@ -41,7 +42,7 @@ Pfadregeln (in der Oberfläche von os-caddy als Handler je Pfad, für `/api/*` m
 
 | Pfad | Zugriff |
 |---|---|
-| `/`, `/d`, `/d/*`, `/dh/*`, `/downloadFile`, `/error`, `/error-*` | alle |
+| `/`, `/index`, `/d`, `/d/*`, `/dh/*`, `/downloadFile`, `/error`, `/error-*` | alle |
 | `/assets/*`, `/css/*`, `/js/*`, `/custom/*`, `/serviceworker/*`, `/main.wasm` | alle |
 | `/favicon*`, `/site.webmanifest`, `/robots.txt` | alle |
 | `/api/*` | nur `llm` |
@@ -51,7 +52,7 @@ Gleichwertig als Caddyfile (zum Vergleich mit der Oberfläche):
 
 ```
 abholung.example.org {
-    @oeffentlich path / /d /d/* /dh/* /downloadFile /error /error-* /assets/* /css/* /js/* /custom/* /serviceworker/* /main.wasm /favicon* /site.webmanifest /robots.txt
+    @oeffentlich path / /index /d /d/* /dh/* /downloadFile /error /error-* /assets/* /css/* /js/* /custom/* /serviceworker/* /main.wasm /favicon* /site.webmanifest /robots.txt
     @api_llm {
         path /api/*
         remote_ip 192.0.2.50
