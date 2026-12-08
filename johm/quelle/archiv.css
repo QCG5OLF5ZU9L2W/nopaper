@@ -162,3 +162,20 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 
 /* J130 (23), (27): Umwandlung in PDF/A vor dem Bereitstellen */
 .vd-pruefung{font-size:14px;margin:8px 0}.vd-pruefung ul{margin:4px 0;padding-left:18px}.vd-pruefung .warn{margin:4px 0}
+
+/* J131: Link per Mail, Abholschein zum Drucken (nur in der Druckansicht sichtbar) */
+.vd-weiter{border-top:1px solid #ddd;margin-top:10px;padding-top:6px}.vd-weiter input[type=email]{min-width:16em;max-width:100%}
+.schein{display:none}
+@media print{
+  @page{size:A4;margin:18mm 20mm}
+  body.druck>*:not(#schein),body.druck dialog{display:none !important}
+  body.druck{background:#fff}
+  body.druck #schein{display:block;border:0;border-radius:0;box-shadow:none;padding:0;margin:0;max-width:none;background:#fff;color:#000;font:12pt/1.45 system-ui,sans-serif}
+  .schein .sk-kopf div{display:block}
+  .schein .sk-kopf{border-bottom:1px solid #000;padding-bottom:3mm;margin-bottom:8mm;font-size:10pt;line-height:1.35}
+  .schein .sk-text{white-space:pre-line;margin:0 0 4mm}
+  .schein .sk-abholung{display:flex;gap:8mm;align-items:center;border:1px solid #000;padding:5mm;margin:6mm 0;break-inside:avoid}
+  .schein .sk-abholung svg{width:42mm;height:42mm;flex:none}
+  .schein .sk-link{font:10pt monospace;word-break:break-all}
+  .schein .sk-code{font:18pt monospace;letter-spacing:3px;margin:2mm 0}
+}

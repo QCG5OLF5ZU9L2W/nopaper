@@ -23,6 +23,7 @@ Entscheidungen und offene Punkte stehen in [`AGENTS.md`](AGENTS.md), Änderungen
 - Ollama mit dem Modell aus der Konfiguration.
 - Für den Versand als PDF/A (J130): Ghostscript und LibreOffice. Unter Ubuntu sperrt das AppArmor-Profil `gs`
   Ghostscript aus `/dev/shm` aus; siehe „Versand: Ghostscript und AppArmor“ unten.
+- Für den QR-Code auf dem Abholschein (J131): `python3-segno` (`apt install python3-segno`).
 
 ## Installieren und aktualisieren
 

@@ -799,6 +799,58 @@ function ergebnisZeigen(r, vorne) {
   $("vd-frage").hidden = true; $("vd-ergebnis").hidden = false;
   $("vd-link").textContent = r.link; $("vd-code").textContent = r.code;
   $("vd-bis").textContent = (vorne || "") + "abholbar bis " + datumZeit(r.bis);
+  S.vdGriff = r.griff || "";
+  mailVorschlag();
+}
+
+// ------------------------------------------------------------ J131: Link per Mail, Abholschein
+
+async function mailVorschlag() {
+  const nr = (S.vdMailNr = (S.vdMailNr || 0) + 1);
+  $("vd-an").value = ""; $("vd-mail").disabled = true; $("vd-mail-status").textContent = ""; S.vdKartei = "";
+  if (!S.vdGriff) return;
+  let v;
+  try { v = await rufen("versand_mail_vorschlag", { patient: S.person.pid, griff: S.vdGriff }); }
+  catch (e) { if (nr === S.vdMailNr) $("vd-mail-status").textContent = e.message; return; }
+  if (nr !== S.vdMailNr) return;
+  $("vd-an").value = v.an || ""; S.vdKartei = v.kartei || ""; S.vdAbsender = v.absender || "";
+  anPruefen();
+}
+
+function anPruefen() {
+  const an = $("vd-an").value.trim();
+  $("vd-mail").disabled = !S.vdAbsender || !an;
+  const teile = [S.vdAbsender ? "Absender: " + S.vdAbsender : "Kein Postfach freigegeben – nur Drucken möglich."];
+  if (an && S.vdKartei && an.toLowerCase() !== S.vdKartei.toLowerCase()) teile.push("Nicht die Adresse aus der Kartei.");
+  if (an && !S.vdKartei) teile.push("In der Kartei steht keine Mailadresse.");
+  $("vd-mail-status").textContent = teile.join(" · ");
+}
+
+async function linkMailen() {
+  $("vd-mail").disabled = true; $("vd-mail-status").textContent = "Mail wird gesendet …";
+  try {
+    const r = await rufen("versand_mail", { patient: S.person.pid, griff: S.vdGriff, an: $("vd-an").value.trim() });
+    $("vd-mail-status").textContent = r.hinweis;
+  } catch (e) { $("vd-mail-status").textContent = e.message; $("vd-mail").disabled = false; }
+}
+
+function scheinLeeren() { $("schein").replaceChildren(); document.body.classList.remove("druck"); }
+
+async function drucken() {
+  let r;
+  try { r = await rufen("abholschein", { patient: S.person.pid, griff: S.vdGriff }); }
+  catch (e) { $("vd-mail-status").textContent = e.message; return; }
+  const qr = r.qr ? document.importNode(new DOMParser().parseFromString(r.qr, "image/svg+xml").documentElement, true) : null;
+  const schein = $("schein");
+  schein.replaceChildren(
+    r.kopf && r.kopf.length ? el("div", { class: "sk-kopf" }, r.kopf.map((z) => el("div", {}, z))) : "",
+    el("p", { class: "sk-text" }, r.text),
+    el("div", { class: "sk-abholung" }, [qr || el("p", {}, "QR-Code nicht verfügbar"),
+      el("div", {}, [el("div", {}, "Link:"), el("div", { class: "sk-link" }, r.link), el("div", {}, "Ihr persönlicher Code:"),
+        el("div", { class: "sk-code" }, r.code), el("div", {}, "abholbar bis " + r.bis)])]));
+  document.body.classList.add("druck");
+  window.print();
+  setTimeout(scheinLeeren, 1000);           // auch wenn „afterprint“ ausbleibt: der Code bleibt nicht im Dokument
 }
 
 async function kopieren(id, knopf) {
@@ -825,7 +877,7 @@ async function paketeLaden() {
 async function paketZeigen(griff) {
   try {
     const r = await rufen("paket", { patient: S.person.pid, griff });
-    ergebnisZeigen(r, "");
+    ergebnisZeigen({ ...r, griff }, "");
     $("versand-dlg").showModal();
   } catch (e) { status(e.message); paketeLaden(); }
 }
@@ -866,9 +918,14 @@ document.addEventListener("DOMContentLoaded", () => {
   $("vd-los").addEventListener("click", versandLos);
   $("vd-link-kopie").addEventListener("click", (e) => kopieren("vd-link", e.target));
   $("vd-code-kopie").addEventListener("click", (e) => kopieren("vd-code", e.target));
+  $("vd-an").addEventListener("input", anPruefen);
+  $("vd-mail").addEventListener("click", linkMailen);
+  $("vd-druck").addEventListener("click", drucken);
+  window.addEventListener("afterprint", scheinLeeren);
   // J130 (4): Link und Code stehen nur, solange der Dialog offen ist
   $("versand-dlg").addEventListener("close", () => { $("vd-link").textContent = ""; $("vd-code").textContent = "";
-    S.vdNr = (S.vdNr || 0) + 1; S.vdBereit = false; fehltListe($("vd-fehlt"), []); $("vd-pruefung").replaceChildren(); });
+    S.vdNr = (S.vdNr || 0) + 1; S.vdBereit = false; fehltListe($("vd-fehlt"), []); $("vd-pruefung").replaceChildren();
+    S.vdMailNr = (S.vdMailNr || 0) + 1; S.vdGriff = ""; $("vd-an").value = ""; $("vd-mail-status").textContent = ""; });
   zeigeAuswahl();
   sitzungAnlegen().then(arten).catch((e) => status(e.message));
   setInterval(lebenszeichen, 30000);

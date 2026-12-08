@@ -421,12 +421,15 @@ function renderServer() {
 const ZEICHENARTEN = [["ziffern", "Ziffern (2–9)"], ["klein", "Kleinbuchstaben"], ["gross", "Großbuchstaben"], ["sonder", "Sonderzeichen (# + = ? ! % & *)"]];
 function renderVersand() {
   const s = S_();
-  const r = Object.assign({downloads: 1, tage: 7, zeichen: ["ziffern", "klein", "gross"], laenge: 12}, s.versand_regeln || {});
+  const r = Object.assign({downloads: 1, tage: 7, zeichen: ["ziffern", "klein", "gross"], laenge: 12, kopf: []}, s.versand_regeln || {});
   const setze = () => { s.versand_regeln = r; changed(); };
   const zahl = (text, key, low, high) => el("label", {}, [text + " ", el("input", {type: "number", min: low, max: high, value: r[key],
     on: {input: e => { r[key] = Number(e.target.value); setze(); }}})]);
   return section("Versand an Patientinnen (J130)", "Gilt für jedes neue Paket, das aus „Archiv“ versendet wird. Der Code hat die eingestellte Länge (8 bis 32 Zeichen, Vorgabe 12; jede gewählte Zeichenart kommt mindestens einmal vor); leicht verwechselbare Zeichen (0/O/o, 1/l/I/i) kommen nie vor.", [
     el("div", {class: "row"}, [zahl("Downloads je Paket", "downloads", 1, 10), zahl("Abholbar (Tage)", "tage", 1, 90), zahl("Länge des Codes", "laenge", 8, 32), source("versand_regeln")]),
+    el("label", {class: "block"}, ["Kopf des Abholscheins (J131, höchstens 4 Zeilen, z. B. Praxisname, Anschrift, Telefon; leer = ohne Kopf)",
+      el("textarea", {rows: 4, cols: 60, maxlength: 4 * 121, on: {input: e => { r.kopf = e.target.value.split("\n").map(z => z.slice(0, 120)).slice(0, 4); setze(); }}},
+        (r.kopf || []).join("\n"))]),
     el("p", {text: "Zeichenarten im Code:"}),
     el("div", {class: "row"}, ZEICHENARTEN.map(([key, text]) => el("label", {}, [el("input", {type: "checkbox", checked: r.zeichen.includes(key),
       on: {change: e => { r.zeichen = ZEICHENARTEN.map(z => z[0]).filter(k => k === key ? e.target.checked : r.zeichen.includes(k)); setze(); }}}), " " + text])))]);
