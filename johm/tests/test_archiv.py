@@ -1151,6 +1151,14 @@ class BedienungUndRuhe(unittest.TestCase):
         self.assertIn("[hidden]{display:none!important}", css)               # hidden schlägt display:flex
         self.assertIn(".kacheln.zeit-an", css)
 
+    def test_kacheln_ohne_zwischenzeilen(self):
+        """J127 (42): Zwischenzeilen nur in Liste und Zeitachse; in den Kacheln springt die Leiste zur ersten Kachel."""
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        self.assertIn('const zeilen = nachDatum && S.ansicht !== "kacheln";', js)
+        self.assertNotIn("if (nachDatum && j !== jahr)", js)
+        self.assertIn("(k && k.el)", js)
+        self.assertIn('"data-jahr": dj', js)
+
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):

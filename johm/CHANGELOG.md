@@ -23,6 +23,14 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Zeitachse** (J127 (39)–(41), 2026-12-08): dritte Ansicht mit senkrechter Zeitachse, Gruppen nach Jahr und Monat in allen Ansichten, seitliche Sprungleiste der Jahre (beim Überfahren Monate), springt auch über die Hunderterseiten.
 - **Archiv: Kachelansicht wieder ein durchgehendes Raster** (J127 (42), 2026-12-08): keine Jahres- und Monatszeilen in „Kacheln“, nur in „Liste“ und „Zeitachse“; die Sprungleiste springt in der Kachelansicht zur ersten Kachel des Zeitraums.
 
+## 0.10.111 (2026-12-08)
+
+Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Seite: `?v=archiv-8`.
+
+- **Kachelansicht wieder ein lückenloses Raster (J127 (42)):** keine Jahres- und Monatszeilen mehr in „Kacheln“; sie
+  gelten nur in „Liste“ und „Zeitachse“. Die Sprungleiste springt in den Kacheln zur ersten Kachel des Zeitraums.
+- Hervorgehobenes Jahr in der Sprungleiste nach dem ersten mindestens halb sichtbaren Dokument.
+
 ## 0.10.110 (2026-12-08)
 
 Nur offline geprüft. Passt zu Archiv-Dienst 0.4.2. Zwischenspeicher der Seite: `?v=archiv-6`.

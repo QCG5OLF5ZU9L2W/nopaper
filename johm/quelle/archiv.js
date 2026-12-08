@@ -351,15 +351,21 @@ function springen(liste, j, m) {
   if (i < 0) return;
   const seite = Math.floor(i / JE_SEITE);
   if (seite !== S.seite) { S.seite = seite; zeigeDocs(); }
-  const ziel = $(m ? "m-" + j + "-" + m : "j-" + j);
+  // Zwischenzeile, sonst (Kacheln, (42)) die erste Kachel des Zeitraums
+  const k = S.karten.get(liste[i].schluessel);
+  const ziel = $(m ? "m-" + j + "-" + m : "j-" + j) || (k && k.el);
   if (ziel) ziel.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 function sprungMarkieren() {
   // Jahr des sichtbaren Bereichs hervorheben
-  const koepfe = [...document.querySelectorAll("#docs h4.jahr")];
-  let aktuell = koepfe.length ? koepfe[0].id.slice(2) : "";
-  for (const k of koepfe) if (k.getBoundingClientRect().top < 140) aktuell = k.id.slice(2);
+  // (42): nach den Dokumenten selbst, damit es auch ohne Zwischenzeilen geht – das erste, das noch zu sehen ist
+  const karten = document.querySelectorAll("#docs article.doc");
+  let aktuell = karten.length ? karten[0].dataset.jahr : "";
+  for (const k of karten) {
+    const r = k.getBoundingClientRect();
+    if ((r.top + r.bottom) / 2 > 140) { aktuell = k.dataset.jahr; break; }   // erste mindestens halb sichtbare Reihe
+  }
   for (const b of document.querySelectorAll("#sprung .sprung-jahr")) b.classList.toggle("an", b.dataset.jahr === aktuell);
 }
 
@@ -394,19 +400,21 @@ function zeigeDocs() {
   const von = S.seite * JE_SEITE, teil = liste.slice(von, von + JE_SEITE);
   $("anzahl").textContent = liste.length + (liste.length === 1 ? " Dokument" : " Dokumente") + (liste.length !== S.docs.length ? " (von " + S.docs.length + ")" : "");
   S.dubletten = dubletten();
-  // J127 (40): Zwischenzeilen je Jahr und Monat in der Sortierung nach Datum, in allen Ansichten
+  // J127 (40), (42): Zwischenzeilen je Jahr und Monat in der Sortierung nach Datum – nur in Liste und Zeitachse;
+  // die Kacheln bleiben ein lückenloses Raster.
   const nachDatum = $("sort").value !== "art";
   const gruppen = zeitGruppen(liste);
+  const zeilen = nachDatum && S.ansicht !== "kacheln";
   const teile = document.createDocumentFragment();
   let jahr = null, monat = null;
   for (const d of teil) {
     const [j, m] = jahrMonat(d);
-    if (nachDatum && j !== jahr) {
+    if (zeilen && j !== jahr) {
       jahr = j; monat = null;
       const n = gruppen.get(j).n;
       teile.append(el("h4", { class: "jahr", id: "j-" + (j || "ohne") }, (j || "ohne Datum") + " · " + n + (n === 1 ? " Dokument" : " Dokumente")));
     }
-    if (nachDatum && j && m !== monat) {
+    if (zeilen && j && m !== monat) {
       monat = m;
       teile.append(el("h5", { class: "monat", id: "m-" + j + "-" + m }, MONATE[+m - 1] + " " + j + " · " + gruppen.get(j).monate.get(m)));
     }
@@ -484,7 +492,7 @@ function kachel(d, neuLaden) {
                    disabled: !erste, onclick: () => herunterladen(d) }, "Herunterladen"));
   const [dj, dm] = jahrMonat(d);
   const tag = el("span", { class: "tag" }, dj ? (d.datum.slice(8, 10) || "") + "." + dm + "." : "–");   // (39)
-  const artikel = el("article", { class: "doc", tabindex: "0", "data-schluessel": d.schluessel },
+  const artikel = el("article", { class: "doc", tabindex: "0", "data-schluessel": d.schluessel, "data-jahr": dj },
     tag,
     el("div", { class: "bild" }, bild, el("label", { class: "haken" }, haken), etikett),
     el("div", { class: "inhalt" },
