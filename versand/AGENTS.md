@@ -238,3 +238,8 @@ Handys) statt des Gokapi-Symbols: Gokapi nimmt dafür `custom/favicon.png`, 512 
 ist praxisbezogen und kommt nicht ins öffentliche Repository; der Installer übernimmt es aus einer angegebenen Datei auf der VM
 und prüft Format und Größe (PNG, 512 × 512). **Offen:** Vorlage – Logo der Praxis oder ein schlichtes Symbol in der Farbe der
 Praxis (V13).
+
+**Nachtrag 2026-12-08, 13:52** zu V13 (Verantwortlicher: „zur mitte“, nach dem Mockup „Abholseite Versanddienst – Farbverlauf“):
+**Verlauf von allen Seiten zur Mitte** – `radial-gradient(ellipse at center, <hell> 0%, <hell> 22%, <Praxisfarbe> 100%)`, außen
+die Farbe der Praxis, in der Mitte eine sehr helle Fassung davon (hinter der Karte); Karte halbtransparent weiß, dunkle Schrift,
+Knopf dunkelgrün mit weißer Schrift. Der schräge Verlauf entfällt.
