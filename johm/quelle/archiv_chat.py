@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """J132: Chat mit John über die Dokumente einer Person in der Archiv-Seite – nicht in Open WebUI.
+J133: dazu die Kartei der Person aus dem Spiegel (archiv_kartei), Belege [K<n>].
 
 Alles nur im Arbeitsspeicher der Sitzung (J127 (22)–(27)); das Modell läuft lokal (Ollama auf llm). Je Frage wählt
 johm die passenden Seiten über den Text der Sitzung aus und gibt nur diese an das Modell; jede Aussage soll einen Beleg
@@ -14,16 +15,28 @@ ZEICHEN_SEITE = 3500     # je Seite höchstens so viele Zeichen
 ZEICHEN_GESAMT = 48000   # alle Auszüge zusammen (passt mit Verlauf in num_ctx 32768)
 CONTEXT = 32768          # J19: eine Kontextgröße für alle Aufrufe, sonst lädt Ollama das Modell neu
 VERLAUF = 6              # so viele frühere Fragen und Antworten gehen mit
+# J133: Platz für alles, was mit der Frage an das Modell geht (Zeichen; mit Anweisung und Antwort in num_ctx 32768)
+GESAMT = 70000
+VERLAUF_ZEICHEN = 10000  # frühere Fragen und Antworten höchstens
+KARTEI_MAX = 50000       # Kartei höchstens (die größte gemessene passt nach Zusammenfassen der Diagnosen)
+DOKS_MIN = 12000         # Auszüge aus Dokumenten mindestens
+LISTE_MAX = 12000        # Liste der Dokumente höchstens (die neuesten zuerst)
 FRAGE_MAX = 2000
 HINWEIS = "Hilfe beim Finden und Lesen – ersetzt nicht den Blick in den Befund."
 
-ANWEISUNG = """Du bist John, der Assistent einer gynäkologischen Praxis. Du hilfst der MFA, in den Dokumenten EINER Patientin \
-etwas zu finden, Inhalte zusammenzufassen, Fragen zu Befunden zu beantworten und Antworten an die Patientin vorzubereiten.
+ANWEISUNG = """Du bist John, der Assistent einer gynäkologischen Praxis. Du hilfst der MFA, in der Akte EINER Patientin \
+(Kartei und Dokumente) etwas zu finden, Inhalte zusammenzufassen, Fragen zu Befunden zu beantworten und Antworten an \
+die Patientin vorzubereiten.
 
 Regeln:
 - Antworte auf Deutsch, knapp und sachlich.
-- Stütze dich nur auf die DOKUMENTE und AUSZÜGE unten. Erfinde nichts, auch keine Werte, Daten oder Diagnosen.
-- Belege jede Aussage aus einem Dokument direkt dahinter mit [D<Nummer> S<Seite>], z. B. [D3 S2]; ohne Seite [D3].
+- Stütze dich nur auf KARTEI, DOKUMENTE und AUSZÜGE unten. Erfinde nichts, auch keine Werte, Daten oder Diagnosen.
+- Belege jede Aussage aus der Kartei direkt dahinter mit [K<Nummer>], z. B. [K12]; aus einem Dokument mit \
+[D<Nummer> S<Seite>], z. B. [D3 S2], ohne Seite [D3].
+- Die Kartei hat einen Stand (unten genannt); was danach eingetragen wurde, kennst du nicht. Sag das, wenn es um \
+heute oder die letzten Tage geht.
+- In der Diagnosenliste ist jede Diagnose einmal aufgeführt, mit Zeitraum und Zahl der Einträge.
+- Abrechnungsziffern, Termine und Verwaltungseinträge nur nennen, wenn danach gefragt ist.
 - Steht etwas nicht in den Auszügen, sage das klar (z. B. „In den geladenen Dokumenten finde ich dazu nichts.“) und \
 nenne, falls passend, Dokumente aus der Liste, die es enthalten könnten.
 - Zahlen und Einheiten genau so wiedergeben, wie sie im Auszug stehen. Die Auszüge stammen teils aus Texterkennung \
@@ -108,12 +121,40 @@ def dokument_zeile(i, d, s):
     return " · ".join(teile)
 
 
-def nachrichten(s, pid, frage, doks, auszuege, verlauf):
-    liste = "\n".join(dokument_zeile(i, d, s) for i, d in enumerate(doks, 1)) or "(keine Dokumente geladen)"
+def dokument_liste(s, doks, grenze=LISTE_MAX):
+    """Liste der Dokumente, neueste zuerst; passt sie nicht, fehlen die ältesten (die Nummern D<n> bleiben)."""
+    zeilen, summe = [], 0
+    for i, d in enumerate(doks, 1):
+        z = dokument_zeile(i, d, s)
+        if summe + len(z) + 1 > grenze:
+            zeilen.append(f"… und {len(doks) - i + 1} ältere Dokumente (hier nicht aufgeführt)")
+            break
+        zeilen.append(z)
+        summe += len(z) + 1
+    return "\n".join(zeilen)
+
+
+def verlauf_kuerzen(verlauf, zeichen=VERLAUF_ZEICHEN):
+    """Die jüngsten Fragen und Antworten, höchstens VERLAUF und zusammen höchstens `zeichen`."""
+    out, summe = [], 0
+    for f, a in reversed(list(verlauf)[-VERLAUF:]):
+        if summe + len(f) + len(a) > zeichen:
+            break
+        out.insert(0, (f, a))
+        summe += len(f) + len(a)
+    return out
+
+
+def nachrichten(s, pid, frage, doks, auszuege, verlauf, kartei="", stand=""):
+    liste = dokument_liste(s, doks) or "(keine Dokumente geladen)"
     teile = "\n\n".join(f"[D{a['d']} S{a['s']}]\n{a['text']}" for a in auszuege) or "(keine Auszüge mit Text)"
-    inhalt = f"DOKUMENTE DER PATIENTIN (neueste zuerst):\n{liste}\n\nAUSZÜGE:\n{teile}\n\nFRAGE DER MFA:\n{frage}"
+    kopf = ""
+    if kartei:
+        kopf = f"KARTEI DER PATIENTIN (Stand {stand or 'unbekannt'}):\n{kartei}\n\n"
+    inhalt = (f"{kopf}DOKUMENTE DER PATIENTIN (neueste zuerst):\n{liste}\n\nAUSZÜGE:\n{teile}"
+              f"\n\nFRAGE DER MFA:\n{frage}")
     out = [{"role": "system", "content": ANWEISUNG}]
-    for f, a in verlauf[-VERLAUF:]:
+    for f, a in verlauf_kuerzen(verlauf):
         out += [{"role": "user", "content": f}, {"role": "assistant", "content": a}]
     out.append({"role": "user", "content": inhalt})
     return out

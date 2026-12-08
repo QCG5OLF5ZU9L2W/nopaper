@@ -872,6 +872,7 @@ class Sitzung:
         self.texte = {}       # kennung -> kleingeschriebener Volltext ("" = keine Textschicht)
         self.seiten = {}      # J132: kennung -> [Text je Seite, Schreibweise des Dokuments]
         self.chats = {}       # J132: pid -> [(Frage, Antwort)] des Chats, nur im Arbeitsspeicher
+        self.kartei = {}      # J133: pid -> Kartei aus dem Spiegel (archiv_kartei.laden), nur im Arbeitsspeicher
         self.anzeigen = {}    # kennung -> PDF für „Ansehen“ (J127 (28))
         self.unlesbar = set() # kennungen, die kein Leser öffnet (J127 (32)): nicht erneut versuchen
         self.alias = {}       # J127 (34): Kennung der Seite -> aktuell gültige Kennung des Dienstes
@@ -898,7 +899,8 @@ class Sitzung:
         # Momentaufnahmen: Hintergrund-Threads legen gleichzeitig ab (J127 (31)).
         return (sum(len(d) for _t, d in list(self.dateien.values())) + sum(len(b) for b in list(self.vorschauen.values()))
                 + sum(len(t) for t in list(self.texte.values())) + sum(len(a) for a in list(self.anzeigen.values()))
-                + sum(len(x) for v in list(self.seiten.values()) for x in v))
+                + sum(len(x) for v in list(self.seiten.values()) for x in v)
+                + sum(len(e.get("text") or "") + 64 for k in list(self.kartei.values()) for e in (k.get("eintraege") or [])))
 
 
 class Sitzungen:
@@ -977,7 +979,7 @@ class Sitzungen:
         n, b = len(s.dateien), s.groesse()
         p = len(s.personen)
         s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear(); s.alias.clear(); s.generation.clear(); s.archiv_fehler.clear()
-        s.hashes.clear(); s.aenderung.clear(); s.seiten.clear(); s.chats.clear()
+        s.hashes.clear(); s.aenderung.clear(); s.seiten.clear(); s.chats.clear(); s.kartei.clear()
         s.personen.clear(); s.holen.clear()
         print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
 

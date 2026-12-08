@@ -184,7 +184,7 @@ def archiv_web_laden():
     except ImportError:
         web = types.SimpleNamespace(HTTPException=Exception, HTTPUnauthorized=Exception)
         sys.modules["aiohttp"] = types.SimpleNamespace(web=web)
-        web.json_response = lambda data, status=200: types.SimpleNamespace(data=data, status=status)
+        web.json_response = lambda data, status=200, **kw: types.SimpleNamespace(data=data, status=status, **kw)
     import archiv_web
     archiv_web.web.StreamResponse = StromAntwort
     return archiv_web
@@ -284,6 +284,203 @@ class Route(unittest.TestCase):
         chat = (ROOT / "quelle" / "archiv_chat.py").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'"/api/[a-z]+"', chat), ['"/api/chat"'])  # nur Ollama
 
+
+
+# ---------------------------------------------------------------- J133: Kartei aus dem Spiegel
+
+import datetime as dt  # noqa: E402
+import archiv_kartei  # noqa: E402
+
+STAND = dt.datetime(2026, 12, 7, 23, 10)
+
+
+def zeilen_kartei():
+    """Erfundene Kartei: drei gleiche Diagnosen über Jahre, Befund, Leistung, Termin."""
+    return [
+        (501, dt.datetime(2019, 3, 4), "D", "Diagnose", "Muster, Anna", "Z12.4 G Vorsorge Zervix", STAND),
+        (502, dt.datetime(2019, 3, 4), "B", "Befund", "Muster, Anna", "Portio unauffällig.", STAND),
+        (503, dt.datetime(2023, 6, 1), "D", "Diagnose", "Muster, Anna", "Z12.4 G  Vorsorge Zervix", STAND),
+        (504, dt.datetime(2024, 3, 14), "L", "Leistung", "Muster, Anna", "01730", STAND),
+        (505, dt.datetime(2024, 3, 14), "B", "Befund", "Muster, Anna", "Mammae palpatorisch frei.", STAND),
+        (506, dt.datetime(2026, 11, 2), "D", "Diagnose", "Beispiel, Berta", "z12.4 g vorsorge zervix", STAND),
+        (507, dt.datetime(2026, 11, 2), "TER", "Termin", "MF", "Kontrolle in 6 Monaten", STAND),
+    ]
+
+
+class Verbindung:
+    def __init__(self, zeilen=None, fehler=None):
+        self.zeilen, self.fehler, self.gefragt, self.zu = zeilen or [], fehler, [], False
+
+    def cursor(self):
+        v = self
+
+        class C:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def execute(self, sql, args):
+                v.gefragt.append((sql, args))
+                if v.fehler:
+                    raise v.fehler
+
+            def fetchall(self):
+                return v.zeilen
+        return C()
+
+    def close(self):
+        self.zu = True
+
+
+class Kartei(unittest.TestCase):
+    def setUp(self):
+        alt = archiv_kartei.stamm.settings
+        self.addCleanup(lambda: setattr(archiv_kartei.stamm, "settings", alt))
+        archiv_kartei.stamm.settings = lambda: {"host": "spiegel.test"}
+
+    def laden(self, conn, pid="99001"):
+        with STILL:
+            return archiv_kartei.laden(pid, verbinden=lambda cfg: conn)
+
+    def test_laden_nur_diese_person_mit_stand(self):
+        conn = Verbindung(zeilen_kartei())
+        k = self.laden(conn)
+        self.assertEqual(conn.gefragt[0][1], ("99001",))
+        self.assertIn("WHERE patid_ext = %s", conn.gefragt[0][0])
+        self.assertTrue(conn.zu)
+        self.assertEqual([e["k"] for e in k["eintraege"]], list(range(1, 8)))
+        self.assertEqual((k["stand"], k["fehlt"]), (STAND, ""))
+
+    def test_fehler_werden_zu_hinweisen(self):
+        self.assertEqual(self.laden(Verbindung(fehler=Exception(1146, "Table doesn't exist")))["fehlt"], "TABELLE_FEHLT")
+        self.assertEqual(self.laden(Verbindung(fehler=Exception(1142, "denied")))["fehlt"], "KEIN_RECHT")
+
+        def weg(cfg):
+            raise OSError("keine Verbindung")
+        with STILL:
+            self.assertEqual(archiv_kartei.laden("99001", verbinden=weg)["fehlt"], "NICHT_ERREICHBAR")
+        archiv_kartei.stamm.settings = lambda: None
+        self.assertEqual(self.laden(Verbindung())["fehlt"], "SPIEGEL_FEHLT")
+        with self.assertRaises(archiv.Fehler):
+            self.laden(Verbindung(), pid="99001' OR 1=1")
+        self.assertIn("nur die Dokumente", archiv_kartei.hinweis({"fehlt": "TABELLE_FEHLT"}))
+
+    def test_diagnosen_einmal_mit_zeitraum(self):
+        k = self.laden(Verbindung(zeilen_kartei()))
+        text, info = archiv_kartei.kontext(k, 50000)
+        dg = [z for z in text.splitlines() if "Vorsorge Zervix" in z or "vorsorge zervix" in z]
+        self.assertEqual(len(dg), 1)
+        self.assertIn("03.2019–11.2026 (3×) [K6]", dg[0])
+        self.assertIn("[K5] 14.03.2024 · Befund (B) · Muster, Anna: Mammae palpatorisch frei.", text)
+        self.assertIn("[K7] 02.11.2026 · Termin (TER) · MF: Kontrolle in 6 Monaten", text)
+        self.assertLess(text.index("[K2]"), text.index("[K7]"))                       # älteste zuerst
+        self.assertEqual((info["eintraege"], info["gezeigt"], info["knapp"], info["ab"]), (7, 4, False, None))
+
+    def test_diagnosen_nach_einstellung(self):
+        k = self.laden(Verbindung(zeilen_kartei()))
+        text, _ = archiv_kartei.kontext(k, 50000, diagnose_arten=("B",))
+        self.assertIn("DIAGNOSEN", text)
+        self.assertIn("[K1] 04.03.2019 · Diagnose (D)", text)                      # D ist dann ein gewöhnlicher Eintrag
+
+    def test_zu_gross_erst_knapp_dann_aelteste_weg(self):
+        zeilen = zeilen_kartei() + [(600 + i, dt.datetime(2025, 1, 1 + i), "L", "Leistung", "", "0" * 300, STAND)
+                                    for i in range(20)]
+        k = self.laden(Verbindung(zeilen))
+        voll, _ = archiv_kartei.kontext(k, 100000)
+        knapp, info = archiv_kartei.kontext(k, len(voll) - 1000, knapp=("L", "TER"))
+        self.assertTrue(info["knapp"])
+        self.assertIn("Q1/2025 · Leistung (L) (20×, zusammengefasst)", knapp)
+        self.assertIsNone(info["ab"])
+        eng, info = archiv_kartei.kontext(k, 520, knapp=("L", "TER"))
+        self.assertIsNotNone(info["ab"])
+        self.assertIn("vorsorge zervix", eng.casefold())                          # Diagnosen bleiben am längsten
+        self.assertNotIn("[K2]", eng)
+        self.assertLessEqual(len(eng) + 200, 520 + 200)
+        self.assertIn("ältere Einträge", archiv_kartei.hinweis(k, info, jetzt=STAND))
+
+    def test_stand_alt_und_seite(self):
+        k = self.laden(Verbindung(zeilen_kartei()))
+        self.assertFalse(archiv_kartei.ist_alt(k, jetzt=STAND + dt.timedelta(hours=20)))
+        self.assertTrue(archiv_kartei.ist_alt(k, jetzt=STAND + dt.timedelta(days=3)))
+        seite = archiv_kartei.seite(k, jetzt=STAND)
+        self.assertEqual((seite["stand"], seite["anzahl"], seite["alt"]), ("07.12.2026 23:10", 7, False))
+        self.assertEqual(seite["titel"]["2"], "04.03.2019 · Befund (B)")
+        self.assertEqual(archiv_kartei.eintrag(k, 2)["text"], "Portio unauffällig.")
+        self.assertIsNone(archiv_kartei.eintrag(k, 99))
+
+    def test_protokoll_ohne_inhalt(self):
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            archiv_kartei.laden("99001", verbinden=lambda cfg: Verbindung(zeilen_kartei()))
+        for geheim in ("99001", "Zervix", "Muster", "Portio"):
+            self.assertNotIn(geheim, aus.getvalue())
+        self.assertIn("Archiv-Chat: kartei 7", aus.getvalue())
+
+    def test_sitzung_zaehlt_und_verwirft_kartei(self):
+        alle = archiv.Sitzungen()
+        with STILL:
+            sid = alle.neu("mfa-1")
+        s = alle.holen(sid, "mfa-1")
+        s.kartei["99001"] = self.laden(Verbindung(zeilen_kartei()))
+        self.assertGreater(s.groesse(), 100)
+        with STILL:
+            alle.ende(sid, "mfa-1", "seite verlassen")
+        self.assertEqual(s.kartei, {})
+
+
+class KarteiRoute(Route):
+    def setUp(self):
+        super().setUp()
+        self.geladen = []
+        alt = archiv_kartei.laden
+        self.addCleanup(lambda: setattr(archiv_kartei, "laden", alt))
+
+        def laden(pid):
+            self.geladen.append(pid)
+            zeilen = zeilen_kartei()
+            return {"eintraege": [{"k": i, "eintrag": z[0], "datum": z[1], "art": z[2], "art_text": z[3], "arzt": z[4],
+                                   "text": z[5]} for i, z in enumerate(zeilen, 1)], "stand": STAND, "fehlt": ""}
+        archiv_kartei.laden = laden
+
+    def test_kartei_im_chat_und_einmal_geladen(self):
+        r = self.rufen(patient="99001", frage="Wann war die letzte Vorsorge?")
+        start = r.zeilen[0]
+        self.assertEqual(start["kartei"]["stand"], "07.12.2026 23:10")
+        self.assertEqual(start["kartei"]["eintraege"], 7)
+        inhalt = self.gesehen[0][1][-1]["content"]
+        self.assertTrue(inhalt.startswith("KARTEI DER PATIENTIN (Stand 07.12.2026 23:10):"))
+        self.assertIn("(3×) [K6]", inhalt)
+        self.assertIn("[K" + "<Nummer>]", self.gesehen[0][1][0]["content"])
+        self.rufen(patient="99001", frage="Und der Befund?")
+        self.assertEqual(self.geladen, ["99001"])
+
+    def test_seite_und_eintrag(self):
+        d = self.rufen("kartei", patient="99001").data
+        self.assertEqual((d["anzahl"], d["titel"]["5"]), (7, "14.03.2024 · Befund (B)"))
+        e = self.rufen("kartei_eintrag", patient="99001", k=5).data
+        self.assertEqual(e["text"], "Mammae palpatorisch frei.")
+        with self.assertRaises(archiv.Fehler):
+            self.rufen("kartei_eintrag", patient="99001", k=99)
+        with self.assertRaises(archiv.Fehler):
+            self.rufen("kartei", patient="99417")                                 # nicht in dieser Sitzung gewählt
+        self.assertEqual(self.geladen, ["99001"])
+
+    def test_platz_reicht_fuer_kontext(self):
+        """Kartei, Liste, Auszüge und Verlauf zusammen nie über GESAMT (passt mit Anweisung in num_ctx 32768)."""
+        self.s.chats["99001"] = [("F" * 3000, "A" * 3000)] * 6
+        self.rufen(patient="99001", frage="Kalium?")
+        botschaften = self.gesehen[0][1]
+        summe = sum(len(b["content"]) for b in botschaften[1:])
+        self.assertLessEqual(summe, archiv_chat.GESAMT + 2000)
+
+    def test_routen_kartei(self):
+        routen = []
+        app = types.SimpleNamespace(cleanup_ctx=[], router=types.SimpleNamespace(
+            add_get=lambda pfad, h: routen.append(pfad), add_post=lambda pfad, h: routen.append(pfad)))
+        self.w.attach(app)
+        for pfad in ("kartei", "kartei_eintrag"):
+            self.assertLess(routen.index("/johm/archiv/api/" + pfad), routen.index("/johm/archiv/{name:.*}"))
 
 if __name__ == "__main__":
     unittest.main()

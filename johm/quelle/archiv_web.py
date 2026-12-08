@@ -18,6 +18,7 @@ from aiohttp import web
 
 import archiv
 import archiv_chat
+import archiv_kartei
 import versand
 
 ROOT = Path(__file__).parent
@@ -784,8 +785,50 @@ def _chat_person(s, p):
     return pid
 
 
+async def _kartei_holen(s, pid):
+    """J133: Kartei der Person aus dem Spiegel in die Sitzung, einmal je Sitzung und Person (nur Arbeitsspeicher)."""
+    k = s.kartei.get(pid)
+    if k is None or k.get("fehlt") in ("NICHT_ERREICHBAR", "FEHLER"):
+        k = await asyncio.get_running_loop().run_in_executor(None, archiv_kartei.laden, pid)
+        if sitzungen().lebt(s):
+            s.kartei[pid] = k
+    return k
+
+
+async def kartei(req):
+    """J133 (8): Stand, Anzahl und Kurzangaben der Belege für die Seite beim Öffnen des Chats."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = _chat_person(s, p)
+    return web.json_response(archiv_kartei.seite(await _kartei_holen(s, pid)),
+                             headers={"Cache-Control": "no-store"})
+
+
+async def kartei_eintrag(req):
+    """J133 (7): ein Kartei-Eintrag dieser Person aus der Sitzung, für das kleine Fenster beim Klick auf [K<n>]."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = _chat_person(s, p)
+    try:
+        k = int(p.get("k"))
+    except (TypeError, ValueError):
+        raise archiv.Fehler(400, "Eintrag ungültig.", "EINTRAG_UNGUELTIG") from None
+    e = archiv_kartei.eintrag(await _kartei_holen(s, pid), k)
+    if e is None:
+        raise archiv.Fehler(404, "Diesen Kartei-Eintrag gibt es nicht.", "EINTRAG_FEHLT")
+    return web.json_response(e, headers={"Cache-Control": "no-store"})
+
+
+def platz(frage, verlauf, liste):
+    """J133: Zeichen für Kartei und Auszüge, damit alles mit Anweisung und Antwort in den festen Kontext passt."""
+    belegt = len(frage) + sum(len(f) + len(a) for f, a in archiv_chat.verlauf_kuerzen(verlauf)) + len(liste)
+    kartei_ = max(0, min(archiv_chat.KARTEI_MAX, archiv_chat.GESAMT - belegt - archiv_chat.DOKS_MIN))
+    return kartei_, belegt
+
+
 async def chat(req):
-    """J132: Frage zur gewählten Person; Antwort als Strom (eine JSON-Zeile je Stück), Verlauf nur in der Sitzung."""
+    """J132: Frage zur gewählten Person; Antwort als Strom (eine JSON-Zeile je Stück), Verlauf nur in der Sitzung.
+    J133: mit der Kartei der Person aus dem Spiegel."""
     beginn = time.monotonic()
     p = await _koerper(req)
     s = _sitzung(req, p)
@@ -794,10 +837,16 @@ async def chat(req):
     if not frage:
         raise archiv.Fehler(400, "Bitte eine Frage eingeben.", "FRAGE_LEER")
     api, modell, seiten = chat_einstellung()
-    doks, auszuege = archiv_chat.auswahl(s, pid, frage, seiten=seiten,
-                                         zeichen=archiv_chat.ZEICHEN_GESAMT)
     verlauf = list(s.chats.get(pid) or [])
-    botschaften = archiv_chat.nachrichten(s, pid, frage, doks, auszuege, verlauf)
+    kartei_ = await _kartei_holen(s, pid)
+    wahl = archiv_kartei.einstellung()
+    liste = archiv_chat.dokument_liste(s, archiv_chat.dokumente_der_person(s, pid))
+    kartei_platz, belegt = platz(frage, verlauf, liste)
+    kartei_text, info = archiv_kartei.kontext(kartei_, kartei_platz, wahl["diagnosen"], wahl["knapp"])
+    doks, auszuege = archiv_chat.auswahl(s, pid, frage, seiten=seiten, zeichen=max(
+        archiv_chat.DOKS_MIN, min(archiv_chat.ZEICHEN_GESAMT, archiv_chat.GESAMT - belegt - len(kartei_text))))
+    botschaften = archiv_chat.nachrichten(s, pid, frage, doks, auszuege, verlauf, kartei_text,
+                                          archiv_kartei.stand_text(kartei_))
     stand = s.holen.get(pid) or {}
     erkennung = not stand.get("fertig") or stand.get("erkannt", 0) < stand.get("seiten", 0)
     res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store",
@@ -808,7 +857,9 @@ async def chat(req):
         await res.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
 
     await zeile({"art": "start", "quellen": archiv_chat.quellen(s, doks), "erkennung": erkennung,
-                 "seiten": len(auszuege), "hinweis": archiv_chat.HINWEIS})
+                 "seiten": len(auszuege), "hinweis": archiv_chat.HINWEIS,
+                 "kartei": {"stand": archiv_kartei.stand_text(kartei_), "eintraege": info["eintraege"],
+                            "hinweis": archiv_kartei.hinweis(kartei_, info)}})
     loop = asyncio.get_running_loop()
     schlange = asyncio.Queue()
     ENDE = object()
@@ -849,7 +900,8 @@ async def chat(req):
         gemerkt = s.chats.setdefault(pid, [])
         gemerkt.append((frage, text))
         del gemerkt[:-20]
-    archiv_chat.protokoll("frage", len(auszuege), sum(len(a["text"]) for a in auszuege), beginn, fehler or "")
+    archiv_chat.protokoll("frage", f"{len(auszuege)}+K{info['gezeigt']}", sum(len(a["text"]) for a in auszuege)
+                          + len(kartei_text), beginn, fehler or "")
     try:
         await zeile({"art": "ende"})
         await res.write_eof()
@@ -906,4 +958,6 @@ def attach(app):
     app.router.add_post(PREFIX + "/api/abholschein", abholschein)
     app.router.add_post(PREFIX + "/api/chat", chat)
     app.router.add_post(PREFIX + "/api/chat_leeren", chat_leeren)
+    app.router.add_post(PREFIX + "/api/kartei", kartei)
+    app.router.add_post(PREFIX + "/api/kartei_eintrag", kartei_eintrag)
     app.router.add_get(PREFIX + "/{name:.*}", seite)
