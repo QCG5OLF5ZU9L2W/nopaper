@@ -25,6 +25,7 @@ import versand
 ROOT = Path(__file__).parent
 PREFIX = "/johm/archiv"
 SEITEN = {"": ("archiv.html", "text/html"), "archiv.js": ("archiv.js", "application/javascript"),
+          "zeitleiste.js": ("zeitleiste.js", "application/javascript"),
           "archiv.css": ("archiv.css", "text/css"), "style.css": ("style.css", "text/css")}
 ZUSTAND = {"sperre": None, "sitzungen": None, "ocr": None, "bild": None}
 PARALLEL = 6   # archiv A21 (5): so viele Dateien holt johm gleichzeitig

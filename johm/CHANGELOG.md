@@ -42,6 +42,21 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.127 (2026-12-08)
+
+J138 Nachtrag 20:11/20:12 und J132 Nachtrag 20:17 gebaut. Nur offline geprüft (erfundene Daten). Cache-Schlüssel der Seite:
+`?v=archiv-23`.
+
+- **Zeitleiste mit Schieberegler aus Nextcloud Memories:** `quelle/zeitleiste.js`, übertragen und angepasst aus
+  `src/components/ScrollerManager.vue` von Memories (github.com/pulsejet/memories, Stand `6d8da89`, Varun Patil und
+  Mitwirkende, AGPL-3.0; diese Datei deshalb `AGPL-3.0-only`). Ein Punkt je Monat, Jahreszahlen ohne Überlappung, Lage nach
+  der Zahl der Einträge davor; Strich für die aktuelle Stelle; Datumsschild am Zeiger; Klicken und Ziehen scrollt stufenlos;
+  Pfeile, Bild auf/ab, Pos1, Ende; mit Touch ein runder Griff. Ersetzt alle drei Jahresleisten (Kacheln/Liste/Zeitachse am
+  Fenster, Akte-Zeitachse und Akte-Dokumente im Kasten); die Quartale beim Überfahren entfallen. Schwach sichtbar statt
+  ausgeblendet. Nennung auch in `README.md`.
+- **Chatantwort mit Markdown:** Absätze, Aufzählungen, nummerierte Listen, Überschriften, fett und Code werden dargestellt,
+  Belege bleiben Knöpfe; nur Elemente, kein Markup aus dem Text. „Kopieren“ ohne Sternchen.
+
 ## 0.10.126 (2026-12-08)
 
 Leistung der Texterkennung (J127 (30) Nachtrag). Nur offline geprüft.

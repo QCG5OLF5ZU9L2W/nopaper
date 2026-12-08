@@ -433,3 +433,11 @@ mit Touch zeigt Memories einen runden Griff (44 px, Pfeile auf und ab), den man 
 Mit der Maus ist der Griff der Zeiger mit dem Datumsschild, der beim Ziehen mitläuft. Bei johm ist der Griff auch mit der Maus
 immer zu sehen (schwach, bei Bewegung kräftig), damit klar ist, dass man daran ziehen kann; per Tastatur bewegen ihn die
 Pfeiltasten und Bild auf/ab, wenn die Leiste den Fokus hat.
+
+**Nachtrag 2026-12-08, 20:17 (J132, Darstellung der Chatantwort):** Meldung des Verantwortlichen mit Bildschirmfoto: „die
+darstellung der Md artifacte wird nicht dargstellt.“ – Die Antworten des Modells kommen als Markdown (`**fett**`,
+Aufzählungen mit `*`, nummerierte Listen, Überschriften mit `#`), die Seite zeigte sie als rohen Text. **Festlegung:** Die
+Seite stellt diese Teile dar: Absätze, Aufzählungen und nummerierte Listen (eingerückte Punkte eine Stufe tiefer),
+Überschriften als fette Zeile, `**fett**` und `` `Code` ``; Belege ([D3 S2], [K12]) bleiben Knöpfe, auch in Listen und fettem
+Text. Gebaut wird nur mit Elementen, nie mit Markup aus dem Text (kein `innerHTML`, wie bisher). Links, Bilder, Tabellen und
+HTML im Text bleiben Text. „Kopieren“ liefert den Text ohne Sternchen, Aufzählungen mit „- “.
