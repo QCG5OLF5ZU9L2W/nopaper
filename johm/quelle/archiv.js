@@ -9,7 +9,7 @@ const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b"
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
             sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null,
-            ansicht: "kacheln", unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArten: new Set(), personen: [] };
+            ansicht: "kacheln", dienstWeg: false, unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArten: new Set(), personen: [] };
 const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
@@ -34,7 +34,11 @@ async function rufen(pfad, koerper, nochmal) {
     await sitzungAnlegen();
     return rufen(pfad, koerper, true);
   }
-  if (!r.ok) throw new Error((d && d.fehler) || ("Fehler " + r.status));
+  if (!r.ok) {
+    const e = new Error((d && d.fehler) || ("Fehler " + r.status));
+    e.code = (d && d.code) || "";
+    throw e;
+  }
   return d;
 }
 
@@ -194,6 +198,15 @@ function artSumme() {
 
 function status(t) { $("status").textContent = t || ""; }
 
+// J127 (46 b): Archiv-Dienst nicht erreichbar oder zu langsam – klarer Satz und „Erneut versuchen“
+const NICHT_ERREICHBAR = "Der Archiv-Dienst auf rds-a ist nicht erreichbar. Läuft er? (siehe Betrieb des Archiv-Dienstes)";
+const WIEDERHOLBAR = ["NICHT_ERREICHBAR", "ZEITUEBERSCHREITUNG"];
+function fehlerZeigen(text, code) {
+  status(text);
+  if (WIEDERHOLBAR.includes(code) && S.person)
+    $("status").append(" ", el("button", { type: "button", class: "umriss", id: "nochmal", onclick: () => laden() }, "Erneut versuchen"));
+}
+
 async function laden() {
   $("bereich").hidden = false;
   const p = S.person;
@@ -203,7 +216,7 @@ async function laden() {
   const nr = ++S.ladeNr;
   let d;
   try { d = await rufen("dokumente", { patient: p.pid, arten: [...S.artwahl], von: $("fvon").value, bis: $("fbis").value }); }
-  catch (e) { if (nr === S.ladeNr) { S.docs = []; zeigeDocs(); status(e.message); } return; }
+  catch (e) { if (nr === S.ladeNr) { S.docs = []; zeigeDocs(); fehlerZeigen(e.message, e.code); } return; }
   if (nr !== S.ladeNr) return;
   S.docs = (d.dokumente || []).map((x) => ({ ...x, schluessel: schluessel(x) }));
   S.seite = 0;
@@ -246,6 +259,11 @@ async function volltextFragen() {
   if (h.gesamt) teile.push(h.geholt >= h.gesamt ? "Dateien geladen (" + h.geholt + "/" + h.gesamt + ")" : "Dateien werden geladen: " + h.geholt + "/" + h.gesamt);
   if (h.bilder) teile.push(h.bilder_fertig >= h.bilder ? "Vorschauen fertig" : "Vorschauen " + h.bilder_fertig + "/" + h.bilder);
   if (h.seiten) teile.push(h.erkannt >= h.seiten && h.fertig ? "Text erkannt (" + h.seiten + " Seiten)" : "Text wird erkannt: " + h.erkannt + "/" + h.seiten + " Seiten");
+  S.dienstWeg = !!h.dienst_weg;
+  if (h.dienst_weg) {
+    teile.unshift("Archiv-Dienst nicht erreichbar – nicht alle Dateien geladen");
+    if (h.fertig && !$("nochmal")) fehlerZeigen(NICHT_ERREICHBAR, "NICHT_ERREICHBAR");
+  }
   $("vorab").textContent = teile.join(" · ");
   for (const k of d.geaendert || []) kachelNeu(k);
   if ((suchWoerter().length && JSON.stringify(S.vt) !== vtVorher) || JSON.stringify(S.hashes) !== hashVorher) zeigeDocs();
@@ -596,7 +614,7 @@ function grossZeigen() {
   $("zone-rechts").hidden = g.i >= g.seiten.length - 1 && !grossNachbar(1);
   if (S.archivFehler.has(k)) return;
   bild.onload = () => { bild.hidden = false; hinweis.textContent = ""; };
-  bild.onerror = () => { hinweis.textContent = "Keine Vorschau – „Herunterladen“ liefert das Original."; };
+  bild.onerror = () => { hinweis.textContent = S.dienstWeg ? NICHT_ERREICHBAR : "Keine Vorschau – „Herunterladen“ liefert das Original."; };
   bild.src = mitSitzung(API + "vorschau/" + k + "?gross=1" + (p > 1 ? "&seite=" + p : ""));
 }
 

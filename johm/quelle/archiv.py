@@ -6,6 +6,7 @@ johm (`archiv/AGENTS.md`). Nichts auf der Platte: Treffer, Listen, Dateien und V
 der laufenden Anfrage. Das Protokoll nennt Aktion, Anzahl, Bytes, Dauer und Fehlercode, nie eine Person oder einen Text.
 """
 import datetime as dt
+import http.client
 import io
 import json
 import os
@@ -179,9 +180,37 @@ def einstellungen():
     return {"adresse": str(cfg["adresse"]).rstrip("/"), "ca_datei": cfg.get("ca_datei"), "token": token}
 
 
+NICHT_ERREICHBAR = "Der Archiv-Dienst auf rds-a ist nicht erreichbar. Läuft er? (siehe Betrieb des Archiv-Dienstes)"
+VERBINDEN_S = 5   # J127 (46 a): so lange höchstens auf den Verbindungsaufbau warten
+
+
+class NichtErreichbar(OSError):
+    """J127 (46): keine Verbindung zum Archiv-Dienst zustande gekommen (abgelehnt, keine Antwort, Name, TLS)."""
+
+
+class _Verbindung(http.client.HTTPSConnection):
+    """Verbindungsaufbau mit kurzer Frist, danach die volle Frist der Anfrage für die Antwort (Liste 60 s, Datei 120 s)."""
+
+    def connect(self):
+        frist = self.timeout
+        self.timeout = VERBINDEN_S if frist is None or frist > VERBINDEN_S else frist
+        try:
+            super().connect()
+        except OSError as e:
+            raise NichtErreichbar(type(e).__name__) from None
+        finally:
+            self.timeout = frist
+        self.sock.settimeout(frist)
+
+
+class _Https(HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_Verbindung, req, context=self._context)
+
+
 def _oeffner(cfg):
     tls = ssl.create_default_context(cafile=cfg["ca_datei"]) if cfg.get("ca_datei") else ssl.create_default_context()
-    return build_opener(ProxyHandler({}), HTTPSHandler(context=tls))
+    return build_opener(ProxyHandler({}), _Https(context=tls))
 
 
 def _cfg():
@@ -216,6 +245,11 @@ def oeffnen(pfad, form=None, timeout=60):
             raise Fehler(400, "Ungültige Anfrage an das Archiv.", code) from None
         raise Fehler(503, "Praxisarchiv nicht erreichbar.", code) from None
     except (URLError, OSError) as e:
+        grund = getattr(e, "reason", e)
+        if isinstance(grund, NichtErreichbar) or isinstance(e, NichtErreichbar):
+            raise Fehler(503, NICHT_ERREICHBAR, "NICHT_ERREICHBAR") from None
+        if isinstance(grund, TimeoutError) or isinstance(e, TimeoutError):
+            raise Fehler(504, "Der Archiv-Dienst antwortet nicht rechtzeitig.", "ZEITUEBERSCHREITUNG") from None
         raise Fehler(503, "Archiv-Dienst nicht erreichbar.", type(e).__name__) from None
 
 

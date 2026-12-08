@@ -10,6 +10,8 @@ import re
 import sqlite3
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -1182,6 +1184,144 @@ class BedienungUndRuhe(unittest.TestCase):
         self.assertLess(rahmen.index('id="docs"'), rahmen.index('id="sprung"'))   # Leiste rechts neben der Liste
         self.assertNotIn("position:fixed", css)
         self.assertIn(".sprung{position:sticky", css)
+
+
+class DienstNichtErreichbar(unittest.TestCase):
+    """J127 (46): Verbindungsaufbau höchstens VERBINDEN_S, danach die volle Frist für die Antwort; klare Fehlerarten."""
+
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        import subprocess
+        if not shutil.which("openssl"):
+            raise unittest.SkipTest("openssl fehlt")
+        cls.d = tempfile.mkdtemp()
+        cls.crt, cls.key = os.path.join(cls.d, "c.pem"), os.path.join(cls.d, "k.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
+                        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", cls.key, "-out", cls.crt],
+                       check=True, capture_output=True)
+
+    def setUp(self):
+        self.alt = (archiv.einstellungen, archiv.VERBINDEN_S)
+        self.addCleanup(lambda: (setattr(archiv, "einstellungen", self.alt[0]), setattr(archiv, "VERBINDEN_S", self.alt[1])))
+        archiv.VERBINDEN_S = 0.3
+
+    def dienst(self, adresse):
+        archiv.einstellungen = lambda: {"adresse": adresse, "token": "t", "ca_datei": self.crt}
+
+    def lauscher(self, tls):
+        """Server, der annimmt (mit TLS-Handshake oder ohne) und dann schweigt."""
+        import socket
+        import ssl
+        roh = socket.socket()
+        roh.bind(("127.0.0.1", 0))
+        roh.listen(8)
+        port = roh.getsockname()[1]
+        offen = []
+        halt = threading.Event()
+
+        def lauf():
+            ctx = None
+            if tls:
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                ctx.load_cert_chain(self.crt, self.key)
+            roh.settimeout(0.1)
+            while not halt.is_set():
+                try:
+                    c, _ = roh.accept()
+                except OSError:
+                    continue
+                if ctx:
+                    try:
+                        c = ctx.wrap_socket(c, server_side=True)
+                    except OSError:
+                        pass
+                offen.append(c)                 # nichts senden
+        t = threading.Thread(target=lauf, daemon=True)
+        t.start()
+
+        def ende():
+            halt.set()
+            t.join(2)
+            for c in offen:
+                c.close()
+            roh.close()
+        self.addCleanup(ende)
+        return port
+
+    def test_niemand_lauscht(self):
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()                                   # Port frei, niemand lauscht
+        self.dienst(f"https://127.0.0.1:{port}")
+        with self.assertRaises(archiv.Fehler) as cm:
+            archiv.oeffnen("status", timeout=60)
+        self.assertEqual((cm.exception.status, cm.exception.code), (503, "NICHT_ERREICHBAR"))
+        self.assertIn("nicht erreichbar", cm.exception.text)
+
+    def test_keine_antwort_beim_aufbau_kurze_frist(self):
+        port = self.lauscher(tls=False)            # TCP ja, TLS-Handshake nie
+        self.dienst(f"https://127.0.0.1:{port}")
+        beginn = time.monotonic()
+        with self.assertRaises(archiv.Fehler) as cm:
+            archiv.oeffnen("status", timeout=60)
+        self.assertLess(time.monotonic() - beginn, 3)   # nicht 60 s
+        self.assertEqual(cm.exception.code, "NICHT_ERREICHBAR")
+
+    def test_antwort_bleibt_aus_volle_frist(self):
+        port = self.lauscher(tls=True)             # Verbindung steht, Antwort kommt nie
+        self.dienst(f"https://127.0.0.1:{port}")
+        beginn = time.monotonic()
+        with self.assertRaises(archiv.Fehler) as cm:
+            archiv.oeffnen("status", timeout=1.0)
+        dauer = time.monotonic() - beginn
+        self.assertEqual((cm.exception.status, cm.exception.code), (504, "ZEITUEBERSCHREITUNG"))
+        self.assertGreaterEqual(dauer, 0.9)                 # die Frist der Antwort, nicht VERBINDEN_S
+        self.assertLess(dauer, 5)
+
+    def test_vorab_holen_haelt_an(self):
+        import asyncio
+        w = archiv_web_laden()
+        aufrufe = []
+        alt = (w._ganz_holen, archiv.vorberechnen, archiv.volltext)
+
+        def holen(k):
+            aufrufe.append(k)
+            time.sleep(0.05)
+            raise archiv.Fehler(503, archiv.NICHT_ERREICHBAR, "NICHT_ERREICHBAR")
+        w._ganz_holen = holen
+        archiv.vorberechnen = lambda *a, **k: None
+        archiv.volltext = lambda d, t: ""
+        self.addCleanup(lambda: (setattr(w, "_ganz_holen", alt[0]), setattr(archiv, "vorberechnen", alt[1]),
+                                 setattr(archiv, "volltext", alt[2])))
+        w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None, "ocr": None, "bild": None, "vorschau_aktiv": 0})
+        w.ocr_einstellung = lambda: (False, 1)
+        S = w.sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+        liste = {"dokumente": [{"dateien": [{"kennung": f"k{i}"}]} for i in range(40)]}
+
+        async def lauf():
+            w.ZUSTAND["sperre"] = asyncio.Semaphore(w.PARALLEL)
+            with contextlib.redirect_stdout(io.StringIO()):
+                await w.vorab_holen(s, "99001", liste)
+        asyncio.run(lauf())
+        st = s.holen["99001"]
+        self.assertTrue(st["dienst_weg"] and st["fertig"])
+        self.assertEqual(st["geholt"], 40)                       # jede Datei gezählt, der Zähler bleibt nicht stehen
+        self.assertLessEqual(len(aufrufe), w.PARALLEL + 1)        # nicht 40 einzelne Versuche
+        for pool in ("ocr", "bild"):
+            if w.ZUSTAND[pool]:
+                w.ZUSTAND[pool].shutdown()
+
+    def test_seite_bietet_erneut_versuchen(self):
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        self.assertIn('"Erneut versuchen"', js)
+        self.assertIn("e.code = (d && d.code)", js)
+        self.assertIn("fehlerZeigen(e.message, e.code)", js)
+        self.assertEqual(js.count(archiv.NICHT_ERREICHBAR), 1)       # derselbe Satz wie im Dienst
 
 
 class Seite(unittest.TestCase):

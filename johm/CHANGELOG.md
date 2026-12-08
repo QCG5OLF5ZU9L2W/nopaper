@@ -49,6 +49,17 @@ J128 und J129 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher d
   Zeichen gilt ohne diese Angaben, auch für die Absage auf die Buchungsbestätigung und die nachgereichte Nummer.
 - **Archiv: Dienst nicht erreichbar schnell und klar melden** (J127 (46), archiv A26, 2026-12-08): Verbindungsaufbau höchstens 5 s, Satz „Archiv-Dienst auf rds-a nicht erreichbar“ mit „Erneut versuchen“, Vorab-Holen hält an; Fristen für Antworten bleiben.
 
+## 0.10.112 (2026-12-08)
+
+Nur offline geprüft. Passt zu Archiv-Dienst 0.4.3 (läuft auch mit 0.4.2). Zwischenspeicher der Seite: `?v=archiv-11`.
+
+- **Archiv-Dienst nicht erreichbar (J127 (46)):** Verbindungsaufbau höchstens 5 s statt bis zu 60 s; die Seite sagt
+  „Der Archiv-Dienst auf rds-a ist nicht erreichbar“ mit „Erneut versuchen“; antwortet er zu langsam, „antwortet nicht
+  rechtzeitig“. Die Fristen für Antworten bleiben (Liste 60 s, Datei 120 s).
+- Das Vorab-Holen hält bei einem Ausfall an, statt jede Datei einzeln warten zu lassen; „Erneut versuchen“ holt die
+  fehlenden Dateien nach.
+- Protokoll unterscheidet `NICHT_ERREICHBAR` und `ZEITUEBERSCHREITUNG` statt nur `URLError`.
+
 ## 0.10.111 (2026-12-08)
 
 Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Seite: `?v=archiv-8`.
