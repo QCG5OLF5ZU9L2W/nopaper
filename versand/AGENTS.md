@@ -251,3 +251,19 @@ License), vom Installer in `custom/` kopiert (Regular, Bold; bei Bedarf Italic) 
 relativer Adresse eingebunden. **Keine Anfrage an Google Fonts oder einen anderen fremden Dienst**; die Seite lädt nur von
 ihrer eigenen Adresse. Fehlt das Paket, installiert der Installer es (`apt-get install fonts-lato`, gepflegtes Paket aus
 Ubuntu main) oder bricht mit Hinweis ab.
+
+**Nachtrag 2026-12-08, 13:56** zu V11 (Verantwortlicher: „den footer bitte so: [<Name der Praxis>](<Website der Praxis>)“, Wortlaut
+im privaten Repository): Der **Name in der Fußzeile ist ein Link auf die Website der Praxis**, dahinter „Impressum und
+Datenschutz“ und klein „mit Gokapi“. Der Installer fragt Name, Website und Impressum-Adresse ab.
+
+**Umsetzung V11–V13, V15 in Installer 0.2.0** (Freigabe vom 2026-12-08: „merge und bau“). Grundlage: die Vorlagen von Gokapi
+2.2.4 (`html_footer.tmpl`: `<footer class="mt-auto text-white-50"><p> Powered by …`; `customjs` wird **vor** der Fußzeile
+geladen; `custom.css` lädt auch auf den Seiten der Verwaltung; Gokapi liest `custom/` beim Start). Deshalb: `public.js` wartet
+auf `DOMContentLoaded`, setzt die Klasse `vo` an `<html>` und `lang="de"`; alle Regeln in `custom.css` gelten nur unter
+`html.vo` – die Verwaltung bleibt unverändert. Fußzeile, Links und deutsche Texte werden mit DOM-Methoden gesetzt, Werte nur
+als Text (`textContent`), Links mit `rel="noopener noreferrer"`. Farben: Verlauf `radial-gradient(ellipse at center, H 0%,
+H 22%, F 100%)` mit F = Farbe der Praxis, H = F um 70 % zu Weiß; Knopf, Schrift und Rand im Farbton von F mit fester
+Helligkeit (Kontrast Knopf/Weiß und Schrift/F bzw. Weiß mindestens 4,5 : 1, im Test geprüft). Lato Regular und Bold aus
+`/usr/share/fonts/truetype/lato` (Paket `fonts-lato`, wird mit installiert). `version.txt` = Zahl aus dem Inhalt, damit
+Browser nach jeder Änderung neu laden. Deutsche Texte für Passwort-, Download- und Fehlerseite (Zuordnung in `public.js`).
+V14 (Favicon) ist vorbereitet (`FAVICON_DATEI`, PNG 512 × 512 geprüft); die Vorlage fehlt noch.

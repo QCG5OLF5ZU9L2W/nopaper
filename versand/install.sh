@@ -20,9 +20,16 @@
 #   GOKAPI_FASSUNG=2.2.4   GOKAPI_SHA256=<hex>      feste Pruefsumme statt der von GitHub angegebenen
 #   PORT=53842   MAX_DATEI_MB=2048   FIREWALL=1    (0 = ufw nicht anfassen)
 #   PASSWORT_NEU=1                                  Passwort des Administrators bei einer Aktualisierung neu setzen
+# Aussehen der oeffentlichen Seiten (V11–V15; beim ersten Lauf mit 0.2.0 gefragt, dann in aussehen.json gemerkt):
+#   FUSS_NAME="Praxis Muster"                      Name in der Fusszeile, verlinkt auf FUSS_URL
+#   FUSS_URL=https://www.praxis.de/                Website der Praxis
+#   IMPRESSUM_URL=https://www.praxis.de/impressum/ Impressum und Datenschutz
+#   FARBE=#336699                                  Farbe der Praxis fuer den Verlauf zur Mitte
+#   FAVICON_DATEI=/root/favicon.png                optional: PNG 512 x 512
+#   AUSSEHEN_NEU=1                                 gemerkte Werte verwerfen und neu fragen
 set -euo pipefail
 
-VERSION_INSTALLER=0.1.2
+VERSION_INSTALLER=0.2.0
 GOKAPI_FASSUNG="${GOKAPI_FASSUNG:-2.2.4}"
 GOKAPI_SHA256="${GOKAPI_SHA256:-}"
 PORT="${PORT:-53842}"
@@ -35,6 +42,13 @@ PRAXISNAME="${PRAXISNAME:-}"
 WEITERLEITUNG="${WEITERLEITUNG:-}"
 PROXY_IP="${PROXY_IP:-}"
 SSH_VON="${SSH_VON:-}"
+FUSS_NAME="${FUSS_NAME:-}"
+FUSS_URL="${FUSS_URL:-}"
+IMPRESSUM_URL="${IMPRESSUM_URL:-}"
+FARBE="${FARBE:-}"
+FAVICON_DATEI="${FAVICON_DATEI:-}"
+AUSSEHEN_NEU="${AUSSEHEN_NEU:-0}"
+LATO_DIR="${VERSAND_LATO_DIR:-/usr/share/fonts/truetype/lato}"
 
 # Pfade (fuer Tests ueber VERSAND_WURZEL in ein Verzeichnis umlenkbar)
 WURZEL="${VERSAND_WURZEL:-}"
@@ -83,6 +97,162 @@ frage() {  # $1 Variablenname, $2 Text
     read -r -p "$2: " wert
   fi
   printf -v "$1" '%s' "$wert"
+}
+
+# --- Aussehen der oeffentlichen Seiten (V11–V15) ----------------------------------------------------
+
+pruefe_farbe() { [[ "$1" =~ ^#[0-9A-Fa-f]{6}$ ]] || die "FARBE muss die Form #RRGGBB haben: $1"; }
+
+pruefe_name() {  # $1 Text – eine Zeile, 1 bis 120 Zeichen, keine Steuerzeichen
+  [[ -n "$1" && ${#1} -le 120 && "$1" != *[[:cntrl:]]* ]] || die "FUSS_NAME: eine Zeile, hoechstens 120 Zeichen"
+}
+
+aussehen_werte() {  # gemerkte Werte aus aussehen.json, fehlende fragen
+  local gemerkt="$DATEN/aussehen.json" name url imp farbe
+  if [[ -f "$gemerkt" && "$AUSSEHEN_NEU" != 1 ]]; then
+    { IFS= read -r -d '' name; IFS= read -r -d '' url; IFS= read -r -d '' imp; IFS= read -r -d '' farbe; } < <(python3 - "$gemerkt" <<'PY'
+import json, sys
+w = json.load(open(sys.argv[1], encoding="utf-8"))
+for k in ("name", "url", "impressum", "farbe"):
+    sys.stdout.write(str(w.get(k, "")) + "\0")
+PY
+) || true
+    [[ -n "$FUSS_NAME" ]] || FUSS_NAME="$name"
+    [[ -n "$FUSS_URL" ]] || FUSS_URL="$url"
+    [[ -n "$IMPRESSUM_URL" ]] || IMPRESSUM_URL="$imp"
+    [[ -n "$FARBE" ]] || FARBE="$farbe"
+  fi
+  if [[ -z "$FUSS_URL" && -n "$WEITERLEITUNG" ]]; then FUSS_URL="$WEITERLEITUNG"; fi
+  frage FUSS_NAME "Name der Praxis in der Fusszeile (verlinkt auf die Website)"
+  frage FUSS_URL "Website der Praxis fuer den Link in der Fusszeile (https://…)"
+  frage IMPRESSUM_URL "Adresse von Impressum und Datenschutz (https://…)"
+  frage FARBE "Farbe der Praxis fuer den Hintergrund (#RRGGBB)"
+  pruefe_name "$FUSS_NAME"
+  pruefe_url FUSS_URL "$FUSS_URL"
+  pruefe_url IMPRESSUM_URL "$IMPRESSUM_URL"
+  pruefe_farbe "$FARBE"
+  if [[ -n "$FAVICON_DATEI" ]]; then pruefe_favicon "$FAVICON_DATEI"; fi
+}
+
+pruefe_favicon() {  # $1 Datei – PNG, 512 x 512 (Gokapi custom/favicon.png)
+  python3 - "$1" <<'PY' || die "FAVICON_DATEI muss ein PNG mit 512 x 512 Pixeln sein: $1"
+import struct, sys
+k = open(sys.argv[1], "rb").read(24)
+assert k[:8] == b"\x89PNG\r\n\x1a\n" and k[12:16] == b"IHDR" and struct.unpack(">II", k[16:24]) == (512, 512)
+PY
+}
+
+schreibe_aussehen() {  # $1 custom-Ordner, $2 aussehen.json – custom.css, public.js, Lato, version.txt, Favicon
+  local ordner="$1" gemerkt="$2" f
+  for f in Lato-Regular.ttf Lato-Bold.ttf; do
+    [[ -f "$LATO_DIR/$f" ]] || die "$LATO_DIR/$f fehlt (Paket fonts-lato)"
+    install -m 0644 -o root -g root "$LATO_DIR/$f" "$ordner/$f"
+  done
+  if [[ -n "$FAVICON_DATEI" ]]; then install -m 0644 -o root -g root "$FAVICON_DATEI" "$ordner/favicon.png"; fi
+  A_NAME="$FUSS_NAME" A_URL="$FUSS_URL" A_IMP="$IMPRESSUM_URL" A_FARBE="$FARBE" python3 - "$ordner" "$gemerkt" <<'PY'
+import colorsys, hashlib, json, os, sys, time
+ordner, gemerkt = sys.argv[1], sys.argv[2]
+e = os.environ
+werte = {"name": e["A_NAME"], "url": e["A_URL"], "impressum": e["A_IMP"], "farbe": e["A_FARBE"].upper()}
+MARKE = "versanddienst: vom Installer geschrieben"
+
+def rgb(h): return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+def hexa(t): return "#%02X%02X%02X" % tuple(max(0, min(255, round(x))) for x in t)
+r, g, b = rgb(werte["farbe"])
+hell = hexa(c + 0.7 * (255 - c) for c in (r, g, b))                 # sehr helle Fassung fuer die Mitte (V13)
+hu, _l, s = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+ton = lambda l, sat: hexa(x * 255 for x in colorsys.hls_to_rgb(hu, l, min(1.0, sat)))
+knopf, schrift, text2, rand = ton(0.27, max(s, 0.45)), ton(0.14, max(s, 0.35)), ton(0.24, max(s * 0.5, 0.2)), ton(0.70, max(s * 0.6, 0.25))
+
+css = f"""/* {MARKE} (versand/AGENTS.md V13, V15) – Aenderungen gehen beim naechsten Lauf verloren */
+@font-face{{font-family:"Lato";src:url("Lato-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}}
+@font-face{{font-family:"Lato";src:url("Lato-Bold.ttf") format("truetype");font-weight:700;font-style:normal;font-display:swap}}
+html.vo body{{background:radial-gradient(ellipse at center,{hell} 0%,{hell} 22%,{werte["farbe"]} 100%) fixed !important;color:{schrift} !important;font-family:"Lato",system-ui,sans-serif}}
+html.vo body::after{{box-shadow:none}}
+html.vo .card,html.vo .file-card{{background:rgba(255,255,255,.86) !important;border:1px solid {rand} !important;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.10) !important;color:{schrift} !important}}
+html.vo .card-body{{background:transparent !important;color:{schrift} !important}}
+html.vo .card-title,html.vo .filename-text,html.vo .text-white{{color:{schrift} !important}}
+html.vo .dark-list-item{{background:#fff !important;border-color:{rand} !important;color:{text2} !important}}
+html.vo .icon-container{{background:{hell};color:{knopf}}}
+html.vo .btn-primary,html.vo .btn-outline-light{{background:{knopf} !important;border-color:{knopf} !important;color:#fff !important}}
+html.vo .form-control{{border-color:{rand};color:{schrift};background:#fff}}
+html.vo footer,html.vo .text-white-50{{color:{text2} !important}}
+html.vo footer{{text-align:center}}
+html.vo footer a{{color:{schrift};text-decoration:underline}}
+html.vo footer .klein{{font-size:.8em}}
+"""
+
+TEXTE = {
+    "Password required": "Ihre Dokumente",
+    "Continue": "Weiter",
+    "Incorrect password!": "Code falsch. Bitte erneut eingeben.",
+    "Download": "Dokumente herunterladen",
+    "Size": "Größe",
+    "File not found": "Nicht mehr verfügbar",
+    "The link may have expired or the file has been downloaded too many times.":
+        "Der Link ist abgelaufen oder wurde schon genutzt. Bitte wenden Sie sich an die Praxis.",
+}
+js = f"""// {MARKE} (versand/AGENTS.md V11, V12) – Aenderungen gehen beim naechsten Lauf verloren
+(function () {{
+  "use strict";
+  var W = {json.dumps(werte, ensure_ascii=True)};
+  var TEXTE = {json.dumps(TEXTE, ensure_ascii=True)};
+  document.documentElement.classList.add("vo");
+  document.documentElement.lang = "de";
+  function link(text, url, klasse) {{
+    var a = document.createElement("a");
+    a.href = url; a.textContent = text; a.target = "_blank"; a.rel = "noopener noreferrer";
+    if (klasse) a.className = klasse;
+    return a;
+  }}
+  function fuss() {{
+    var f = document.querySelector("footer");
+    if (!f) return;
+    var p = document.createElement("p"), klein = document.createElement("span");
+    klein.className = "klein";
+    klein.append("mit ", link("Gokapi", "https://github.com/Forceu/Gokapi"));
+    p.append(link(W.name, W.url), " \\u00b7 ", link("Impressum und Datenschutz", W.impressum), " \\u00b7 ", klein);
+    f.replaceChildren(p);
+  }}
+  function texte() {{
+    var gang = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), n, t;
+    while ((n = gang.nextNode())) {{
+      if (n.parentNode && n.parentNode.closest && n.parentNode.closest("footer")) continue;
+      t = n.nodeValue.trim();
+      if (t && Object.prototype.hasOwnProperty.call(TEXTE, t)) n.nodeValue = n.nodeValue.replace(t, TEXTE[t]);
+    }}
+    var feld = document.getElementById("passwordFile");
+    if (feld) {{ feld.placeholder = "Code eingeben"; feld.setAttribute("aria-label", "Code"); feld.autocomplete = "off"; }}
+    document.title = document.title.replace("Password required", "Code erforderlich");
+  }}
+  function los() {{ texte(); fuss(); }}
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", los); else los();
+}})();
+"""
+
+def sichern(pfad):
+    # Eine Datei, die nicht vom Installer stammt, bleibt als .vorher-<Zeit> erhalten.
+    if os.path.exists(pfad) and MARKE not in open(pfad, encoding="utf-8", errors="replace").read(400):
+        os.replace(pfad, pfad + ".vorher-" + time.strftime("%Y%m%d%H%M%S"))
+
+for name, inhalt in (("custom.css", css), ("public.js", js)):
+    ziel = os.path.join(ordner, name)
+    sichern(ziel)
+    with open(ziel + ".neu", "w", encoding="utf-8") as f:
+        f.write(inhalt)
+    os.chmod(ziel + ".neu", 0o644)
+    os.replace(ziel + ".neu", ziel)
+fav = os.path.join(ordner, "favicon.png")
+teile = css + js + (hashlib.sha256(open(fav, "rb").read()).hexdigest() if os.path.exists(fav) else "")
+with open(os.path.join(ordner, "version.txt"), "w") as f:              # Gokapi braucht eine ganze Zahl
+    f.write(str(int(hashlib.sha256(teile.encode()).hexdigest()[:7], 16)) + "\n")
+os.chmod(os.path.join(ordner, "version.txt"), 0o644)
+with open(gemerkt + ".neu", "w", encoding="utf-8") as f:
+    json.dump(werte, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+os.chmod(gemerkt + ".neu", 0o644)
+os.replace(gemerkt + ".neu", gemerkt)
+PY
 }
 
 # --- Herunterladen und pruefen --------------------------------------------------------------------
@@ -296,11 +466,12 @@ main() {
     [[ "$PASSWORT_NEU" == 1 ]] && passwort_abfragen
   fi
   pruefe_ip "$PROXY_IP"
+  aussehen_werte
   [[ "$PORT" =~ ^[0-9]+$ ]] || die "PORT ist keine Zahl"
 
   log "Pakete"
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl unzip python3 >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl unzip python3 fonts-lato >/dev/null
 
   log "Gokapi $GOKAPI_FASSUNG ($arch)"
   datei="$(release_datei "$GOKAPI_FASSUNG" "$arch")"
@@ -318,6 +489,8 @@ main() {
   id "$BENUTZER" >/dev/null 2>&1 || useradd --system --home-dir "$DATEN" --shell /usr/sbin/nologin "$BENUTZER"
   install -d -m 0700 -o "$BENUTZER" -g "$BENUTZER" "$DATEN" "$DATEN/config" "$DATEN/data"
   install -d -m 0755 -o root -g root "$DATEN/custom"     # Aussehen: custom.css, public.js, favicon.png
+  log "Aussehen der Abholseite (V11–V15)"
+  schreibe_aussehen "$DATEN/custom" "$DATEN/aussehen.json"
   schreibe_umgebung "$DATEN/umgebung"
   chown root:"$BENUTZER" "$DATEN/umgebung"; chmod 0640 "$DATEN/umgebung"
 

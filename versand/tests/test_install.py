@@ -266,6 +266,14 @@ passwort_abfragen() { ADMIN_PASSWORT=Testpasswort-sehr-lang; }
 """
 
 
+def lato_ordner(basis):
+    o = os.path.join(basis, "lato")
+    os.makedirs(o, exist_ok=True)
+    for n in ("Lato-Regular.ttf", "Lato-Bold.ttf"):
+        schreibe(os.path.join(o, n), "\x00\x01\x00\x00 Testschrift " + n)
+    return o
+
+
 class Ablauf(unittest.TestCase):
     """main() mit Platzhaltern fuer Paketverwaltung, systemd, Benutzer und Netz in einem Testverzeichnis."""
 
@@ -284,6 +292,8 @@ class Ablauf(unittest.TestCase):
             "GOKAPI_SHA256": hashlib.sha256(lies(self.zip, "rb")).hexdigest(),
             "OEFFENTLICHE_URL": "https://abholung.example.org", "PRAXISNAME": "Praxis Muster",
             "WEITERLEITUNG": "https://www.example.org/", "PROXY_IP": "192.0.2.1",
+            "FUSS_NAME": "Praxis Muster & Partner", "IMPRESSUM_URL": "https://www.example.org/impressum/",
+            "FARBE": "#c7dfa5", "VERSAND_LATO_DIR": lato_ordner(self.tmp.name),
         }
 
     def tearDown(self):
@@ -325,9 +335,16 @@ class Ablauf(unittest.TestCase):
 
         # Zweiter Lauf: Konfiguration bleibt, kein neues Konto, OPNsense-Adresse aus der Umgebung
         os.unlink(self.proto)
-        r = self.lauf(OEFFENTLICHE_URL="", PRAXISNAME="", WEITERLEITUNG="", PROXY_IP="")
+        custom = os.path.join(self.w, "var/lib/versanddienst/custom")
+        js_vorher = lies(os.path.join(custom, "public.js"))
+        r = self.lauf(OEFFENTLICHE_URL="", PRAXISNAME="", WEITERLEITUNG="", PROXY_IP="",
+                      FUSS_NAME="", IMPRESSUM_URL="", FARBE="")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(lies(konf), vorher)
+        # Aussehen aus aussehen.json, ohne zu fragen; Link des Namens = Website aus dem ersten Lauf
+        self.assertEqual(lies(os.path.join(custom, "public.js")), js_vorher)
+        self.assertIn('"url": "https://www.example.org/"', js_vorher)
+        self.assertEqual(sorted(os.listdir(custom)), ["Lato-Bold.ttf", "Lato-Regular.ttf", "custom.css", "public.js", "version.txt"])
         proto = lies(self.proto)
         self.assertNotIn("runuser", proto)
         self.assertIn("ufw allow from 192.0.2.1", proto)
@@ -341,6 +358,132 @@ class Ablauf(unittest.TestCase):
         r = self.lauf(OEFFENTLICHE_URL="http://abholung.example.org")
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(list(self.alle_dateien()), [])
+
+
+
+class Aussehen(unittest.TestCase):
+    """V11–V15: custom.css, public.js, Lato, version.txt und aussehen.json."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.custom = os.path.join(self.tmp.name, "custom")
+        os.makedirs(self.custom)
+        self.gemerkt = os.path.join(self.tmp.name, "aussehen.json")
+        self.env = {"FUSS_NAME": 'Praxis Dr. Muster & Dr. "Beispiel" </script>', "FUSS_URL": "https://www.example.org/",
+                    "IMPRESSUM_URL": "https://www.example.org/impressum/", "FARBE": "#C7DFA5",
+                    "VERSAND_LATO_DIR": lato_ordner(self.tmp.name)}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def schreiben(self, **mehr):
+        env = dict(self.env, **mehr)
+        return bash(STUBS + f'schreibe_aussehen "{self.custom}" "{self.gemerkt}"', env)
+
+    def test_dateien_und_farben(self):
+        r = self.schreiben()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        css = lies(os.path.join(self.custom, "custom.css"))
+        self.assertIn("radial-gradient(ellipse at center,#EEF5E4 0%,#EEF5E4 22%,#C7DFA5 100%)", css)   # Mockup V13
+        self.assertIn('src:url("Lato-Regular.ttf")', css)
+        self.assertNotIn("googleapis", css + lies(os.path.join(self.custom, "public.js")))               # V15
+        self.assertTrue(css.count("html.vo") >= 8)                       # nur oeffentliche Seiten (Marke aus public.js)
+        self.assertTrue(lies(os.path.join(self.custom, "version.txt")).strip().isdigit())
+        self.assertEqual(json.loads(lies(self.gemerkt))["name"], self.env["FUSS_NAME"])
+        for n in ("custom.css", "public.js", "version.txt", "Lato-Regular.ttf"):
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.custom, n)).st_mode), 0o644, n)
+
+    def test_kontrast_der_abgeleiteten_farben(self):
+        self.schreiben()
+        css = lies(os.path.join(self.custom, "custom.css"))
+        import re
+        knopf = re.search(r"\.btn-primary,html\.vo \.btn-outline-light\{background:(#[0-9A-F]{6})", css).group(1)
+        schrift = re.search(r"html\.vo body\{[^}]*;color:(#[0-9A-F]{6})", css).group(1)
+
+        def lum(h):
+            k = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            k = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in k]
+            return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2]
+        kontrast = lambda a, b: (max(lum(a), lum(b)) + 0.05) / (min(lum(a), lum(b)) + 0.05)
+        self.assertGreaterEqual(kontrast(knopf, "#FFFFFF"), 4.5, knopf)
+        self.assertGreaterEqual(kontrast(schrift, "#C7DFA5"), 4.5, schrift)          # Rand des Verlaufs
+        self.assertGreaterEqual(kontrast(schrift, "#FFFFFF"), 4.5, schrift)
+
+    def test_fremde_datei_bleibt_erhalten(self):
+        schreibe(os.path.join(self.custom, "public.js"), "// von Hand\n")
+        self.schreiben()
+        alt = [n for n in os.listdir(self.custom) if n.startswith("public.js.vorher-")]
+        self.assertEqual(len(alt), 1)
+        self.assertEqual(lies(os.path.join(self.custom, alt[0])), "// von Hand\n")
+        self.schreiben()                                                    # eigene Datei: keine weitere Sicherung
+        self.assertEqual(len([n for n in os.listdir(self.custom) if n.startswith("public.js.vorher-")]), 1)
+
+    def test_eingaben(self):
+        for falsch in ("C7DFA5", "#C7DFA", "#GGGGGG", "grün"):
+            self.assertNotEqual(bash(f'pruefe_farbe "{falsch}"').returncode, 0, falsch)
+        self.assertEqual(bash('pruefe_farbe "#c7dfa5"').returncode, 0)
+        self.assertNotEqual(bash('pruefe_name ""').returncode, 0)
+        self.assertNotEqual(bash('pruefe_name "' + "x" * 121 + '"').returncode, 0)
+        self.assertNotEqual(bash("pruefe_name $'zwei\\nZeilen'").returncode, 0)
+
+    def test_favicon(self):
+        import struct
+        import zlib
+        def png(b, h):
+            kopf = struct.pack(">IIBBBBB", b, h, 8, 2, 0, 0, 0)
+            return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + kopf + struct.pack(">I", zlib.crc32(b"IHDR" + kopf))
+        gut, falsch = os.path.join(self.tmp.name, "gut.png"), os.path.join(self.tmp.name, "klein.png")
+        with open(gut, "wb") as f:
+            f.write(png(512, 512))
+        with open(falsch, "wb") as f:
+            f.write(png(64, 64))
+        self.assertEqual(bash(f'pruefe_favicon "{gut}"').returncode, 0)
+        self.assertNotEqual(bash(f'pruefe_favicon "{falsch}"').returncode, 0)
+        r = self.schreiben(FAVICON_DATEI=gut)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.custom, "favicon.png")))
+
+    def test_gemerkte_werte(self):
+        self.schreiben()
+        r = bash(f'DATEN="{self.tmp.name}"; aussehen_werte; printf "%s|%s|%s|%s" "$FUSS_NAME" "$FUSS_URL" "$IMPRESSUM_URL" "$FARBE"',
+                 {"FUSS_NAME": "", "FUSS_URL": "", "IMPRESSUM_URL": "", "FARBE": ""})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, self.env["FUSS_NAME"] + "|https://www.example.org/|https://www.example.org/impressum/|#C7DFA5")
+
+    def test_public_js_im_browser(self):
+        """Fusszeile und deutsche Texte auf einer Seite wie html_download_password.tmpl von Gokapi 2.2.4."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("Playwright fehlt")
+        self.schreiben()
+        js = lies(os.path.join(self.custom, "public.js"))
+        seite = """<!doctype html><html lang="en"><head><title>Praxis: Password required</title></head>
+<body class="d-flex h-100 text-center text-white bg-dark"><main><div class="card"><div class="card-body">
+<h4 class="card-title">Password required</h4><input type="password" id="passwordFile" placeholder="Enter password">
+<span style="color:red"> Incorrect password!</span><br><button type="submit" class="btn btn-outline-light">Continue</button>
+</div></div><script>""" + js.replace("</", "<\\/") + """</script></main>
+<footer class="mt-auto text-white-50"><p> Powered by <a href="https://github.com/Forceu/Gokapi">Gokapi v2.2.4</a></p></footer>
+</body></html>"""
+        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            s = b.new_page()
+            s.set_content(seite)
+            fuss = s.locator("footer")
+            self.assertEqual(" ".join(fuss.inner_text().split()), self.env["FUSS_NAME"] + " · Impressum und Datenschutz · mit Gokapi")
+            links = fuss.locator("a")
+            self.assertEqual(links.nth(0).get_attribute("href"), "https://www.example.org/")
+            self.assertEqual(links.nth(1).get_attribute("href"), "https://www.example.org/impressum/")
+            self.assertEqual(links.nth(0).get_attribute("rel"), "noopener noreferrer")
+            self.assertEqual(s.locator("h4").inner_text(), "Ihre Dokumente")
+            self.assertEqual(s.locator("button").inner_text(), "Weiter")
+            self.assertIn("Code falsch", s.locator("main span").inner_text())
+            self.assertEqual(s.locator("#passwordFile").get_attribute("placeholder"), "Code eingeben")
+            self.assertEqual(s.evaluate("document.documentElement.className + '|' + document.documentElement.lang + '|' + document.title"),
+                             "vo|de|Praxis: Code erforderlich")
+            self.assertEqual(s.locator("script").count(), 1)                 # der Name kam als Text, nicht als HTML
+            b.close()
 
 
 if __name__ == "__main__":

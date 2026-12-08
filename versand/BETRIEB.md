@@ -98,6 +98,15 @@ Dateien nach `/var/lib/versanddienst/custom/` (root, lesbar für den Dienst), da
 
 Nach jeder Änderung die Zahl in `custom/version.txt` erhöhen, damit Browser die neue Fassung laden.
 
+**Ab Installer 0.2.0** schreibt der Installer `custom.css`, `public.js`, `version.txt` und die Schrift Lato selbst (V11–V15).
+Er fragt beim ersten Lauf mit 0.2.0 den Namen der Praxis für die Fußzeile, die Website, die Adresse von Impressum und
+Datenschutz und die Farbe der Praxis (`#RRGGBB`) und merkt sie in `/var/lib/versanddienst/aussehen.json`; spätere Läufe
+fragen nicht mehr (`AUSSEHEN_NEU=1` fragt neu). Favicon: `FAVICON_DATEI=/pfad/favicon.png` (PNG, 512 × 512). Von Hand
+geänderte Dateien überschreibt der nächste Lauf; eine fremde `custom.css` oder `public.js` bleibt als `….vorher-<Zeit>`.
+Das neue Aussehen gilt nur auf den öffentlichen Seiten (`public.js` setzt die Klasse `vo`), die Verwaltung bleibt dunkel.
+Die Schrift liegt unter `/custom/Lato-*.ttf` derselben Adresse; Caddy muss `/custom/*` durchlassen (bei „alles offen außer
+`/api/*` und `/login`“ der Fall).
+
 ## 5. Grenzen (bewusst)
 
 - Sperre nach Fehlversuchen nur je IP-Adresse, Löschen nach Abruf oder Ablauf spätestens nach einer Stunde
