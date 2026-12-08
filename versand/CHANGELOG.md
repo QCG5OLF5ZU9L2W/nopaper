@@ -2,6 +2,13 @@
 
 Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `AGENTS.md`.
 
+## 0.1.2 (2026-12-08)
+
+- **Dienst startete nicht:** `ProcSubset=pid` blendete `/proc/stat` und `/proc/meminfo` aus; Gokapi 2.2.4 liest dort
+  CPU- und Speicherauslastung und stürzt ohne sie ab (`index out of range` in `serverstats.GetCpuUsage`). Die
+  Einstellung entfällt, `ProtectProc=invisible` bleibt. Gefunden beim ersten echten Lauf; Konfiguration und Konto waren
+  da schon angelegt.
+
 ## 0.1.1 (2026-12-08)
 
 - **Name der Release-Datei** berichtigt: `gokapi-<Fassung>_linux-<Architektur>.zip` (z. B.

@@ -186,3 +186,9 @@ Startseite 403. `versand/BETRIEB.md` ist ergänzt.
 `gokapi-<Fassung>_linux-<Architektur>.zip` (gesehen in der Release-Liste von GitHub, alle mit SHA-256), nicht
 `gokapi-linux_<Architektur>.zip`. Der erste echte Lauf brach deshalb ab, bevor er etwas installierte. Das Programm im
 Archiv wird jetzt am Inhalt (ELF) erkannt. Tests: 25.
+
+**Nachtrag 2026-12-08, 11:20 – erster echter Lauf, Installer 0.1.2:** Gokapi 2.2.4 nimmt die vom Installer
+geschriebene `config.json` an, `--deployment-password` legt das Konto an. Der Dienst stürzte unter der Härtung ab:
+`ProcSubset=pid` verbirgt `/proc/stat`, Gokapi liest dort die CPU-Last und prüft das leere Ergebnis nicht. Die
+Einstellung entfällt (Abweichung von Nachtrag 08:30 (g) „Härtung wie nopaper“ nur in diesem Punkt). Der fehlende
+Schutz gegen ein leeres Ergebnis ist ein Fehler in Gokapi und kann dort gemeldet werden.
