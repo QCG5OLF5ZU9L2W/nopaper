@@ -428,3 +428,8 @@ Lizenz `AGPL-3.0-only` (die Lizenz von Memories) und der Hinweis, dass sie über
 bleibt `AGPL-3.0-or-later`; diese eine Datei nur Version 3, weil Memories kein „oder später“ erlaubt. (c) Nennung zusätzlich
 in `johm/README.md` (Abschnitt Lizenz, „Fremder Code“) und im CHANGELOG. (d) Abweichung von Memories: Die Leiste bleibt
 schwach sichtbar (nicht ganz ausgeblendet), damit die MFAs sie finden; die Farben sind die von johm.
+Ergänzung 20:12: „memories hat auch einen "schieberegeler drin.“ – Der Schieberegler von Memories kommt mit: Auf dem Handy und
+mit Touch zeigt Memories einen runden Griff (44 px, Pfeile auf und ab), den man mit dem Finger zieht; daneben erscheint das Datum.
+Mit der Maus ist der Griff der Zeiger mit dem Datumsschild, der beim Ziehen mitläuft. Bei johm ist der Griff auch mit der Maus
+immer zu sehen (schwach, bei Bewegung kräftig), damit klar ist, dass man daran ziehen kann; per Tastatur bewegen ihn die
+Pfeiltasten und Bild auf/ab, wenn die Leiste den Fokus hat.
