@@ -21,6 +21,8 @@ Entscheidungen und offene Punkte stehen in [`AGENTS.md`](AGENTS.md), Änderungen
 - Ein Nextcloud-Kalender mit Rastereinträgen, deren Titel frei bedeutet (z. B. `Termin:`), und ein
   Nextcloud-Benutzer mit Schreibrecht darauf.
 - Ollama mit dem Modell aus der Konfiguration.
+- Für den Versand als PDF/A (J130): Ghostscript und LibreOffice. Unter Ubuntu sperrt das AppArmor-Profil `gs`
+  Ghostscript aus `/dev/shm` aus; siehe „Versand: Ghostscript und AppArmor“ unten.
 
 ## Installieren und aktualisieren
 
@@ -104,6 +106,30 @@ gehen der Datei unten vor. Was nur in der Datei steht, zeigt die Seite unter „
 
 Die Lesemerkmale (Schwangerschaft, Dringlichkeit usw.) stehen in `/etc/nopaper-mail/lesehilfe.json`
 und können von der Praxis angepasst werden. Das Merkmal `pregnancy` muss bleiben.
+
+## Versand: Ghostscript und AppArmor
+
+Der Versand wandelt jedes Dokument mit Ghostscript in PDF/A, nur im Arbeitsspeicher (`/dev/shm/johm-archiv-*`,
+J130 (28)). Das AppArmor-Profil `/etc/apparmor.d/gs` von Ubuntu verbietet Ghostscript dort das Anlegen von Dateien;
+im Kernelprotokoll steht dann `apparmor="DENIED" operation="mknod" profile="gs" name="/dev/shm/…"`, im Journal von
+johm `Versand: pdfa 0 · … · GS_1`. Erlaubt wird nur der RAM-Ordner von johm, über die Zusatzdatei, die das Profil
+einbindet (`include if exists <local/gs>`) und die Updates von Ubuntu nicht überschreiben (J130 (31)).
+
+Von Hand, als root, ein Befehl nach dem anderen:
+
+```
+printf '# johm J130 (31) – Anfang\nowner /dev/shm/johm-archiv-*/ r,\nowner /dev/shm/johm-archiv-*/** rwk,\n# johm J130 (31) – Ende\n' >> /etc/apparmor.d/local/gs
+apparmor_parser -r /etc/apparmor.d/gs
+```
+
+Prüfen mit einer leeren Testseite (gibt `PDF/A: True` aus):
+
+```
+cd / && PYTHONPATH=/root/johm/johm/quelle:/usr/local/lib/nopaper-mail python3 -B -c 'import io,versand; from PIL import Image; b=io.BytesIO(); Image.new("RGB",(200,200),"white").save(b,"PDF"); print("PDF/A:", bool(versand.pdfa(b.getvalue())))'
+```
+
+Verweigerungen von AppArmor zeigt `journalctl -k --since "10 min ago" | grep -i apparmor | grep gs`. Zurücknehmen: den
+Block zwischen den beiden Markierungen aus `/etc/apparmor.d/local/gs` löschen und das Profil neu laden.
 
 ## Bedienung in Kürze
 
