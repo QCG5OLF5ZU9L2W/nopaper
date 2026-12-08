@@ -201,3 +201,23 @@ bis zum Fristablauf Zugriff auf die Dokumente; Rechte nur für johm, TLS zur Dat
 der OPNsense von außen an. Die Freigabe von `/api/*` richtet sich deshalb nach der öffentlichen, festen Adresse des
 Anschlusses von `llm` (Adresse nur in der Konfiguration der OPNsense, nicht in diesem Repository). Durch die Sperre
 kommen damit alle Rechner hinter diesem Anschluss; hochladen kann nur, wer den API-Schlüssel hat.
+
+## Nachtrag 2026-12-08, 13:45 – Fußzeile der Abholseite: Praxis, Impressum und Datenschutz
+
+Vorgabe des Verantwortlichen (Name der Praxis und Adresse hier ersetzt, sie stehen im privaten Repository der Praxis):
+„wir müssten gokapi noch optimieren: da muss powerd by <Praxis> hin. zudem braucht es einen Link auf das Impressum und
+Datenschutzinformation: <Adresse>“. **Entschieden, nicht gebaut.**
+
+(V11) **Fußzeile:** Auf den öffentlichen Seiten (Abholseite, Passwortseite, Fehlerseite) steht statt „Powered by Gokapi“
+der Name der Praxis und ein Link „Impressum und Datenschutz“ auf die Seite der Praxis. Gokapi bleibt unverändert
+(Nachtrag 08:17): Die Fußzeile wird über `custom/public.js` ersetzt, das Gokapi auf öffentlichen Seiten lädt; Aussehen
+über `custom/custom.css` (BETRIEB.md Abschnitt 4).
+
+(V12) **Werte nur auf der VM:** Name der Praxis und Adresse von Impressum und Datenschutz fragt der Installer ab (wie die
+übrigen Werte, Nachtrag 08:30) und schreibt `public.js` daraus; im öffentlichen Repository stehen keine Praxisdaten. Der
+Link geht nur auf `https://`-Adressen und öffnet sich ohne Weitergabe der Abholadresse (`rel="noopener noreferrer"`,
+`Referrer-Policy` der Seite bleibt). Werte werden als Text gesetzt, nie als HTML.
+
+**Offen (Vorschlag):** ob „Powered by Gokapi“ ganz entfällt oder klein dahinter stehen bleibt („Praxis … · Impressum und
+Datenschutz · mit Gokapi“). Vorschlag: stehen lassen – Gokapi steht unter der AGPL-3.0, der Link führt zum Quellcode des
+unveränderten Programms und nennt fair, womit die Seite läuft.
