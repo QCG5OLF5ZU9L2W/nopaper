@@ -58,7 +58,7 @@ function rasterCount(t) {
 
 // J114 (1): the settings in areas with a menu. The fields are the same as before, only grouped; one Save for all.
 const PAGES = [["kalender", "Kalender"], ["terminarten", "Terminarten"], ["behandler", "Ärztinnen und Ärzte"],
-  ["nachrueckliste", "Nachrückliste"], ["vorlagen", "Mailvorlagen"], ["system", "System"]];
+  ["nachrueckliste", "Nachrückliste"], ["vorlagen", "Mailvorlagen"], ["versand", "Versand"], ["system", "System"]];
 const page = () => { const h = location.hash.slice(1); return PAGES.some(p => p[0] === h) ? h : "kalender"; };
 function menu() {
   return el("div", {class: "adminnav", role: "navigation", "aria-label": "Bereiche"}, PAGES.map(([key, title]) =>
@@ -417,6 +417,20 @@ function renderServer() {
     section("Letzte Änderungen", null, [hist.length ? el("ul", {}, hist) : el("p", {class: "hint", text: "Noch nichts hier gespeichert."})])];
 }
 
+// J130 (2), (3): Regeln für den Versand über den Versanddienst.
+const ZEICHENARTEN = [["ziffern", "Ziffern (2–9)"], ["klein", "Kleinbuchstaben"], ["gross", "Großbuchstaben"], ["sonder", "Sonderzeichen (# + = ? ! % & *)"]];
+function renderVersand() {
+  const s = S_();
+  const r = Object.assign({downloads: 1, tage: 7, zeichen: ["ziffern", "klein", "gross"]}, s.versand_regeln || {});
+  const setze = () => { s.versand_regeln = r; changed(); };
+  const zahl = (text, key, low, high) => el("label", {}, [text + " ", el("input", {type: "number", min: low, max: high, value: r[key],
+    on: {input: e => { r[key] = Number(e.target.value); setze(); }}})]);
+  return section("Versand an Patientinnen (J130)", "Gilt für jedes Paket, das aus „Archiv“ versendet wird. Der Code hat immer 12 Zeichen; leicht verwechselbare Zeichen (0/O/o, 1/l/I/i) kommen nie vor.", [
+    el("div", {class: "row"}, [zahl("Downloads je Paket", "downloads", 1, 10), zahl("Abholbar (Tage)", "tage", 1, 90), source("versand_regeln")]),
+    el("p", {text: "Zeichenarten im Code:"}),
+    el("div", {class: "row"}, ZEICHENARTEN.map(([key, text]) => el("label", {}, [el("input", {type: "checkbox", checked: r.zeichen.includes(key),
+      on: {change: e => { r.zeichen = ZEICHENARTEN.map(z => z[0]).filter(k => k === key ? e.target.checked : r.zeichen.includes(k)); setze(); }}}), " " + text])))]);
+}
 function render() {
   const y = window.scrollY;
   const views = {
@@ -425,6 +439,7 @@ function render() {
     behandler: () => [renderVpDoctors(), renderDoctors()],
     nachrueckliste: () => [renderWaitlist()],
     vorlagen: () => [renderTemplates()],
+    versand: () => [renderVersand()],
     system: () => [renderSystem(), renderForward(), ...renderServer()]};
   const report = $("report") ? $("report").textContent : "";
   $("admin").replaceChildren(menu(), ...views[page()](), renderActions());

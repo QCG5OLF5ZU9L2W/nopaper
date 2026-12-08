@@ -1,0 +1,311 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""J130: Versand der Auswahl über den Versanddienst (Gokapi, `versand/AGENTS.md`).
+
+johm packt die ausgewählten Dokumente als eine ZIP-Datei, erzeugt je Paket einen Code (= SMS-Code, als Passwort in
+Gokapi), lädt das Paket mit genau einem Aufruf `POST /api/files/add` hoch und schreibt Kennung, Link, Code und
+Fristablauf in die Tabelle `versand` des Spiegels (J130 (9), (13), (17)). Vor jeder Mail prüft johm, ob ein gültiger
+Code darin steht (J130 (11), (15)).
+
+Nichts auf der Platte: ZIP und Code liegen nur im Arbeitsspeicher der laufenden Anfrage. Das Protokoll nennt Aktion,
+Anzahl, Bytes, Dauer, HTTP-Status und Fehlercode, nie Link, Code, Dateinamen oder Person (J130 (6), (12)).
+"""
+import datetime as dt
+import io
+import json
+import os
+import re
+import secrets
+import ssl
+import time
+import uuid
+import zipfile
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
+
+import appointments
+import stamm
+
+LAENGE = 12                                     # J130 (2)
+# J130 (8): ohne leicht verwechselbare Zeichen (0/O/o, 1/l/I/i)
+ZEICHEN = {"ziffern": "23456789", "klein": "abcdefghjkmnpqrstuvwxyz", "gross": "ABCDEFGHJKLMNPQRSTUVWXYZ",
+           "sonder": "#+=?!%&*"}
+VORGABE = {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"]}
+MAX_PAKET = 500 << 20
+ZIP_NAME = "Dokumente.zip"                      # neutraler Name (versand/AGENTS.md Abschnitt 5, V9)
+SQL_NEU = ("INSERT INTO versand (kennung, patid_ext, link, code, angelegt, gueltig_bis) "
+           "VALUES (%s, %s, %s, %s, UTC_TIMESTAMP(), %s)")
+SQL_CODES = "SELECT code FROM versand WHERE gueltig_bis > UTC_TIMESTAMP()"
+SQL_PAKETE = ("SELECT kennung, angelegt, gueltig_bis, link, code FROM versand WHERE patid_ext = %s AND gueltig_bis > UTC_TIMESTAMP() "
+              "ORDER BY angelegt DESC LIMIT 50")
+WARNUNG = ("Diese Mail enthält einen gültigen Abholcode. Der Code darf nicht per Mail verschickt werden.\n"
+           "Wer diese Mail liest, kann die Dokumente abholen. Trotzdem senden? Zum Senden JA! eingeben.")
+UNGEPRUEFT = ("Ob diese Mail einen gültigen Abholcode enthält, ließ sich nicht prüfen (Kartei nicht erreichbar).\n"
+              "Trotzdem senden? Zum Senden JA! eingeben.")
+
+
+class Fehler(Exception):
+    def __init__(self, status, text, code=""):
+        super().__init__(text)
+        self.status, self.text, self.code = status, text, code
+
+
+class CodeInMail(Exception):
+    """J130 (15): gültiger Code in einer Mail (oder Prüfung nicht möglich); Senden nur nach „JA!“."""
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.text = text
+
+
+def protokoll(aktion, anzahl="-", byte="-", beginn=None, code=""):
+    ms = int((time.monotonic() - beginn) * 1000) if beginn else 0
+    print(f"Versand: {aktion} {anzahl} · {byte} B · {ms} ms" + (f" · {code}" if code else ""), flush=True)
+
+
+# ---------------------------------------------------------------- Einstellungen
+
+def regeln(cfg=None):
+    """J130 (2), (3): Zahl der Downloads, Frist in Tagen und Zeichenarten aus /johm/admin (`versand_regeln`)."""
+    if cfg is None:
+        try:
+            cfg = appointments.settings()
+        except Exception:
+            cfg = {}
+    r = cfg.get("versand_regeln") if isinstance(cfg.get("versand_regeln"), dict) else {}
+    out = dict(VORGABE)
+    if type(r.get("downloads")) is int and 1 <= r["downloads"] <= 10:
+        out["downloads"] = r["downloads"]
+    if type(r.get("tage")) is int and 1 <= r["tage"] <= 90:
+        out["tage"] = r["tage"]
+    z = r.get("zeichen")
+    if isinstance(z, list) and z and all(x in ZEICHEN for x in z):
+        out["zeichen"] = [x for x in ZEICHEN if x in z]
+    return out
+
+
+def regeln_pruefen(r):
+    """Für admin.validate: ValueError mit Satz für die Administration."""
+    if not isinstance(r, dict):
+        raise ValueError("Versand: Einstellungen ungültig.")
+    if type(r.get("downloads", 1)) is not int or not 1 <= r.get("downloads", 1) <= 10:
+        raise ValueError("Versand: Zahl der Downloads zwischen 1 und 10.")
+    if type(r.get("tage", 7)) is not int or not 1 <= r.get("tage", 7) <= 90:
+        raise ValueError("Versand: Frist zwischen 1 und 90 Tagen.")
+    z = r.get("zeichen", VORGABE["zeichen"])
+    if not isinstance(z, list) or not z or not all(x in ZEICHEN for x in z) or len(set(z)) != len(z):
+        raise ValueError("Versand: mindestens eine Zeichenart für den Code wählen.")
+    return True
+
+
+def einstellungen():
+    """Abschnitt `versand` in kalender.json: `adresse` (https://…), optional `ca_datei`; der API-Schlüssel als
+    Credential `versand-johm`. Fehlt eines, ist der Versand nicht eingerichtet."""
+    try:
+        cfg = appointments.settings().get("versand")
+    except Exception:
+        cfg = None
+    if not isinstance(cfg, dict) or not str(cfg.get("adresse") or "").startswith("https://"):
+        return None
+    try:
+        schluessel = (Path(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent")) / "versand-johm").read_text().strip()
+    except OSError:
+        return None
+    if not schluessel:
+        return None
+    return {"adresse": str(cfg["adresse"]).rstrip("/"), "ca_datei": cfg.get("ca_datei"), "schluessel": schluessel}
+
+
+# ---------------------------------------------------------------- Code, Dateinamen, ZIP
+
+def code_erzeugen(zeichen=None, laenge=LAENGE):
+    """J130 (2): kryptographisch sicherer Zufall; jede gewählte Zeichenart kommt mindestens einmal vor."""
+    arten = [ZEICHEN[z] for z in (zeichen or VORGABE["zeichen"])]
+    alle = "".join(arten)
+    zeichenfolge = [secrets.choice(a) for a in arten] + [secrets.choice(alle) for _ in range(laenge - len(arten))]
+    for i in range(len(zeichenfolge) - 1, 0, -1):          # Fisher-Yates mit secrets
+        j = secrets.randbelow(i + 1)
+        zeichenfolge[i], zeichenfolge[j] = zeichenfolge[j], zeichenfolge[i]
+    return "".join(zeichenfolge)
+
+
+def _sauber(text):
+    t = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", str(text or ""))
+    return " ".join(t.split())[:60].strip(" .") or "Dokument"
+
+
+def dateinamen(dokumente):
+    """`JJJJ-MM-TT Art.endung` je Datei (versand/AGENTS.md Abschnitt 4 Punkt 4); gleiche Namen bekommen „ (2)“ …
+    dokumente: [(datum, art, endung)] in der Reihenfolge der Dateien."""
+    belegt, out = {}, []
+    for datum, art, endung in dokumente:
+        basis = (str(datum or "")[:10] + " " + _sauber(art)).strip()
+        endung = re.sub(r"[^A-Za-z0-9]", "", str(endung or "")).lower()[:8] or "bin"
+        name = f"{basis}.{endung}"
+        n = belegt.get(name.casefold(), 0) + 1
+        belegt[name.casefold()] = n
+        out.append(name if n == 1 else f"{basis} ({n}).{endung}")
+    return out
+
+
+def zip_bauen(dateien):
+    """dateien: [(name, bytes)] → ZIP ohne Kompression, Inhalte Byte für Byte (V8)."""
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w", compression=zipfile.ZIP_STORED) as z:
+        for name, daten in dateien:
+            info = zipfile.ZipInfo(name, date_time=time.localtime()[:6])
+            info.compress_type = zipfile.ZIP_STORED
+            z.writestr(info, daten)
+    return puffer.getvalue()
+
+
+# ---------------------------------------------------------------- Gokapi
+
+def _oeffner(cfg):
+    tls = ssl.create_default_context(cafile=cfg["ca_datei"]) if cfg.get("ca_datei") else ssl.create_default_context()
+    return build_opener(ProxyHandler({}), HTTPSHandler(context=tls))
+
+
+def multipart(felder, datei_name, datei):
+    grenze = "johm-" + uuid.uuid4().hex
+    teile = []
+    for k, v in felder:
+        teile.append(f'--{grenze}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    teile.append(f'--{grenze}\r\nContent-Disposition: form-data; name="file"; filename="{datei_name}"\r\n'
+                 f"Content-Type: application/zip\r\n\r\n".encode() + datei + b"\r\n")
+    teile.append(f"--{grenze}--\r\n".encode())
+    return b"".join(teile), "multipart/form-data; boundary=" + grenze
+
+
+def hochladen(cfg, paket, downloads, tage, code, oeffner=None):
+    """Genau ein Aufruf `POST /api/files/add` (J130 (1)). Liefert {"kennung", "link", "ablauf" (UTC, datetime)}."""
+    beginn = time.monotonic()
+    koerper, art = multipart([("allowedDownloads", str(downloads)), ("expiryDays", str(tage)), ("password", code)],
+                             ZIP_NAME, paket)
+    anfrage = Request(cfg["adresse"] + "/api/files/add", data=koerper, method="POST",
+                      headers={"apikey": cfg["schluessel"], "Content-Type": art, "Accept": "application/json"})
+    try:
+        with (oeffner or _oeffner(cfg)).open(anfrage, timeout=300) as antwort:
+            status = antwort.status
+            daten = json.loads(antwort.read(1 << 20))
+    except HTTPError as e:
+        protokoll("hochladen", 0, len(paket), beginn, f"HTTP_{e.code}")
+        if e.code in (401, 403):
+            raise Fehler(502, "Der Versanddienst lehnt den Schlüssel von johm ab.", "VERSAND_SCHLUESSEL") from None
+        if e.code == 400:
+            raise Fehler(502, "Der Versanddienst hat das Paket abgelehnt (zu groß?).", "VERSAND_ABGELEHNT") from None
+        raise Fehler(503, "Versanddienst nicht erreichbar.", f"HTTP_{e.code}") from None
+    except (URLError, OSError, ValueError) as e:
+        protokoll("hochladen", 0, len(paket), beginn, type(e).__name__)
+        raise Fehler(503, "Versanddienst nicht erreichbar.", "VERSAND_NICHT_ERREICHBAR") from None
+    info = (daten or {}).get("FileInfo") or {}
+    kennung, link, ablauf = str(info.get("Id") or ""), str(info.get("UrlDownload") or ""), info.get("ExpireAt")
+    if (daten or {}).get("Result") != "OK" or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", kennung) \
+            or not link.startswith("https://") or type(ablauf) is not int or not info.get("IsPasswordProtected"):
+        protokoll("hochladen", 0, len(paket), beginn, "ANTWORT_UNGUELTIG")
+        raise Fehler(502, "Der Versanddienst hat unerwartet geantwortet.", "VERSAND_ANTWORT")
+    protokoll("hochladen", 1, len(paket), beginn, f"HTTP_{status}")
+    return {"kennung": kennung, "link": link,
+            "ablauf": dt.datetime.fromtimestamp(ablauf, dt.timezone.utc).replace(tzinfo=None)}
+
+
+# ---------------------------------------------------------------- Spiegel (J130 (9), (13), (17))
+
+def _verbindung():
+    cfg = stamm.settings()
+    if not cfg:
+        raise Fehler(503, "Spiegel nicht eingerichtet.", "SPIEGEL_FEHLT")
+    try:
+        return stamm.connect(cfg)
+    except Exception as e:
+        raise Fehler(503, "Kartei nicht erreichbar.", type(e).__name__) from None
+
+
+def vermerken(pid, paket, code, verbindung=None):
+    beginn = time.monotonic()
+    conn = verbindung or _verbindung()
+    try:
+        with conn.cursor() as q:
+            q.execute(SQL_NEU, (paket["kennung"], pid, paket["link"], code, paket["ablauf"]))
+        conn.commit()
+    except Exception as e:
+        protokoll("vermerken", 0, beginn=beginn, code=type(e).__name__)
+        raise Fehler(503, "Das Paket konnte nicht in der Kartei vermerkt werden. Bitte erneut versenden.",
+                     "SPIEGEL_SCHREIBEN") from None
+    finally:
+        if verbindung is None:
+            conn.close()
+    protokoll("vermerken", 1, beginn=beginn)
+
+
+def _datum(wert):
+    if isinstance(wert, str):
+        wert = dt.datetime.fromisoformat(wert)
+    return wert.replace(tzinfo=dt.timezone.utc) if isinstance(wert, dt.datetime) else None
+
+
+def pakete(pid, verbindung=None):
+    """J130 (18): gültige Pakete einer Person, neueste zuerst."""
+    beginn = time.monotonic()
+    conn = verbindung or _verbindung()
+    try:
+        with conn.cursor() as q:
+            q.execute(SQL_PAKETE, (pid,))
+            zeilen = q.fetchall()
+    except Exception as e:
+        protokoll("pakete", 0, beginn=beginn, code=type(e).__name__)
+        raise Fehler(503, "Kartei nicht lesbar.", "SPIEGEL_FEHLER") from None
+    finally:
+        if verbindung is None:
+            conn.close()
+    protokoll("pakete", len(zeilen), beginn=beginn)
+    return [{"griff": griff(k), "angelegt": _datum(a), "bis": _datum(b), "link": str(l), "code": str(c)}
+            for k, a, b, l, c in zeilen]
+
+
+def griff(kennung):
+    """Kurzer Verweis auf ein Paket für den Browser, ohne die Kennung (Teil des Links) zu zeigen."""
+    import hashlib
+    return hashlib.sha256(("johm-versand:" + str(kennung)).encode()).hexdigest()[:16]
+
+
+def gueltige_codes(verbindung=None):
+    conn = verbindung or _verbindung()
+    try:
+        with conn.cursor() as q:
+            q.execute(SQL_CODES)
+            return [str(z[0]) for z in q.fetchall() if z and z[0]]
+    finally:
+        if verbindung is None:
+            conn.close()
+
+
+# ---------------------------------------------------------------- Prüfung vor dem Senden (J130 (11), (15))
+
+def _flach(text):
+    return re.sub(r"[\s\-‐-―]+", "", str(text or "")).casefold()
+
+
+def enthaelt_code(texte, codes):
+    """Unabhängig von Groß- und Kleinschreibung, Leerzeichen und Bindestrichen."""
+    flach = _flach("\n".join(str(t or "") for t in texte))
+    return any(len(_flach(c)) >= 8 and _flach(c) in flach for c in codes)
+
+
+def pruefen(texte, ja=None, codes=None):
+    """Vor dem Senden: Steht ein gültiger Code in Betreff oder Text, CodeInMail – außer mit genau „JA!“.
+    Ohne eingerichteten Spiegel gibt es keine Codes und nichts zu prüfen."""
+    if ja == "JA!":
+        protokoll("mail mit code bestätigt")
+        return
+    if codes is None:
+        if not stamm.settings():
+            return
+        try:
+            codes = gueltige_codes()
+        except Exception as e:
+            protokoll("pruefen", code=type(e).__name__)
+            raise CodeInMail(UNGEPRUEFT) from None
+    if enthaelt_code(texte, codes):
+        protokoll("versand gesperrt")
+        raise CodeInMail(WARNUNG)

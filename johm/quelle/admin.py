@@ -16,7 +16,7 @@ from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
             "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking", "control_weeks", "mail_texts", "rounds", "round_weeks", "round_restart_days",
-            "visitplan_source", "visitplan_links", "visitplan_ignored")
+            "visitplan_source", "visitplan_links", "visitplan_ignored", "versand_regeln")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
 
@@ -223,6 +223,10 @@ def validate(cfg):
     ignored = cfg.get("visitplan_ignored", [])
     if not isinstance(ignored, list) or len(ignored) > 50 or not all(isinstance(c, str) and re.fullmatch(r"\S{1,16}", c) for c in ignored):
         fail("Ausgeblendete Terminarten aus VisitPlan ungültig.")
+    # J130 (2), (3): Downloads, Frist und Zeichenarten des Codes für den Versand.
+    if "versand_regeln" in cfg:
+        import versand
+        versand.regeln_pruefen(cfg["versand_regeln"])
     highlander(cfg)
     for entry in cfg.get("forward_recipients", []):
         if not isinstance(entry, dict) or not isinstance(entry.get("address"), str) or not ADDRESS.fullmatch(entry["address"].strip()):

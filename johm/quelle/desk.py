@@ -18,6 +18,7 @@ import admin
 import anhaenge
 import johp_web
 import archiv_web
+import versand
 import appointments
 import regelwerk
 import caldav_slots
@@ -368,17 +369,17 @@ def pdf_file(item,revision,number):
         if ctx["revision"]!=revision:raise Conflict("Mail inzwischen geändert. Bitte neu öffnen.")
         return anhaenge.content(original,number)
 
-def send_reply(item, revision, text, picks=None, waitlist=None):
+def send_reply(item, revision, text, picks=None, waitlist=None, ja=None):
     with mailbox() as (c,cfg,folder), (review.state()/"worker.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         return outbound.submit(c,cfg,folder,item,revision,text,credential("password").rstrip("\r\n"),
-                               context,review_context,Conflict,picks,waitlist)
+                               context,review_context,Conflict,picks,waitlist,check=lambda texts:versand.pruefen(texts,ja))
 
-def forward_mail(item,revision,to,note):
+def forward_mail(item,revision,to,note,ja=None):
     with mailbox() as (c,cfg,folder), (review.state()/"worker.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         return outbound.forward(c,cfg,folder,item,revision,to,note,credential("password").rstrip("\r\n"),
-                                context,review_context,Conflict)
+                                context,review_context,Conflict,check=lambda texts:versand.pruefen(texts,ja))
 
 def forward_book():
     """Recipients offered as buttons for forwarding, from the site configuration. Any other address can be typed."""
@@ -566,6 +567,7 @@ async def guard(req,handler):
         else:
             res=await handler(req)
     except web.HTTPException as e: res=web.Response(status=e.status,text=e.text)
+    except versand.CodeInMail as e: res=web.Response(status=428,text=e.text)
     except (Conflict,transfer.Changed) as e: res=web.Response(status=409,text=str(e))
     except ValueError as e: res=web.Response(status=400,text=str(e) if type(e) is ValueError or type(e).__name__ in ("Fehler","Uncertain") else "Ungültige Daten.")
     except Exception as e:
@@ -683,14 +685,14 @@ async def _route(req,action):
             note=p.get("note","")
             if not isinstance(note,str) or len(note)>4000:raise ValueError("Notiz zu lang.")
             async with write_lock():
-                value=await asyncio.to_thread(forward_mail,item,p.get("revision"),bounded(p.get("to"),2000,"Empfänger"),note)
+                value=await asyncio.to_thread(forward_mail,item,p.get("revision"),bounded(p.get("to"),2000,"Empfänger"),note,p.get("ja"))
         elif action=="finish":
             async with write_lock():
                 value=await asyncio.to_thread(finish_item,item,p.get("revision"))
         elif action=="send":
             if "[Vorname Nachname]" in str(p.get("text","")):raise ValueError("Bitte Vor- und Nachnamen in der Anrede ergänzen.")
             async with write_lock():
-                value=await asyncio.to_thread(send_reply,item,p.get("revision"),bounded(p.get("text"),8000,"Antworttext"),p.get("picks"),p.get("waitlist"))
+                value=await asyncio.to_thread(send_reply,item,p.get("revision"),bounded(p.get("text"),8000,"Antworttext"),p.get("picks"),p.get("waitlist"),p.get("ja"))
                 if p.get("waitlist") and isinstance(value,dict) and value.get("notice"):value["notice"]+=" Auf die Nachrückliste gesetzt."
         else:
             async with write_lock():

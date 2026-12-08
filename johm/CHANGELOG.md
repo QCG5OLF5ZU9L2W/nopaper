@@ -31,6 +31,20 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Versenden aus johm** (J130, 2026-12-08): Knopf „Versenden“ lädt die Auswahl als ZIP per API zu Gokapi hoch; johm erzeugt je Paket den 12-stelligen Code (= SMS-Code, als Passwort in Gokapi; Zeichenarten in `/johm/admin`), Frist und Zahl der Downloads in den Einstellungen; vorläufig zeigt der Dialog Link und Passwort, der Weg per SMS ist offen. Code und Link je Paket für die Dauer der Gültigkeit im Spiegel (mehrere Pakete je Person); johm warnt vor Mails mit einem gültigen Code, Senden nur nach Eingabe „JA!“; Fristablauf im Spiegel, abgelaufene Zeilen löscht MariaDB einmal täglich selbst (J130 (9)–(16)).
 - **Archiv: Vergrößerung beim Überfahren des Vorschaubilds** (J127 (47), 2026-12-08): wie paperless nach etwa einer halben Sekunde die erste Seite groß daneben, nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc.
 
+## 0.10.114 (2026-12-08)
+
+Nur offline geprüft (Gokapi und Spiegel als Stellvertreter, im Browser mit erfundenen Daten). Zwischenspeicher der
+Seite: `?v=archiv-13`. Einrichtung: `kalender.json` Abschnitt `versand` mit `adresse`, Schlüssel in
+`/etc/nopaper-mail/versand-johm.key`, Tabelle `versand` im Spiegel (J130 Umsetzung).
+
+- **Versenden über den Versanddienst (J130):** Knopf „Versenden …“ in der Auswahl zum Versand; johm packt die gewählten
+  Dokumente unverändert in eine ZIP, erzeugt einen Code mit 12 Zeichen, lädt mit einem Aufruf zu Gokapi hoch, vermerkt
+  Kennung, Link, Code und Fristablauf im Spiegel und zeigt Link und Code im Dialog.
+- **Gültige Pakete erneut anzeigen (J130 (18)):** Liste unter der Auswahl, „Link und Code anzeigen“.
+- **Einstellungen „Versand“ in `/johm/admin` (J130 (3)):** Downloads je Paket, Tage, Zeichenarten des Codes.
+- **Sperre für gültige Codes in Mails (J130 (11), (15)):** Antworten und Weiterleitungen mit einem gültigen Code werden
+  nur nach der Eingabe `JA!` gesendet.
+
 ## 0.10.113 (2026-12-08)
 
 Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Seite: `?v=archiv-12`.
