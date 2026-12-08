@@ -31,6 +31,14 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Versenden aus johm** (J130, 2026-12-08): Knopf „Versenden“ lädt die Auswahl als ZIP per API zu Gokapi hoch; johm erzeugt je Paket den 12-stelligen Code (= SMS-Code, als Passwort in Gokapi; Zeichenarten in `/johm/admin`), Frist und Zahl der Downloads in den Einstellungen; vorläufig zeigt der Dialog Link und Passwort, der Weg per SMS ist offen. Code und Link je Paket für die Dauer der Gültigkeit im Spiegel (mehrere Pakete je Person); johm warnt vor Mails mit einem gültigen Code, Senden nur nach Eingabe „JA!“; Fristablauf im Spiegel, abgelaufene Zeilen einmal täglich gelöscht (J130 (9)–(15)).
 - **Archiv: Vergrößerung beim Überfahren des Vorschaubilds** (J127 (47), 2026-12-08): wie paperless nach etwa einer halben Sekunde die erste Seite groß daneben, nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc.
 
+## 0.10.113 (2026-12-08)
+
+Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Seite: `?v=archiv-12`.
+
+- **Vergrößerung beim Überfahren (J127 (47)):** wie paperless erscheint nach einer halben Sekunde über dem
+  Vorschaubild die erste Seite groß daneben; nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc, fängt
+  keine Klicks ab.
+
 ## 0.10.112 (2026-12-08)
 
 J128 und J129 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher der Seite: `?v=runden-4`.
