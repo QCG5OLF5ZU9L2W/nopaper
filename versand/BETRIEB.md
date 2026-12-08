@@ -71,6 +71,10 @@ abholung.example.org {
 
 `192.0.2.50` steht für `llm`, `198.51.100.10` für die VM.
 
+**Wichtig:** `llm` steht bewusst nicht im Netz der VM und erreicht die OPNsense von außen. In die Access List für
+`/api/*` gehört deshalb die **öffentliche Adresse des Anschlusses von `llm`** (feste IP), nicht seine interne Adresse.
+Alle Rechner hinter diesem Anschluss kommen damit bis zur API; hochladen kann trotzdem nur, wer den API-Schlüssel hat.
+
 ## 3. Verwaltung
 
 Nur über einen Tunnel auf die VM:
