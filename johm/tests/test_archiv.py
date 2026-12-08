@@ -1456,3 +1456,19 @@ class VorratBeimKlingeln(unittest.TestCase):
             self.assertEqual(S.aufraeumen(), 0)
             s.halten_bis = time.monotonic() - 1
             self.assertEqual(S.aufraeumen(), 1)
+
+
+class SeitenbildGroesse(unittest.TestCase):
+    """J127 (30) Nachtrag 2026-12-08: feste längste Kante statt dpi – übergroße Scanseiten werden nicht riesig."""
+
+    def test_dpi_wird_zur_laengsten_kante(self):
+        gerufen = []
+        alt = archiv.subprocess.run
+        self.addCleanup(lambda: setattr(archiv.subprocess, "run", alt))
+        archiv.subprocess.run = lambda arg, **k: gerufen.append(arg) or types.SimpleNamespace(returncode=1, stdout=b"")
+        archiv._pdf_seite(b"%PDF", 2, dpi=300, grau=True)
+        archiv._pdf_seite(b"%PDF", 1, dpi=150)
+        archiv._pdf_seite(b"%PDF", 1, groesse=360)
+        self.assertEqual([a[a.index("-scale-to") + 1] for a in gerufen], ["3508", "1754", "360"])
+        self.assertTrue(all("-r" not in a for a in gerufen))
+        self.assertIn("-gray", gerufen[0])

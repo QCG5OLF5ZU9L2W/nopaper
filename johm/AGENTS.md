@@ -400,3 +400,13 @@ wären die dokumente da zu ende.“ – Darum zeigen beide Kästen der Akte (Zei
 unten noch etwas kommt, blendet der untere Rand weich aus und darüber steht ein Knopf „▼ noch n Dokumente“ bzw. „▼ noch n
 Einträge“, der um eine Kastenhöhe weiterblättert; am Ende verschwinden beide. Die Scrollleiste des Kastens ist immer sichtbar,
 und der Kasten ist mit Rand und Schatten deutlich vom Rest der Seite abgesetzt.
+
+**Nachtrag 2026-12-08, 20:04 (J127 (30), Leistung der Texterkennung):** Meldung des Verantwortlichen mit Bildschirmfoto
+(htop: zwei `pdftoppm -png -f 1 -l 1 -singlefile -gray -r 300 fd://0` je 100 % CPU, je über 40 s und über 400 MB): „performance
+mangel. wir nutzen nur 2 cores“. **Befund:** Die Texterkennung läuft schon mit so vielen Seiten gleichzeitig wie Kerne (Pool
+`archiv-ocr`, Vorgabe `os.cpu_count()`); an zwei Kernen lag es, weil nur noch zwei Seiten offen waren und jede ungewöhnlich lange
+brauchte. Ursache ist die Auflösung: `pdftoppm -r 300` rechnet nach der Seitengröße, die in der PDF steht. Scanner und Importe
+legen Bilder oft mit 72 dpi ab, dann ist die „Seite“ mehrere Meter groß und das Seitenbild hat hunderte Millionen Pixel (daher
+über 400 MB je Prozess). **Festlegung:** Jede Seite wird für Texterkennung, Ansehen-PDF und Versand nicht mehr nach dpi,
+sondern auf eine feste längste Kante gerechnet: die Kante, die eine A4-Seite bei der gewünschten Auflösung hätte (300 dpi →
+3508 Pixel, 150 dpi → 1754 Pixel). Eine A4-Seite bleibt damit genau wie bisher, übergroße Seiten werden nicht mehr riesig.

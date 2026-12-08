@@ -454,12 +454,18 @@ def kennung_bytes(daten):
     return daten[:4].hex()
 
 
+A4_ZOLL = 297 / 25.4    # längste Kante einer A4-Seite in Zoll
+
+
 def _pdf_seite(daten, nummer=1, groesse=None, dpi=None, grau=False):
-    """Eine Seite einer PDF als PNG, Ein- und Ausgabe über Pipes."""
+    """Eine Seite einer PDF als PNG, Ein- und Ausgabe über Pipes.
+    J127 (30) Nachtrag 2026-12-08: auch mit `dpi` eine feste längste Kante (die einer A4-Seite bei dieser Auflösung) statt
+    `-r`; sonst wird eine mit 72 dpi abgelegte Scanseite (Seite mehrere Meter groß) zu einem Bild mit hunderten Millionen
+    Pixeln, und pdftoppm rechnet daran eine Minute je Seite."""
     arg = ["pdftoppm", "-png", "-f", str(nummer), "-l", str(nummer), "-singlefile"]
     if grau:
         arg.append("-gray")
-    arg += ["-scale-to", str(groesse)] if groesse else ["-r", str(dpi or 150)]
+    arg += ["-scale-to", str(groesse or round((dpi or 150) * A4_ZOLL))]
     r = subprocess.run(arg + ["fd://0"], input=daten, capture_output=True, timeout=120)
     return r.stdout if r.returncode == 0 and r.stdout[:8] == b"\x89PNG\r\n\x1a\n" else None
 
