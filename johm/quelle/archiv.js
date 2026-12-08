@@ -405,6 +405,19 @@ function mLeiste(nav, jahre, kasten, praefix, wort) {
   }));
 }
 
+function weiterPruefen(box, knopf, auswahl, eins, viele) {
+  // J138 Ergänzung 20:00: zeigen, dass es im Kasten weitergeht – weicher Rand unten und „▼ noch n …“, am Ende nichts
+  const imKasten = box.scrollHeight > box.clientHeight + 4 && (box.classList.contains("im-kasten") || box.classList.contains("kasten-scroll"));
+  const unten = box.scrollTop + box.clientHeight;
+  const n = imKasten ? [...box.querySelectorAll(auswahl)].filter((e) => e.offsetTop + e.offsetHeight / 2 > unten).length : 0;
+  knopf.hidden = !n;
+  knopf.textContent = n ? "▼ noch " + n + " " + (n === 1 ? eins : viele) : "";
+  box.parentElement.classList.toggle("mehr", !!n);
+}
+
+function docsWeiter() { weiterPruefen($("docs"), $("docs-weiter"), "article.doc", "Dokument", "Dokumente"); }
+function akteWeiter() { weiterPruefen($("akte-zeit"), $("akte-weiter"), ".akte-eintrag", "Eintrag", "Einträge"); }
+
 function kastenSprung(box, ziel) {
   // im Kasten scrollen, nicht die Seite
   if (box && ziel) box.scrollTo({ top: Math.max(0, ziel.offsetTop - 2), behavior: "smooth" });
@@ -509,6 +522,7 @@ function zeigeDocs() {
   blaettern(liste.length, von, teil.length, seiten);
   filterMarkieren();
   zeigeSprung(nachDatum ? gruppen : new Map(), liste);
+  docsWeiter();
 }
 
 function karte(d) {
@@ -874,6 +888,7 @@ function akteZeitachse() {
   const leiste = $("akte-leiste");
   leiste.hidden = jahre.size < 2;
   mLeiste(leiste, [...jahre.entries()], box, "az-", "Einträge");
+  akteWeiter();
 }
 
 function akteZeile(e) {
@@ -1373,6 +1388,12 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const b of document.querySelectorAll("#ansicht button")) b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht));
   $("akte-aufheben").addEventListener("click", () => akteFiltern(null, null));      // J135
   for (const id of ["akte-zeit", "docs"]) $(id).addEventListener("scroll", lupeWeg, { passive: true });   // J138: Lupe im Kasten
+  let weiterTakt = 0;
+  const weiterSpaeter = () => { if (!weiterTakt) weiterTakt = requestAnimationFrame(() => { weiterTakt = 0; docsWeiter(); akteWeiter(); }); };
+  for (const id of ["akte-zeit", "docs"]) $(id).addEventListener("scroll", weiterSpaeter, { passive: true });
+  window.addEventListener("resize", weiterSpaeter, { passive: true });
+  for (const [k, b] of [["docs-weiter", "docs"], ["akte-weiter", "akte-zeit"]])
+    $(k).addEventListener("click", () => $(b).scrollBy({ top: $(b).clientHeight * 0.85, behavior: "smooth" }));
   $("akte-doks").addEventListener("change", akteZeitachse);
   for (const [id, q] of [["akte-jahre", false], ["akte-quartale", true]]) $(id).addEventListener("click", () => {
     S.akteQuartale = q; S.akteFilter.spalte = null;

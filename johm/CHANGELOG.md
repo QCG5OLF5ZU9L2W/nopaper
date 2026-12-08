@@ -50,6 +50,8 @@ J138 (2) nach Rückmeldung geändert. Nur offline geprüft (erfundene Daten). Ca
   das sichtbare Jahr markiert; Klick springt, beim Überfahren die Quartale mit Anzahl (Klick springt zum ersten Dokument).
   Dreiecke und Filtern nach Zeitraum entfallen.
 - **Höhe logarithmisch** (1 + log2 n) in allen Jahresleisten, auch in der Akte.
+- **Kästen der Akte zeigen, dass es weitergeht:** weicher Rand unten und Knopf „▼ noch n Dokumente/Einträge“ (blättert
+  um eine Kastenhöhe), am Ende weg; Scrollleiste immer sichtbar, Rand deutlicher. Cache-Schlüssel jetzt `?v=archiv-22`.
 
 ## 0.10.124 (2026-12-08)
 
