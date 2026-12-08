@@ -243,3 +243,11 @@ Praxis (V13).
 **Verlauf von allen Seiten zur Mitte** – `radial-gradient(ellipse at center, <hell> 0%, <hell> 22%, <Praxisfarbe> 100%)`, außen
 die Farbe der Praxis, in der Mitte eine sehr helle Fassung davon (hinter der Karte); Karte halbtransparent weiß, dunkle Schrift,
 Knopf dunkelgrün mit weißer Schrift. Der schräge Verlauf entfällt.
+
+**Nachtrag 2026-12-08, 13:55 – Schrift** (Verantwortlicher: „lato kommt ach drauf, bitte vom Server ausliefern nicht via google
+fonts“; **entschieden, nicht gebaut**). (V15) Die öffentlichen Seiten setzen **Lato** (wie die Website der Praxis), Ersatz
+`system-ui, sans-serif`. Die Schrift kommt **vom Versanddienst selbst**: aus dem Ubuntu-Paket `fonts-lato` (SIL Open Font
+License), vom Installer in `custom/` kopiert (Regular, Bold; bei Bedarf Italic) und in `custom.css` per `@font-face` mit
+relativer Adresse eingebunden. **Keine Anfrage an Google Fonts oder einen anderen fremden Dienst**; die Seite lädt nur von
+ihrer eigenen Adresse. Fehlt das Paket, installiert der Installer es (`apt-get install fonts-lato`, gepflegtes Paket aus
+Ubuntu main) oder bricht mit Hinweis ab.
