@@ -22,6 +22,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
 - **Archiv: Zeitachse** (J127 (39)–(41), 2026-12-08): dritte Ansicht mit senkrechter Zeitachse, Gruppen nach Jahr und Monat in allen Ansichten, seitliche Sprungleiste der Jahre (beim Überfahren Monate), springt auch über die Hunderterseiten.
 - **Archiv: Kachelansicht wieder ein durchgehendes Raster** (J127 (42), 2026-12-08): keine Jahres- und Monatszeilen in „Kacheln“, nur in „Liste“ und „Zeitachse“; die Sprungleiste springt in der Kachelansicht zur ersten Kachel des Zeitraums.
+- **Archiv: Art-Chips wie Tag-Filter in paperless** (J127 (43), 2026-12-08): mehrere wählbar, gewählte gefüllt mit „×“ zum Entfernen, „Filter zurücksetzen“ leert auch die Chips und ist hervorgehoben, solange ein Filter wirkt; Klick auf das Etikett einer Kachel setzt den Filter.
 
 ## 0.10.111 (2026-12-08)
 
