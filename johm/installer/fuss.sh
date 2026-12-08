@@ -144,6 +144,7 @@ Environment=PYTHONPATH=$base
 ExecStart=
 ExecStart=/usr/bin/python3 $release/desk.py
 EOF
+apparmor_gs ein
 install -m 0644 "$tmp/drop" "$drop.new"
 install -m 0644 "$tmp/worker" "$worker_drop.new"
 mv -f "$worker_drop.new" "$worker_drop"

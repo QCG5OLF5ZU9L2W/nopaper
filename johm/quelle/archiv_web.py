@@ -636,7 +636,7 @@ async def versenden(req):
     namen = versand.dateinamen([(d.get("datum"), d.get("art"), "pdf") for d, _pdf in fertig])
     paket = versand.zip_bauen(list(zip(namen, [pdf for _d, pdf in fertig])))
     r = versand.regeln()
-    code = versand.code_erzeugen(r["zeichen"])
+    code = versand.code_erzeugen(r["zeichen"], r["laenge"])
     hoch = await asyncio.to_thread(versand.hochladen, cfg, paket, r["downloads"], r["tage"], code)
     del paket
     await asyncio.to_thread(versand.vermerken, pid, hoch, code)
