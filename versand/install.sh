@@ -22,7 +22,7 @@
 #   PASSWORT_NEU=1                                  Passwort des Administrators bei einer Aktualisierung neu setzen
 set -euo pipefail
 
-VERSION_INSTALLER=0.1.1
+VERSION_INSTALLER=0.1.2
 GOKAPI_FASSUNG="${GOKAPI_FASSUNG:-2.2.4}"
 GOKAPI_SHA256="${GOKAPI_SHA256:-}"
 PORT="${PORT:-53842}"
@@ -224,7 +224,7 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
-ProcSubset=pid
+# Kein ProcSubset=pid: Gokapi liest /proc/stat und /proc/meminfo und stuerzt ohne sie ab (Installer 0.1.2)
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes

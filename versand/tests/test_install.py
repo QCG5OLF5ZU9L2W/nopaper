@@ -158,6 +158,8 @@ class Dateien(unittest.TestCase):
                       "WorkingDirectory=/var/lib/versanddienst"):
             self.assertIn(zeile + "\n", u)
         self.assertNotIn("--deployment-password", u)
+        # Gokapi 2.2.4 liest /proc/stat und /proc/meminfo; ohne sie stuerzt es beim Start ab
+        self.assertNotIn("\nProcSubset=", u)
 
     def test_unit_systemd_analyze(self):
         if subprocess.run(["which", "systemd-analyze"], capture_output=True).returncode:
