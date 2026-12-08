@@ -30,7 +30,8 @@ LAENGE = 12                                     # J130 (2)
 # J130 (8): ohne leicht verwechselbare Zeichen (0/O/o, 1/l/I/i)
 ZEICHEN = {"ziffern": "23456789", "klein": "abcdefghjkmnpqrstuvwxyz", "gross": "ABCDEFGHJKLMNPQRSTUVWXYZ",
            "sonder": "#+=?!%&*"}
-VORGABE = {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"]}
+VORGABE = {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"], "laenge": LAENGE}
+LAENGE_MIN, LAENGE_MAX = 8, 32                   # J130 (30): Gokapi MIN_LENGTH_PASSWORD=8, Spiegel code VARCHAR(32)
 MAX_PAKET = 500 << 20
 ZIP_NAME = "Dokumente.zip"                      # neutraler Name (versand/AGENTS.md Abschnitt 5, V9)
 SQL_NEU = ("INSERT INTO versand (kennung, patid_ext, link, code, angelegt, gueltig_bis) "
@@ -66,7 +67,8 @@ def protokoll(aktion, anzahl="-", byte="-", beginn=None, code=""):
 # ---------------------------------------------------------------- Einstellungen
 
 def regeln(cfg=None):
-    """J130 (2), (3): Zahl der Downloads, Frist in Tagen und Zeichenarten aus /johm/admin (`versand_regeln`)."""
+    """J130 (2), (3), (30): Zahl der Downloads, Frist in Tagen, Zeichenarten und Länge des Codes aus /johm/admin
+    (`versand_regeln`); Ungültiges fällt auf die Vorgabe."""
     if cfg is None:
         try:
             cfg = appointments.settings()
@@ -81,6 +83,9 @@ def regeln(cfg=None):
     z = r.get("zeichen")
     if isinstance(z, list) and z and all(x in ZEICHEN for x in z):
         out["zeichen"] = [x for x in ZEICHEN if x in z]
+    n = r.get("laenge")
+    if type(n) is int and max(LAENGE_MIN, len(out["zeichen"])) <= n <= LAENGE_MAX:
+        out["laenge"] = n
     return out
 
 
@@ -95,6 +100,11 @@ def regeln_pruefen(r):
     z = r.get("zeichen", VORGABE["zeichen"])
     if not isinstance(z, list) or not z or not all(x in ZEICHEN for x in z) or len(set(z)) != len(z):
         raise ValueError("Versand: mindestens eine Zeichenart für den Code wählen.")
+    n = r.get("laenge", LAENGE)
+    if type(n) is not int or not LAENGE_MIN <= n <= LAENGE_MAX:
+        raise ValueError(f"Versand: Länge des Codes zwischen {LAENGE_MIN} und {LAENGE_MAX} Zeichen.")
+    if n < len(z):
+        raise ValueError("Versand: Der Code muss mindestens so lang sein wie die Zahl der gewählten Zeichenarten.")
     return True
 
 

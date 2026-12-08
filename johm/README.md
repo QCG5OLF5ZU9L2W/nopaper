@@ -115,6 +115,9 @@ im Kernelprotokoll steht dann `apparmor="DENIED" operation="mknod" profile="gs" 
 johm `Versand: pdfa 0 · … · GS_1`. Erlaubt wird nur der RAM-Ordner von johm, über die Zusatzdatei, die das Profil
 einbindet (`include if exists <local/gs>`) und die Updates von Ubuntu nicht überschreiben (J130 (31)).
 
+Ab 0.10.117 setzt der Installer diesen Block selbst und lädt das Profil neu; `--rollback` nimmt ihn wieder
+heraus. Ein schon von Hand gesetzter Block mit denselben Markierungen wird erkannt und bleibt unverändert.
+
 Von Hand, als root, ein Befehl nach dem anderen:
 
 ```

@@ -93,11 +93,11 @@ class Code(unittest.TestCase):
 
 class Regeln(unittest.TestCase):
     def test_vorgabe(self):
-        self.assertEqual(versand.regeln({}), {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"]})
+        self.assertEqual(versand.regeln({}), {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"], "laenge": 12})
 
     def test_aus_admin(self):
         r = versand.regeln({"versand_regeln": {"downloads": 2, "tage": 14, "zeichen": ["sonder", "ziffern"]}})
-        self.assertEqual(r, {"downloads": 2, "tage": 14, "zeichen": ["ziffern", "sonder"]})
+        self.assertEqual(r, {"downloads": 2, "tage": 14, "zeichen": ["ziffern", "sonder"], "laenge": 12})
 
     def test_ungueltiges_faellt_auf_vorgabe(self):
         r = versand.regeln({"versand_regeln": {"downloads": 0, "tage": "7", "zeichen": ["emoji"]}})
@@ -108,6 +108,26 @@ class Regeln(unittest.TestCase):
         for falsch in ({"downloads": 11}, {"tage": 0}, {"zeichen": []}, {"zeichen": ["ziffern", "ziffern"]}, []):
             with self.assertRaises(ValueError):
                 versand.regeln_pruefen(falsch)
+
+    def test_laenge_aus_admin(self):
+        """J130 (30): 8 bis 32, mindestens so lang wie die Zahl der Zeichenarten; sonst die Vorgabe 12."""
+        for n, soll in ((8, 8), (32, 32), (20, 20), (7, 12), (33, 12), ("16", 12), (True, 12)):
+            self.assertEqual(versand.regeln({"versand_regeln": {"laenge": n}})["laenge"], soll, n)
+        for n in (8, 20, 32):
+            self.assertEqual(len(versand.code_erzeugen(["ziffern", "klein", "gross", "sonder"], n)), n)
+
+    def test_laenge_pruefen_fuer_admin(self):
+        self.assertTrue(versand.regeln_pruefen({"laenge": 8, "zeichen": ["ziffern", "klein", "gross", "sonder"]}))
+        for falsch in ({"laenge": 7}, {"laenge": 33}, {"laenge": "12"}):
+            with self.assertRaises(ValueError) as f:
+                versand.regeln_pruefen(falsch)
+            self.assertIn("8 und 32", str(f.exception))
+
+    def test_versand_nimmt_die_eingestellte_laenge(self):
+        web = (ROOT / "quelle" / "archiv_web.py").read_text(encoding="utf-8")
+        self.assertIn('versand.code_erzeugen(r["zeichen"], r["laenge"])', web)
+        js = (ROOT / "quelle" / "admin.js").read_text(encoding="utf-8")
+        self.assertIn('zahl("Länge des Codes", "laenge", 8, 32)', js)
 
     def test_admin_validate_kennt_den_schluessel(self):
         import admin
@@ -350,7 +370,7 @@ class Versenden(unittest.TestCase):
                                  setattr(versand, "vermerken", alt[2]), setattr(versand, "regeln", alt[3]),
                                  setattr(versand, "pdfa", alt[4])))
         versand.einstellungen = lambda: CFG
-        versand.regeln = lambda cfg=None: {"downloads": 1, "tage": 5, "zeichen": ["ziffern"]}
+        versand.regeln = lambda cfg=None: {"downloads": 1, "tage": 5, "zeichen": ["ziffern"], "laenge": 14}
 
         def pdfa(pdf):
             self.pdfa.append(pdf)
@@ -376,7 +396,7 @@ class Versenden(unittest.TestCase):
         self.assertEqual(len(self.hoch), 1)
         paket, downloads, tage, code = self.hoch[0]
         self.assertEqual((downloads, tage), (1, 5))
-        self.assertTrue(code.isdigit() and len(code) == 12)
+        self.assertTrue(code.isdigit() and len(code) == 14)
         z = zipfile.ZipFile(io.BytesIO(paket))
         self.assertEqual(z.namelist(), ["2026-11-03 Labor.pdf", "2026-10-01 Sonographie.pdf"])
         self.assertTrue(all(z.read(n).startswith(b"%PDF-1.7 pdfaid") for n in z.namelist()))
@@ -514,6 +534,79 @@ class AuswahlNachNeuladen(unittest.TestCase):
         kennungen = js[js.index("function versandKennungen"):]
         self.assertIn("aktuell.get(d.schluessel) || d", kennungen[:400])
         self.assertIn("const ks = versandKennungen();", js[js.index("async function versandLos"):][:300])
+
+
+
+class AppArmorImInstaller(unittest.TestCase):
+    """J130 (31): markierter Block in local/gs – setzen, nicht doppeln, Fremdes behalten, wieder entfernen."""
+    BLOCK = ("# johm J130 (31) – Anfang\nowner /dev/shm/johm-archiv-*/ r,\nowner /dev/shm/johm-archiv-*/** rwk,\n"
+             "# johm J130 (31) – Ende\n")
+
+    def setUp(self):
+        import shutil
+        import subprocess
+        import tempfile
+        self.subprocess = subprocess
+        self.d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.d, True)
+        kopf = (ROOT / "installer" / "kopf.sh").read_text(encoding="utf-8")
+        a = kopf.index("apparmor_gs() {")
+        self.funktion = kopf[a:kopf.index("\n}\n", a) + 3]
+        (self.d / "bin").mkdir()
+        parser = self.d / "bin" / "apparmor_parser"
+        parser.write_text('#!/bin/sh\necho "$@" >> "%s"\n' % (self.d / "geladen"))
+        parser.chmod(0o755)
+        (self.d / "gs").write_text("profile gs /usr/bin/gs {\n  include if exists <local/gs>\n}\n")
+
+    def lauf(self, wie):
+        skript = (f"set -euo pipefail\naa_gs={self.d}/gs\naa_local={self.d}/local/gs\n"
+                  "aa_anfang='# johm J130 (31) – Anfang'\naa_ende='# johm J130 (31) – Ende'\n" + self.funktion + f"apparmor_gs {wie}\n")
+        r = self.subprocess.run(["bash", "-c", skript], capture_output=True, text=True,
+                                env={"PATH": f"{self.d}/bin:/usr/bin:/bin"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def lokal(self):
+        return (self.d / "local" / "gs").read_text(encoding="utf-8")
+
+    def geladen(self):
+        return (self.d / "geladen").read_text().count("-r") if (self.d / "geladen").exists() else 0
+
+    def test_setzen_einmal_und_nicht_doppelt(self):
+        self.lauf("ein")
+        self.assertEqual(self.lokal(), self.BLOCK)
+        self.assertEqual(self.geladen(), 1)
+        self.lauf("ein")
+        self.assertEqual(self.lokal(), self.BLOCK)
+        self.assertEqual(self.geladen(), 1)                     # unverändert: nicht neu geladen
+
+    def test_von_hand_gesetzter_block_wird_erkannt_fremdes_bleibt(self):
+        (self.d / "local").mkdir()
+        (self.d / "local" / "gs").write_text("# Praxis: eigene Regel\nowner /srv/druck/** r,\n" + self.BLOCK, encoding="utf-8")
+        self.lauf("ein")
+        self.assertEqual(self.lokal().count("Anfang"), 1)
+        self.assertEqual(self.geladen(), 0)
+        self.lauf("aus")
+        self.assertEqual(self.lokal(), "# Praxis: eigene Regel\nowner /srv/druck/** r,\n")
+        self.assertEqual(self.geladen(), 1)
+
+    def test_profil_ohne_local_nur_hinweis(self):
+        (self.d / "gs").write_text("profile gs /usr/bin/gs {\n}\n")
+        self.assertIn("bindet local/gs nicht ein", self.lauf("ein"))
+        self.assertFalse((self.d / "local" / "gs").exists())
+
+    def test_ohne_profil_nichts(self):
+        (self.d / "gs").unlink()
+        self.assertEqual(self.lauf("ein"), "")
+        self.assertFalse((self.d / "local").exists())
+
+    def test_installer_ruft_ein_und_rollback_aus(self):
+        kopf = (ROOT / "installer" / "kopf.sh").read_text(encoding="utf-8")
+        fuss = (ROOT / "installer" / "fuss.sh").read_text(encoding="utf-8")
+        rollback = kopf[kopf.index("if [[ $mode == --rollback ]]"):]
+        self.assertIn("apparmor_gs aus", rollback[:rollback.index("exit 0")])
+        self.assertLess(fuss.index("apparmor_gs ein"), fuss.index('systemctl restart "$service" && curl'))
+        self.assertLess(fuss.index('if [[ $mode == --check ]]'), fuss.index("apparmor_gs ein"))
 
 
 if __name__ == "__main__":
