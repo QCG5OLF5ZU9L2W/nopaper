@@ -332,10 +332,15 @@ async def holen(s, k):
     """Datei aus der Sitzung, sonst vom Dienst; eine unbekannte Kennung wird einmal erneuert (J127 (34))."""
     if k in s.dateien:
         return s.dateien[k]
+    if k in s.archiv_fehler:
+        raise archiv.Fehler(422, "Im Praxisarchiv nicht lesbar.", "DATEI_NICHT_LESBAR")
     gesehen = dict(s.generation)
     try:
         typ, daten = await asyncio.to_thread(_ganz_holen, s.alias.get(k, k))
     except archiv.Fehler as f:
+        if f.code == "DATEI_NICHT_LESBAR":          # J127 (37): nicht erneut anfragen
+            s.archiv_fehler.add(k)
+            raise
         if f.code != "KENNUNG_ABGELAUFEN":
             raise
         neu = await erneuern(s, k, gesehen)
@@ -362,55 +367,101 @@ async def volltext(req):
     woerter = archiv.woerter(str(p.get("text", ""))[:200])
     pid = str(p.get("patient", ""))
     return web.json_response({"treffer": archiv.treffer_volltext(s, woerter), "holen": s.holen.get(pid) or {},
-                              "mit_text": sum(1 for t in s.texte.values() if t)})
+                              "mit_text": sum(1 for t in s.texte.values() if t),
+                              "archiv_fehler": sorted(s.archiv_fehler)})
 
 
 # ---------------------------------------------------------------- Datei, Vorschau
 
+def _alle(req, k):
+    """J127 (36): Kennungen aller Dateien eines Dokuments (erste aus dem Pfad, weitere aus `alle`)."""
+    weitere = [x for x in str(req.query.get("alle") or "").split(",") if x][:50]
+    if not all(archiv.KENNUNG.match(x) for x in [k, *weitere]):
+        raise archiv.Fehler(400, "Kennung ungültig.", "KENNUNG_UNGUELTIG")
+    return [k, *weitere]
+
+
+async def _anzeige_einer(s, k):
+    """PDF zum Ansehen einer Datei aus der Sitzung oder neu erzeugt; ("text", bytes) für Text und Word ohne PDF."""
+    pdf = s.anzeigen.get(k)
+    if pdf is not None:
+        return "pdf", pdf
+    _typ, daten = await holen(s, k)
+    art = archiv.art_erkennen(daten)
+    if art == "pdf":
+        return "pdf", daten
+    if art in archiv.BUERO:
+        pdf = await asyncio.to_thread(archiv.buero_pdf, daten)
+        if pdf:
+            if sitzungen().lebt(s) and sitzungen().platz(s, len(pdf)):
+                s.anzeigen[k] = pdf
+            return "pdf", pdf
+        if art == "docx":
+            return "text", archiv.docx_text(daten).encode("utf-8")
+        return None, None
+    if art == "text":
+        return "text", daten
+    if art == "zip" or k in s.unlesbar:
+        return None, None
+    pdf = await asyncio.to_thread(archiv.anzeige_pdf, daten)
+    if pdf is None:
+        s.unlesbar.add(k)
+        return None, None
+    if sitzungen().lebt(s) and sitzungen().platz(s, len(pdf)):
+        s.anzeigen[k] = pdf
+    return "pdf", pdf
+
+
 async def datei(req):
-    """Aus dem Speicher der Sitzung, sonst vom Archiv-Dienst in Stücken durchgereicht (J127 (4), (23), A17)."""
+    """Ansehen (eine PDF aus allen Dateien des Dokuments) oder Herunterladen (Original; bei mehreren Dateien ein ZIP
+    der Originale). Alles aus der Sitzung bzw. über holen() (J127 (23), (28), (34)–(37))."""
     beginn = time.monotonic()
     k = req.match_info["kennung"]
     s = _sitzung(req)
+    ks = _alle(req, k)
     art = "attachment" if req.query.get("laden") == "1" else "inline"
 
-    def kopf(typ):
+    def kopf(typ, endung=None):
+        endung = endung or archiv.ENDUNG.get(typ, "bin").lower()
         return {"Content-Type": typ, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": f'{art}; filename="dokument.{archiv.ENDUNG.get(typ, "bin").lower()}"',
+                "Content-Disposition": f'{art}; filename="dokument.{endung}"',
                 # Eigene Regel ohne default-src, damit der Betrachter des Browsers läuft (wie J47).
                 "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
 
+    def satz(status, text):
+        return web.Response(status=status, text=text, content_type="text/plain", charset="utf-8")
+
     if req.query.get("anzeige") == "1":
-        # J127 (28): zum Ansehen jedes Bild als PDF aus dem Speicher; Herunterladen bleibt das Original.
-        pdf = s.anzeigen.get(k)
-        if pdf is None:
-            _typ, daten = await holen(s, k)
-            art = archiv.art_erkennen(daten)
-            if art == "text":
-                # J127 (32): Text unverändert, mit dem passenden Zeichensatz im Kopf.
-                archiv.protokoll("ansehen text", 1, len(daten), beginn)
+        schluessel = "+".join(ks)
+        if len(ks) > 1 and schluessel in s.anzeigen:
+            pdf = s.anzeigen[schluessel]
+        else:
+            teile = [await _anzeige_einer(s, x) for x in ks]
+            if len(ks) == 1 and teile[0][0] == "text":
+                # J127 (32), (35): Text unverändert, Word als Text, mit Zeichensatz im Kopf
                 h = kopf("text/plain")
-                h["Content-Type"] = "text/plain; charset=" + archiv.text_zeichensatz(daten)
-                return web.Response(body=daten, headers=h)
-            if art in ("docx", "zip"):
-                return web.Response(status=415, text=f"{art.upper()} – „Herunterladen“ öffnet die Datei.",
-                                    content_type="text/plain", charset="utf-8")
-            pdf = None if k in s.unlesbar else await asyncio.to_thread(archiv.anzeige_pdf, daten)
-            if pdf is None:
-                s.unlesbar.add(k)
-                archiv.protokoll("ansehen", 0, len(daten), beginn, "FORMAT")
-                # Der Browser öffnet „Ansehen“ in einem eigenen Tab: dort eine lesbare Zeile statt JSON.
-                return web.Response(status=415, text="Format nicht lesbar – „Herunterladen“ liefert das Original.",
-                                    content_type="text/plain", charset="utf-8")
-            if pdf is not daten and sitzungen().lebt(s) and sitzungen().platz(s, len(pdf)):
-                s.anzeigen[k] = pdf
-        archiv.protokoll("ansehen", 1, len(pdf), beginn)
+                h["Content-Type"] = "text/plain; charset=" + archiv.text_zeichensatz(teile[0][1])
+                archiv.protokoll("ansehen text", 1, len(teile[0][1]), beginn)
+                return web.Response(body=teile[0][1], headers=h)
+            pdfs = [b for t, b in teile if t == "pdf"]
+            if not pdfs:
+                archiv.protokoll("ansehen", 0, 0, beginn, "FORMAT")
+                return satz(415, "Format nicht lesbar – „Herunterladen“ liefert das Original.")
+            pdf = pdfs[0] if len(pdfs) == 1 else await asyncio.to_thread(archiv.pdf_zusammen, pdfs)
+            if len(ks) > 1 and pdf and sitzungen().lebt(s) and sitzungen().platz(s, len(pdf)):
+                s.anzeigen[schluessel] = pdf
+        archiv.protokoll("ansehen", len(ks), len(pdf), beginn)
         return web.Response(body=pdf, headers=kopf("application/pdf"))
-    # J127 (23), (34): aus der Sitzung, sonst geholt (Kennung notfalls erneuert) und in der Sitzung abgelegt.
-    typ, daten = await holen(s, k)
-    archiv.protokoll("datei", 1, len(daten), beginn)
-    return web.Response(body=daten, headers=kopf(typ))
+    # Herunterladen
+    dateien = [await holen(s, x) for x in ks]
+    if len(dateien) == 1:
+        typ, daten = dateien[0]
+        archiv.protokoll("datei", 1, len(daten), beginn)
+        return web.Response(body=daten, headers=kopf(typ))
+    paket = await asyncio.to_thread(archiv.zip_originale, dateien)
+    archiv.protokoll("datei zip", len(dateien), len(paket), beginn)
+    return web.Response(body=paket, headers=kopf("application/zip", "zip"))
 
 
 async def vorschau(req):
@@ -419,7 +470,12 @@ async def vorschau(req):
     k = req.match_info["kennung"]
     s = _sitzung(req)
     groesse = 1100 if req.query.get("gross") == "1" else 360
-    bild = s.vorschauen.get((k, groesse))
+    try:
+        seite = max(1, min(int(req.query.get("seite") or 1), 2000))
+    except ValueError:
+        seite = 1
+    schluessel = (k, groesse) if seite == 1 else (k, groesse, seite)
+    bild = s.vorschauen.get(schluessel)
     n = 0
     if bild is None and k in s.unlesbar:
         raise web.HTTPNotFound(text="Keine Vorschau.")
@@ -430,10 +486,10 @@ async def vorschau(req):
         except ValueError:
             raise web.HTTPNotFound(text="Keine Vorschau.") from None
         n = len(daten)
-        bild = await asyncio.to_thread(archiv.vorschau, daten, typ, groesse)
+        bild = await asyncio.to_thread(archiv.vorschau, daten, typ, groesse, seite)
         if bild and sitzungen().lebt(s):
-            s.vorschauen[(k, groesse)] = bild
-        elif not bild and archiv.art_erkennen(daten) not in ("docx", "zip"):
+            s.vorschauen[schluessel] = bild
+        elif not bild and seite == 1 and archiv.art_erkennen(daten) not in archiv.KEIN_BILD:
             s.unlesbar.add(k)
     archiv.protokoll("vorschau", 1 if bild else 0, n, beginn)
     if not bild:

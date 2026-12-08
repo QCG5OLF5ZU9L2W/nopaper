@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b", "#2a6b6b", "#5a5a1f"];
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
-            sid: "", vt: {}, vtNr: 0, holen: null, seite: 0 };
+            sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null };
 const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
@@ -218,6 +218,7 @@ async function volltextFragen() {
   try { d = await rufen("volltext", { patient: p.pid, text: $("ftext").value }); } catch (_) { return; }
   if (nr !== S.vtNr || S.person !== p) return;
   S.vt = d.treffer || {};
+  S.archivFehler = new Set(d.archiv_fehler || []);
   const h = d.holen || {};
   const teile = [];
   if (h.gesamt) teile.push(h.geholt >= h.gesamt ? "Dateien geladen (" + h.geholt + "/" + h.gesamt + ")" : "Dateien werden geladen: " + h.geholt + "/" + h.gesamt);
@@ -290,7 +291,9 @@ function kachel(d) {
   const erste = d.dateien[0];
   const sel = S.sel.has(d.schluessel);
   let bild;
-  if (erste) {
+  if (erste && S.archivFehler.has(erste.kennung)) {
+    bild = el("span", { class: "ohne" }, "Im Praxisarchiv nicht lesbar");   // J127 (37)
+  } else if (erste) {
     bild = el("img", { alt: "", loading: "lazy", "data-src": mitSitzung(API + "vorschau/" + erste.kennung) });
     const buero = ["DOCX", "DOC", "XLSX", "XLS", "RTF"].includes(erste.endung);
     bild.addEventListener("error", () => bild.replaceWith(el("span", { class: "ohne" },
@@ -304,13 +307,11 @@ function kachel(d) {
   const seiten = d.seiten ? d.seiten + (d.seiten === 1 ? " Seite" : " Seiten") : "";
   const typen = [...new Set(d.dateien.map((f) => f.endung))].join(", ");
   const akt = el("div", { class: "aktionen" },
-    el("button", { type: "button", title: "Im Browser ansehen", disabled: !erste, onclick: () => ansehen(erste) }, "Ansehen"),
-    el("button", { type: "button", title: "Größere Vorschau", disabled: !erste, onclick: () => gross(erste) }, "Vorschau"),
-    el("button", { type: "button", title: "Herunterladen (unverändert)", disabled: !erste, onclick: () => herunterladen(erste) }, "Herunterladen"));
-  if (d.dateien.length > 1) {
-    akt.append(el("button", { type: "button", class: "dateien", onclick: () => d.dateien.slice(1).forEach(herunterladen) },
-      "+ " + (d.dateien.length - 1) + " weitere Datei" + (d.dateien.length > 2 ? "en" : "") + " herunterladen"));
-  }
+    el("button", { type: "button", title: d.dateien.length > 1 ? "Alle Dateien als eine PDF ansehen" : "Im Browser ansehen",
+                   disabled: !erste, onclick: () => ansehen(d) }, "Ansehen"),
+    el("button", { type: "button", title: "Größere Vorschau, blätterbar", disabled: !erste, onclick: () => gross(d) }, "Vorschau"),
+    el("button", { type: "button", title: d.dateien.length > 1 ? "Alle Originaldateien als ZIP" : "Herunterladen (unverändert)",
+                   disabled: !erste, onclick: () => herunterladen(d) }, "Herunterladen"));
   return el("article", { class: "doc" + (sel ? " sel" : "") },
     el("div", { class: "bild" }, bild, el("label", { class: "haken" }, haken), etikett),
     el("div", { class: "inhalt" },
@@ -320,21 +321,47 @@ function kachel(d) {
       akt));
 }
 
-function ansehen(f) { window.open(mitSitzung(API + "datei/" + f.kennung + "?anzeige=1"), "_blank", "noopener"); }
-function herunterladen(f) {
-  const a = el("a", { href: mitSitzung(API + "datei/" + f.kennung + "?laden=1"), download: "" });
+// J127 (36): ein Dokument aus mehreren Dateien – Ansehen als eine PDF, Herunterladen als ZIP der Originale.
+function dateiUrl(d, zusatz) {
+  const [erste, ...weitere] = d.dateien.map((f) => f.kennung);
+  return mitSitzung(API + "datei/" + erste + "?" + zusatz + (weitere.length ? "&alle=" + weitere.join(",") : ""));
+}
+function ansehen(d) { window.open(dateiUrl(d, "anzeige=1"), "_blank", "noopener"); }
+function herunterladen(d) {
+  const a = el("a", { href: dateiUrl(d, "laden=1"), download: "" });
   document.body.append(a); a.click(); a.remove();
 }
-function gross(f) {
-  // J127 (31): altes Bild weg, Hinweis, bis das neue da ist – ein Klick zeigt immer das richtige Objekt.
-  const bild = $("grossbild"), hinweis = $("grosshinweis");
+function gross(d) {
+  // J127 (31), (36): blätterbar über alle Seiten aller Dateien des Dokuments.
+  const seiten = [];
+  for (const f of d.dateien) for (let p = 1; p <= Math.max(1, f.seiten || 1); p++) seiten.push({ k: f.kennung, p });
+  S.gross = { seiten, i: 0 };
+  if (!$("gross").open) $("gross").showModal();
+  grossZeigen();
+}
+
+function grossZeigen() {
+  const g = S.gross, bild = $("grossbild"), hinweis = $("grosshinweis");
+  if (!g) return;
+  const { k, p } = g.seiten[g.i];
   bild.hidden = true;
   bild.removeAttribute("src");
-  hinweis.textContent = "Vorschau wird erstellt …";
+  hinweis.textContent = S.archivFehler.has(k) ? "Im Praxisarchiv nicht lesbar." : "Vorschau wird erstellt …";
+  $("gross-seite").textContent = g.seiten.length > 1 ? "Seite " + (g.i + 1) + " von " + g.seiten.length : "";
+  $("gross-zurueck").disabled = g.i === 0;
+  $("gross-weiter").disabled = g.i >= g.seiten.length - 1;
+  $("gross-blaettern").hidden = g.seiten.length <= 1;
+  if (S.archivFehler.has(k)) return;
   bild.onload = () => { bild.hidden = false; hinweis.textContent = ""; };
   bild.onerror = () => { hinweis.textContent = "Keine Vorschau – „Herunterladen“ liefert das Original."; };
-  if (!$("gross").open) $("gross").showModal();
-  bild.src = mitSitzung(API + "vorschau/" + f.kennung + "?gross=1");
+  bild.src = mitSitzung(API + "vorschau/" + k + "?gross=1" + (p > 1 ? "&seite=" + p : ""));
+}
+
+function grossBlaettern(schritt) {
+  const g = S.gross;
+  if (!g) return;
+  const i = Math.min(Math.max(g.i + schritt, 0), g.seiten.length - 1);
+  if (i !== g.i) { g.i = i; grossZeigen(); }
 }
 
 // ------------------------------------------------------------ Auswahl zum Versand (J127 (13), (14))
@@ -386,5 +413,11 @@ document.addEventListener("DOMContentLoaded", () => {
   sitzungAnlegen().then(arten).catch((e) => status(e.message));
   setInterval(lebenszeichen, 30000);
   window.addEventListener("pagehide", abmelden);
+  $("gross-zurueck").addEventListener("click", () => grossBlaettern(-1));
+  $("gross-weiter").addEventListener("click", () => grossBlaettern(1));
+  $("gross").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { e.preventDefault(); grossBlaettern(-1); }
+    if (e.key === "ArrowRight") { e.preventDefault(); grossBlaettern(1); }
+  });
   $("q").focus();
 });

@@ -21,6 +21,18 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
 
+## 0.10.109 (2026-12-08)
+
+Nur offline geprüft (mit LibreOffice und pdfunite). Passt zu Archiv-Dienst 0.4.2.
+
+- **Word und Bürodateien (J127 (35)):** sofort als Text in Vorschau und Ansicht; mit LibreOffice auf llm im
+  Hintergrund originalgetreu als PDF (Datei nur kurz in einem Ordner unter `/dev/shm`). LibreOffice nachinstallieren:
+  `apt install libreoffice-writer-nogui libreoffice-calc-nogui`.
+- **Dokumente aus mehreren Dateien (J127 (36)):** große Vorschau blätterbar über alle Seiten aller Dateien;
+  „Ansehen“ zeigt alle in einer PDF; „Herunterladen“ liefert ein ZIP aller Originaldateien.
+- **„Im Praxisarchiv nicht lesbar“ (J127 (37))** statt „nicht erreichbar“; solche Dateien werden nicht erneut
+  angefragt.
+
 ## 0.10.108 (2026-12-08)
 
 - **Fehler behoben (J127 (23)):** Der Zähler „Dateien werden geladen“ blieb stehen, wenn ein Klick eine Datei vor dem

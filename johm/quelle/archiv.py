@@ -206,6 +206,8 @@ def oeffnen(pfad, form=None, timeout=60):
         except Exception:
             code = ""
         code = code or f"HTTP_{e.code}"
+        if code == "DATEI_NICHT_LESBAR":
+            raise Fehler(422, "Im Praxisarchiv nicht lesbar.", code) from None
         if e.code == 401:
             raise Fehler(502, "Archiv-Dienst lehnt den Zugang von johm ab (Token).", code) from None
         if e.code == 404:
@@ -318,10 +320,38 @@ def art_erkennen(daten):
     if daten[:2] == b"BM":
         return "bmp"
     if daten[:4] == b"PK\x03\x04":
-        return "docx" if _ist_docx(daten) else "zip"
+        return _zip_art(daten)
+    if daten[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        return "ole"          # altes Word/Excel (.doc, .xls)
+    if daten[:5] == b"{\\rtf":
+        return "rtf"
     if _ist_text(daten):
         return "text"
     return "anders"
+
+
+BUERO = ("docx", "xlsx", "odt", "ods", "ole", "rtf")   # J127 (35): Bürodateien
+KEIN_BILD = BUERO + ("text", "zip")
+
+
+def _zip_art(daten):
+    import zipfile
+    try:
+        with zipfile.ZipFile(io.BytesIO(daten)) as z:
+            namen = set(z.namelist())
+            if "word/document.xml" in namen:
+                return "docx"
+            if "xl/workbook.xml" in namen:
+                return "xlsx"
+            if "mimetype" in namen:
+                m = z.read("mimetype")[:100]
+                if b"opendocument.text" in m:
+                    return "odt"
+                if b"opendocument.spreadsheet" in m:
+                    return "ods"
+    except Exception:
+        pass
+    return "zip"
 
 
 def _ist_docx(daten):
@@ -363,7 +393,7 @@ def docx_text(daten):
             xml = z.read("word/document.xml")[:16 << 20].decode("utf-8", "replace")
     except Exception:
         return ""
-    xml = re.sub(r"</w:p>|<w:br/>|<w:tab/>", " ", xml)
+    xml = re.sub(r"</w:p>|<w:br/>", "\n", xml).replace("<w:tab/>", " ")
     return html.unescape(re.sub(r"<[^>]+>", "", xml))
 
 
@@ -561,7 +591,7 @@ def bilder(daten, nur_erste=False):
     if art == "dicom":
         b = dicom_bild(daten)
         return [b] if b is not None else []
-    if art in ("text", "docx", "zip", "pdf"):
+    if art in KEIN_BILD or art == "pdf":
         return []
 
     def lesen():
@@ -624,25 +654,28 @@ def text_vorschau(daten, groesse):
     return aus.getvalue()
 
 
-def vorschau(daten, typ, groesse=360):
-    """PNG der ersten Seite, klein; nichts auf der Platte. PDF über pdftoppm (Pipes), alles andere über bilder().
-    None, wenn es keine Vorschau gibt; dann steht die Formatkennung im Protokoll."""
+def vorschau(daten, typ, groesse=360, seite=1):
+    """PNG der Seite `seite` (ab 1), klein; nichts auf der Platte. PDF über pdftoppm (Pipes), Text und Word als Text,
+    alles andere über bilder(). None, wenn es keine Vorschau gibt; dann steht die Formatkennung im Protokoll."""
     groesse = max(120, min(int(groesse), 1400))
+    seite = max(1, int(seite or 1))
     art = art_erkennen(daten)
     if art == "text":
-        return text_vorschau(daten, groesse)
-    if art in ("docx", "zip"):
+        return text_vorschau(daten, groesse) if seite == 1 else None
+    if art == "docx":
+        return text_vorschau(docx_text(daten).replace("  ", "\n").encode("utf-8"), groesse) if seite == 1 else None
+    if art in KEIN_BILD:
         return None
     if art == "pdf":
-        png = _pdf_seite(daten, 1, groesse=groesse)
-        if not png:
+        png = _pdf_seite(daten, seite, groesse=groesse)
+        if not png and seite == 1:
             print(f"Archiv: Vorschau nicht möglich kennung={kennung_bytes(daten)} pdftoppm", flush=True)
         return png
     try:
-        seiten = bilder(daten, nur_erste=True)
-        if not seiten:
+        seiten = bilder(daten, nur_erste=seite == 1)
+        if len(seiten) < seite:
             return None
-        bild = seiten[0]
+        bild = seiten[seite - 1]
         bild = bild.convert("L" if bild.mode in ("1", "L", "I;16", "I", "LA") else "RGB")
         bild.thumbnail((groesse, groesse))
         aus = io.BytesIO()
@@ -659,7 +692,7 @@ def anzeige_pdf(daten):
     art = art_erkennen(daten)
     if art == "pdf":
         return daten
-    if art in ("text", "docx", "zip"):
+    if art in KEIN_BILD:
         return None
     if art == "tiff":
         try:
@@ -684,7 +717,7 @@ def anzeige_pdf(daten):
 def ocr_seiten(daten):
     """Seitenbilder (PNG, Graustufen) für die Texterkennung; [] für DICOM und Unlesbares."""
     art = art_erkennen(daten)
-    if art in ("dicom", "text", "docx", "zip", "anders"):
+    if art in ("dicom", "anders") or art in KEIN_BILD:
         return []
     if art == "pdf":
         return [p for p in (_pdf_seite(daten, i, dpi=300, grau=True) for i in range(1, pdf_seiten(daten) + 1)) if p]
@@ -741,6 +774,7 @@ class Sitzung:
         self.unlesbar = set() # kennungen, die kein Leser öffnet (J127 (32)): nicht erneut versuchen
         self.alias = {}       # J127 (34): Kennung der Seite -> aktuell gültige Kennung des Dienstes
         self.generation = {}  # J127 (34): Zahl der Erneuerungen je Liste
+        self.archiv_fehler = set()  # J127 (37): im Praxisarchiv nicht lesbar
         self.personen = set()
         self.holen = {}       # pid -> {"gesamt": n, "geholt": n, "fertig": bool}
 
@@ -825,7 +859,7 @@ class Sitzungen:
     def _verworfen(self, s, grund):
         n, b = len(s.dateien), s.groesse()
         p = len(s.personen)
-        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear(); s.alias.clear(); s.generation.clear()
+        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear(); s.alias.clear(); s.generation.clear(); s.archiv_fehler.clear()
         s.personen.clear(); s.holen.clear()
         print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
 
@@ -850,8 +884,9 @@ def treffer_volltext(s, woerter):
 
 
 def vorberechnen(sitzungen, s, k, daten, groessen=(360, 1100), mit_pdf=True):
-    """J127 (31): Vorschauen und Ansehen-PDF einer Datei in die Sitzung; läuft in einem Thread des Bild-Pools.
-    Merkt Unlesbares (32), damit es nicht erneut versucht wird; hält Obergrenzen und Verwerfen ein."""
+    """J127 (31), (35): Vorschauen und Ansehen-PDF einer Datei in die Sitzung; läuft in einem Thread des Bild-Pools.
+    Bürodateien: zuerst Text, mit mit_pdf LibreOffice-PDF, die Text-Vorschau und Ansicht ersetzt. Merkt Unlesbares
+    (32), damit es nicht erneut versucht wird; hält Obergrenzen und Verwerfen ein."""
     art = art_erkennen(daten)
     for g in groessen:
         if not sitzungen.lebt(s) or k in s.unlesbar:
@@ -859,12 +894,26 @@ def vorberechnen(sitzungen, s, k, daten, groessen=(360, 1100), mit_pdf=True):
         if (k, g) not in s.vorschauen:
             png = vorschau(daten, "", g)
             if png is None:
-                if art not in ("docx", "zip"):
+                if art not in KEIN_BILD:
                     s.unlesbar.add(k)
-                return
+                    return
+                continue
             if sitzungen.lebt(s) and sitzungen.platz(s, len(png)):
                 s.vorschauen[(k, g)] = png
-    if mit_pdf and art not in ("pdf", "text", "docx", "zip") and k not in s.anzeigen and sitzungen.lebt(s):
+    if not mit_pdf or k in s.anzeigen or not sitzungen.lebt(s):
+        return
+    if art in BUERO:
+        pdf = buero_pdf(daten)
+        if not pdf or not sitzungen.lebt(s) or not sitzungen.platz(s, len(pdf)):
+            return
+        s.anzeigen[k] = pdf
+        for g in (360, 1100):                      # LibreOffice-Seite ersetzt die Text-Vorschau
+            png = _pdf_seite(pdf, 1, groesse=g)
+            if png and sitzungen.lebt(s):
+                s.vorschauen[(k, g)] = png
+        if not s.texte.get(k):
+            s.texte[k] = volltext(pdf, "application/pdf")
+    elif art not in ("pdf",) and art not in KEIN_BILD:
         pdf = anzeige_pdf(daten)
         if pdf is None:
             s.unlesbar.add(k)
@@ -892,3 +941,103 @@ def zuordnen(alt, neu):
         for fa, fn in zip(d.get("dateien") or [], n.get("dateien") or []):
             out[fa["kennung"]] = fn["kennung"]
     return out
+
+
+# ---------------------------------------------------------------- RAM-Ordner, LibreOffice, Zusammenfügen (J127 (35), (36))
+
+import contextlib as _contextlib
+import shutil as _shutil
+import threading as _threading
+
+_LO_SPERRE = _threading.Lock()     # ein LibreOffice-Profil verträgt nur eine Umwandlung zur Zeit
+LO_PROFIL = "/dev/shm/johm-archiv-lo-profil"
+
+
+@_contextlib.contextmanager
+def ram_ordner():
+    """Eigener Ordner im Arbeitsspeicher (/dev/shm, nur für den Dienst lesbar); wird immer gelöscht, auch bei Fehler."""
+    import secrets
+    pfad = os.path.join("/dev/shm", "johm-archiv-" + secrets.token_hex(8))
+    os.mkdir(pfad, 0o700)
+    try:
+        yield pfad
+    finally:
+        _shutil.rmtree(pfad, ignore_errors=True)
+
+
+def soffice():
+    return _shutil.which("soffice") or _shutil.which("libreoffice")
+
+
+BUERO_ENDUNG = {"docx": "docx", "xlsx": "xlsx", "odt": "odt", "ods": "ods", "rtf": "rtf"}
+
+
+def buero_pdf(daten, endung=""):
+    """J127 (35): Bürodatei mit LibreOffice in eine PDF; Datei nur kurz in einem RAM-Ordner. None ohne soffice
+    oder bei Fehler."""
+    prog = soffice()
+    art = art_erkennen(daten)
+    if not prog or art not in BUERO or not os.path.isdir("/dev/shm"):
+        return None
+    ext = BUERO_ENDUNG.get(art) or ("xls" if str(endung).upper() == "XLS" else "doc")
+    beginn = time.monotonic()
+    with _LO_SPERRE, ram_ordner() as ordner:
+        ein = os.path.join(ordner, "dokument." + ext)
+        with open(ein, "wb") as f:
+            f.write(daten)
+        try:
+            subprocess.run([prog, "--headless", "--norestore", "--nolockcheck", "--nodefault",
+                            "-env:UserInstallation=file://" + LO_PROFIL, "--convert-to", "pdf", "--outdir", ordner, ein],
+                           capture_output=True, timeout=60, env={**os.environ, "HOME": ordner})
+        except Exception as e:
+            print("Archiv: LibreOffice " + type(e).__name__, flush=True)
+            return None
+        aus = os.path.join(ordner, "dokument.pdf")
+        pdf = None
+        if os.path.exists(aus):
+            with open(aus, "rb") as f:
+                pdf = f.read()
+    protokoll("libreoffice", 1 if pdf else 0, len(pdf or b""), beginn)
+    return pdf if pdf and pdf[:5] == b"%PDF-" else None
+
+
+def pdf_zusammen(pdfs):
+    """J127 (36): mehrere PDF zu einer; pdfunite im RAM-Ordner, sonst Seiten als Bilder zusammengesetzt."""
+    pdfs = [p for p in pdfs if p]
+    if len(pdfs) <= 1:
+        return pdfs[0] if pdfs else None
+    if _shutil.which("pdfunite") and os.path.isdir("/dev/shm"):
+        with ram_ordner() as ordner:
+            namen = []
+            for i, p in enumerate(pdfs):
+                n = os.path.join(ordner, f"{i:04d}.pdf")
+                with open(n, "wb") as f:
+                    f.write(p)
+                namen.append(n)
+            ziel = os.path.join(ordner, "alle.pdf")
+            r = subprocess.run(["pdfunite", *namen, ziel], capture_output=True, timeout=120)
+            if r.returncode == 0 and os.path.exists(ziel):
+                with open(ziel, "rb") as f:
+                    return f.read()
+    from PIL import Image
+    seiten = []
+    for p in pdfs:
+        for i in range(1, max(pdf_seiten(p), 1) + 1):
+            png = _pdf_seite(p, i, dpi=150)
+            if png:
+                seiten.append(Image.open(io.BytesIO(png)).convert("RGB"))
+    if not seiten:
+        return None
+    aus = io.BytesIO()
+    seiten[0].save(aus, "PDF", save_all=True, append_images=seiten[1:], resolution=150.0)
+    return aus.getvalue()
+
+
+def zip_originale(dateien):
+    """J127 (36): mehrere Originaldateien unverändert in einem ZIP (ohne Kompression); [(typ, daten), …]."""
+    import zipfile
+    aus = io.BytesIO()
+    with zipfile.ZipFile(aus, "w", zipfile.ZIP_STORED) as z:
+        for i, (typ, daten) in enumerate(dateien, 1):
+            z.writestr(f"dokument-{i}.{ENDUNG.get(typ, 'bin').lower()}", daten)
+    return aus.getvalue()
