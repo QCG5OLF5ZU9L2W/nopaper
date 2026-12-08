@@ -452,3 +452,11 @@ neu geladen wird; gespeichert wird nichts (J127: nichts im Browser), auch nicht 
 Umsetzung im selben Stand (0.10.127): Knopf „≡“/„◷“ unten rechts in der Leiste; die Jahreszahl steht abweichend von Memories am
 Anfang ihres Jahres statt am Ende des vorigen, weil die Memories-Lage am Bildschirm „2026“ doppelt und jedes Jahr eine Stufe zu
 tief zeigte.
+
+**Nachtrag 2026-12-08, 20:32 (J138, Zeitleiste immer ganz im Bild):** „die zeitleiste darf nicht aus dem bildschirm
+herausragen. sonnst geht der zweck der schnellen navigation verloren“ (Bildschirmfoto: Leiste neben den Kacheln reicht unten
+aus dem Fenster). Ursache: Die Leiste war so hoch wie das Fenster, begann aber erst unter Suche, Versand und Filterzeile; bis
+man so weit gescrollt hatte, lag ihr unteres Ende außerhalb. **Festlegung:** Die Leiste am Fensterrand ist immer genau so hoch,
+wie vom Fenster unter ihrem oberen Rand noch zu sehen ist (bis 12 px über dem unteren Rand); beim Scrollen wächst sie mit, bis
+sie oben anliegt. Die Punkte rücken dabei mit. Die Leisten in den Kästen der Akte sind so hoch wie ihr Kasten, und der Kasten
+ist nie höher als das Fenster.
