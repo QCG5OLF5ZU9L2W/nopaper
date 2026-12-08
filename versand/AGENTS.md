@@ -79,3 +79,29 @@ fertige Dateien von johm und gibt sie unverändert heraus.
    Antwortmail als Vorlage nach J114.
 10. **johm-Seite** (Knopf „Versenden“, Bestätigung, Wahl der Nummer, Anzeige des Links) bekommt beim Bau eine eigene
     Nummer in `johm/AGENTS.md`.
+
+## 5. Nachtrag 2026-12-08, 08:20 – Gokapi gegen V1–V10 geprüft
+
+Auftrag des Verantwortlichen: „prüfe das mal durch ob sich die anforderungen mit unseren decken oder was wir anpassen
+müssen.“ Geprüft am Quelltext von Gokapi (`Forceu/Gokapi`, Stand `main` vom 2026-11-29, Fassung 2.2.5-dev, AGPL-3.0),
+nicht an einer laufenden Instanz. **Nichts entschieden.**
+
+| # | Gokapi | Anpassung |
+|---|---|---|
+| V2 | REST-API (`POST /api/files/add`, Header `apikey`), Schlüssel mit einzelnen Rechten, z. B. nur Hochladen. API, Anmeldung und Verwaltung laufen auf derselben Adresse wie die Abholseite. | Vorgeschalteter Proxy auf der VM: aus dem Internet nur Abholseite (`/d`, `/downloadFile`, `/error`, statische Dateien); `/api/` nur von `llm`; Anmeldung und Verwaltung nur aus dem Praxisnetz oder gar nicht. |
+| V3 (2) | Passwort je Datei, Argon2id-Hash. Als SMS-Code nutzbar. | keine |
+| V3 (3) | **Kein TOTP.** | Ergänzung im Code von Gokapi (zweites Feld auf der Passwortseite, Geheimnis je Datei) oder eigener Dienst. |
+| V4 | Frist je Datei in ganzen Tagen (`expiryDays`). | keine |
+| V5 | Höchstzahl der Downloads je Datei (`allowedDownloads` = 1). Gezählt wird **vor** dem Senden: ein abgebrochener Download verbraucht den Abruf (beantwortet Abschnitt 4 Punkt 3 im Sinne von „jeder begonnene Download zählt“). Ein Paket = eine Datei; johm liefert eine ZIP-Datei. | Abbruch-Verhalten bestätigen oder ändern. |
+| V6 | **Keine Sperre je Link.** Nur eine Bremse je IP-Adresse (nach rund zehn schnellen Versuchen etwa ein Versuch alle zwei Sekunden), danach geht es weiter. | Ergänzung: Fehlversuche je Datei zählen, bei der Höchstzahl Datei löschen. |
+| V7 | Abgelaufene und abgerufene Dateien löscht ein Aufräumlauf **einmal pro Stunde** (beim Start und dann stündlich); nach dem einzigen Download liegt die Datei also bis zu einer Stunde weiter auf der Platte. Gleiche Inhalte werden nur einmal gespeichert und erst gelöscht, wenn kein Eintrag mehr darauf zeigt. | Ergänzung: nach vollständigem Download und bei Sperre sofort löschen. |
+| V8 | Dateien unverändert; Bilder ohne Passwort bekämen einen „Hotlink“ – bei Passwortschutz nie. | keine |
+| V9 | Protokoll je Download: **Dateiname**, Kennung, Browserkennung, IP nur mit `SaveIp`. Die Abholseite zeigt **Name und Größe schon vor dem Passwort**. | Neutraler Dateiname (z. B. `Dokumente.zip`), `SaveIp` aus; Kennung im Protokoll hinnehmen oder ändern. |
+| V10 | Rückmeldung nur innerhalb von Gokapi. | keine |
+| Verschlüsselung | Stufen: keine; Schlüssel auf derselben Platte (nutzlos gegen Plattenzugriff); Passwort bei jedem Start; Ende-zu-Ende mit Schlüssel im Link-Fragment (`#…`, entspricht Abschnitt 4 Punkt 5). Ende-zu-Ende braucht Verschlüsselung beim Hochladen (Browser oder Kommandozeilenwerkzeug von Gokapi), nicht über ein einfaches `files/add`. | johm müsste das Format von Gokapi nachbauen oder dessen Kommandozeilenwerkzeug auf `llm` aufrufen. |
+| Netz | Im Betrieb mit lokaler Platte keine Aufrufe nach außen gefunden (kein Update-Abruf). | keine |
+
+**Ergebnis:** Gokapi deckt V2, V3 (2), V4, V5, V8 und V10 ab. Für V3 (3) TOTP, V6 Sperre je Link und V7 sofortiges
+Löschen sind Änderungen am Go-Code nötig (eigener Zweig, bei jedem Update nachzuziehen, oder Beitrag an das Projekt);
+V9 und der Zugang zur API lassen sich ohne Code über Einstellungen, Dateinamen und Proxy lösen. Alternative bleibt ein
+eigener kleiner Dienst, der genau V1–V10 umsetzt.
