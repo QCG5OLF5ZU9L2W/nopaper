@@ -370,3 +370,18 @@ Adresse, voller Name oder Telefonnummer); ob die Mail eine andere Person betriff
 nicht aus der Kopfanzeige (J110). Angebote, die vor der Installation gesendet wurden, haben kein `cal_name` und buchen
 mit dem Namen aus der Mail in neuer Form.
 
+**Nachtrag 2026-12-08 (J138 gebaut, 0.10.124):** Freigabe des Verantwortlichen „das bauen wir so“ nach dem Mockup. Gebaut
+wie beschrieben. Abweichungen und Ergänzungen: (a) Die Seite ist jetzt bis 1800 px breit (vorher 1400), damit die
+Filterzeile auch mit Datumsfeldern in eine Zeile passt; Suchfeld und Sortierung tragen ihre Beschriftung nur noch für
+Screenreader, sichtbar steht „von“, „bis“, „Typ“. (b) Die Karten „Person suchen“ und „Auswahl zum Versand“ nehmen die volle
+Breite; damit ist auch der Überstand von etwa 50 px bei 420 px Breite weg. (c) Die Zeitleiste rechts zeigt alle Jahre der
+Liste nach den übrigen Filtern; der Zeitraum filtert zusätzlich und wird durch „Zurücksetzen“, einen Personenwechsel oder
+„Zeitraum aufheben“ aufgehoben. Beim ersten Anzeigen einer Person ist das jüngste Jahr aufgeklappt. (d) In der Akte zeigt der
+Kasten der Dokumente nur Jahresüberschriften, keine Monatszeilen. (e) Der Vorrat beim Klingeln (7) holt nur Dateien und
+Kachel-Vorschauen; große Vorschauen, Ansehen-PDF und Texterkennung macht erst die Seite, die ihn übernimmt – sonst liefe bei
+jedem Anruf eines bekannten Patienten die Texterkennung an, auch wenn niemand die Akte öffnet. Der Vorrat ist eine eigene
+Sitzung (Konto `anruf-vorrat`), die das Aufräumen bis zur Frist von 180 Sekunden auch ohne Lebenszeichen hält; die
+Übernahme gilt nur für die volle Liste (ohne Art und Zeitraum), wie die Seite sie beim Wählen der Person lädt. Protokoll:
+„Archiv: vorrat n · B“ und „Archiv: vorrat übernommen n · B“, ohne Namen. (f) Diagnosen lesbar (4) macht der Dienst
+(`archiv_kartei.lesbar`), für Anzeige und Chat gleich; Einträge mit derselben Diagnose in alter Schreibweise zählen zusammen.
+Geprüft mit erfundenen Daten (Playwright 2560 und 420 px, 242 Einträge, 16 Dokumente); mit echten Daten nicht.

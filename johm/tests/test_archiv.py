@@ -1366,3 +1366,93 @@ class Seite(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VorratBeimKlingeln(unittest.TestCase):
+    """J138 (7): beim Klingeln Dateien und Kachel-Vorschauen in einen Vorrat; die Seite übernimmt ihn."""
+
+    def setUp(self):
+        w = self.w = archiv_web_laden()
+        self.ablauf = []
+        alt = (w._ganz_holen, archiv.vorberechnen, archiv.volltext, archiv.dokumente, archiv.einstellungen, w.ocr_einstellung)
+        self.addCleanup(lambda: (setattr(w, "_ganz_holen", alt[0]), setattr(archiv, "vorberechnen", alt[1]),
+                                 setattr(archiv, "volltext", alt[2]), setattr(archiv, "dokumente", alt[3]),
+                                 setattr(archiv, "einstellungen", alt[4]), setattr(w, "ocr_einstellung", alt[5])))
+        w._ganz_holen = lambda k: ("application/pdf", b"%PDF-" + k.encode())
+
+        def vorberechnen(_S, s, k, _d, groessen=(360, 1100), mit_pdf=True):
+            for g in groessen:
+                self.ablauf.append((g, k))
+                s.vorschauen.setdefault((k, g), b"png")
+        archiv.vorberechnen = vorberechnen
+        archiv.volltext = lambda d, t: ""
+        archiv.einstellungen = lambda: {"url": "https://archiv.test"}
+        self.liste = {"dokumente": [{"dateien": [{"kennung": f"k{i}"}]} for i in range(3)]}
+        self.gefragt = []
+        archiv.dokumente = lambda *a: self.gefragt.append(a) or self.liste
+        w.ocr_einstellung = lambda: (False, 1)
+        w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None, "ocr": None, "bild": None, "vorschau_aktiv": 0})
+        w.VORRAT.clear()
+        self.addCleanup(w.VORRAT.clear)
+        self.addCleanup(lambda: [w.ZUSTAND[p].shutdown() for p in ("ocr", "bild") if w.ZUSTAND[p]])
+
+    def lauf(self, coro):
+        import asyncio
+
+        async def mit_sperre():
+            self.w.ZUSTAND["sperre"] = asyncio.Semaphore(self.w.PARALLEL)
+            with contextlib.redirect_stdout(io.StringIO()) as aus:
+                r = await coro()
+                await asyncio.sleep(0.2)                     # angestoßene Aufgaben auslaufen lassen
+            self.aus = aus.getvalue()
+            return r
+        return asyncio.run(mit_sperre())
+
+    def test_vorrat_nur_kacheln_dann_uebernommen(self):
+        w, S = self.w, None
+
+        async def schritte():
+            await w.vorrat_doks("99001")
+            S = w.sitzungen()
+            v = S.holen(w.VORRAT["99001"], w.VORRAT_KONTO)
+            self.assertEqual(sorted(v.dateien), ["k0", "k1", "k2"])
+            self.assertEqual(sorted(g for g, _k in self.ablauf), [360, 360, 360])   # nur Kachel-Vorschauen
+            await w.vorrat_doks("99001")                                         # kein zweiter Vorrat
+            self.assertEqual(len(self.gefragt), 1)
+            s = S.holen(S.neu("konto"), "konto")
+            self.assertTrue(w.vorrat_uebernehmen(s, "99001"))
+            self.assertFalse(S.lebt(v))
+            self.assertEqual(w.VORRAT, {})
+            self.assertEqual(sorted(s.dateien), ["k0", "k1", "k2"])
+            self.assertIn(("99001", (), "", ""), s.listen)
+            return s
+        s = self.lauf(schritte)
+        self.assertEqual(self.gefragt, [("99001", (), "", "")])                # die Liste nur einmal geholt
+        self.assertEqual(sorted(k for g, k in self.ablauf if g == 1100), ["k0", "k1", "k2"])   # die Seite macht den Rest
+        self.assertEqual(s.holen["99001"]["geholt"], 3)
+        self.assertIn("vorrat übernommen 3", self.aus)
+        self.assertNotIn("Muster", self.aus)
+
+    def test_ohne_vorrat_nichts(self):
+        w = self.w
+
+        async def schritte():
+            S = w.sitzungen()
+            s = S.holen(S.neu("konto"), "konto")
+            return w.vorrat_uebernehmen(s, "99001")
+        self.assertFalse(self.lauf(schritte))
+
+    def test_ohne_archiv_kein_vorrat(self):
+        archiv.einstellungen = lambda: {}
+        self.lauf(lambda: self.w.vorrat_doks("99001"))
+        self.assertEqual((self.gefragt, self.w.VORRAT), ([], {}))
+
+    def test_aufraeumen_haelt_vorrat_bis_zur_frist(self):
+        S = archiv.Sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("anruf-vorrat"), "anruf-vorrat")
+            s.letzte = time.monotonic() - 150                     # länger als LEBEN ohne Lebenszeichen
+            s.halten_bis = time.monotonic() + 30
+            self.assertEqual(S.aufraeumen(), 0)
+            s.halten_bis = time.monotonic() - 1
+            self.assertEqual(S.aufraeumen(), 1)

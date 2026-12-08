@@ -40,7 +40,22 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Anruf-Tab** (J136, 2026-12-08): Archiv-Seite, die die Anrufe einer Nebenstelle verfolgt – beim Klingeln vorbereiten, Akte nur an der Nebenstelle, die annimmt; bleibt nach dem Auflegen stehen, im Hintergrund geleert; Auswahl bei geteilter Nummer.
 - **Doppeltermin mit Grund im Kalender** (J134, 2026-12-08): Hinter dem Haken „Doppeltermin“ steht der Vermerk als „Grund (in den Kalender)“; ist er leer, schlägt John ein Stichwort aus dem Mailverlauf der letzten vier Tage vor (wörtlicher Zusatz ohne Modell, sonst kurzer Aufruf des Sprachmodells, jedes Wort im Verlauf belegt). Der Grund steht wie bisher in beiden Hälften des Termins.
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
-- **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s).
+- **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
+
+## 0.10.124 (2026-12-08)
+
+J138 gebaut. Nur offline geprüft (erfundene Daten). Cache-Schlüssel der Seite: `?v=archiv-20`.
+
+- **Filter in einer Zeile:** Volltext, Art, von/bis, Typ, Zurücksetzen, Ansichten, „Chat mit John“ und Sortieren in einem
+  Kasten; die Seite ist bis 1800 px breit.
+- **Zeitleiste rechts** (Kacheln, Liste, Zeitachse): Jahre und Quartale mit Dreieck aufklappbar, im Quartal die Dokumente
+  (Klick springt zur Kachel); Klick auf Jahr oder Quartal zeigt nur diesen Zeitraum, „Zeitraum aufheben“ hebt es auf.
+- **Akte:** Zeitachse der Kartei und Dokumente aus dem Praxisarchiv je in einem Kasten mit eigener Scrollleiste und
+  stehender Überschrift, daneben eine Jahresleiste wie Nextcloud Memories (springt im Kasten). Diagnosen nie höher als
+  „Akte im Überblick“, lange Zeilen mit „…“, voller Text beim Überfahren. Diagnosen lesbar: `Z25.1G{…},` → „Z25.1 G …“.
+- **Chat oben**, volle Breite, in allen Ansichten.
+- **Beim Klingeln** (genau eine Person zur Nummer): Liste, Dateien und Kachel-Vorschauen in einen Vorrat (eigene Sitzung,
+  nur Arbeitsspeicher, 180 s); die Seite, die die Person wählt, übernimmt ihn und macht den Rest.
 
 ## 0.10.123 (2026-12-08)
 

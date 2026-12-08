@@ -201,6 +201,8 @@ async def dokumente(req):
     pid, codes = str(p.get("patient", "")), sorted(str(c) for c in codes)
     von, bis = str(p.get("von") or ""), str(p.get("bis") or "")
     schluessel = (pid, tuple(codes), von, bis)
+    if not codes and not von and not bis and schluessel not in s.listen:
+        vorrat_uebernehmen(s, pid)                       # J138 (7): beim Klingeln vorbereitet
     liste = s.listen.get(schluessel)
     stand = s.holen.get(pid) or {}
     if liste is not None and stand.get("dienst_weg") and stand.get("fertig"):
@@ -217,11 +219,70 @@ async def dokumente(req):
     return web.json_response(liste)
 
 
-async def vorab_holen(s, pid, liste):
-    """J127 (23), (33): alle Dateien der Liste parallel in die Sitzung; zuerst Kachel-Vorschauen, dann große Vorschauen
-    und Ansehen-PDF, erst danach die Texterkennung."""
+# ---------------------------------------------------------------- J138 (7): beim Klingeln vorbereiten
+
+VORRAT_KONTO = "anruf-vorrat"
+VORRAT = {}     # pid -> sid der Vorrats-Sitzung (nur Arbeitsspeicher)
+
+
+def _vorrat_sitzung(pid):
+    sid = VORRAT.get(pid)
+    if not sid:
+        return None
+    try:
+        return sitzungen().holen(sid, VORRAT_KONTO)
+    except archiv.Fehler:
+        VORRAT.pop(pid, None)
+        return None
+
+
+async def vorrat_doks(pid):
+    """Liste, Dateien und Vorschauen der Person in eine eigene Sitzung, die eine Seite danach übernimmt (J138 (7)).
+    Wird sie nicht übernommen, verwirft das Aufräumen sie nach anruf.VORBEREITET_S Sekunden."""
+    pid = str(pid)
+    if not archiv.einstellungen() or _vorrat_sitzung(pid) is not None:
+        return
     beginn = time.monotonic()
-    kennungen = [f["kennung"] for d in liste.get("dokumente") or [] for f in d["dateien"] if f["kennung"] not in s.dateien]
+    s = sitzungen().holen(sitzungen().neu(VORRAT_KONTO), VORRAT_KONTO)
+    s.halten_bis = time.monotonic() + anruf.VORBEREITET_S
+    VORRAT[pid] = s.sid
+    liste = await asyncio.to_thread(archiv.dokumente, pid, (), "", "")
+    if not sitzungen().lebt(s):
+        return
+    s.listen[(pid, (), "", "")] = liste
+    s.personen.add(pid)
+    await vorab_holen(s, pid, liste, nur_kacheln=True)
+    archiv.protokoll("vorrat", len(s.dateien), s.groesse(), beginn)
+
+
+def vorrat_uebernehmen(s, pid):
+    """Die Seite wählt die Person: Vorrat in ihre Sitzung, Vorrats-Sitzung verwerfen. True, wenn es einen gab."""
+    v = _vorrat_sitzung(str(pid))
+    VORRAT.pop(str(pid), None)
+    if v is None or v is s:
+        return False
+    for name in ("listen", "dateien", "vorschauen", "texte", "seiten", "anzeigen", "alias", "generation", "hashes"):
+        quelle = getattr(v, name)
+        getattr(s, name).update({k: w for k, w in list(quelle.items()) if k not in getattr(s, name)})
+    s.unlesbar |= v.unlesbar
+    s.archiv_fehler |= v.archiv_fehler
+    n = len(v.dateien)
+    sitzungen().ende(v.sid, VORRAT_KONTO, grund="übernommen")
+    archiv.protokoll("vorrat übernommen", n, s.groesse())
+    liste = s.listen.get((str(pid), (), "", ""))
+    if liste is not None:
+        s.personen.add(str(pid))
+        # alle Dateien noch einmal durch: Vorhandenes geht sofort, Fehlendes wird geholt, dann große Vorschauen und Texterkennung
+        asyncio.get_running_loop().create_task(vorab_holen(s, str(pid), liste, alle=True))
+    return True
+
+
+async def vorab_holen(s, pid, liste, nur_kacheln=False, alle=False):
+    """J127 (23), (33): alle Dateien der Liste parallel in die Sitzung; zuerst Kachel-Vorschauen, dann große Vorschauen
+    und Ansehen-PDF, erst danach die Texterkennung. J138 (7): Für den Vorrat beim Klingeln nur Dateien und Kachel-
+    Vorschauen – das Übrige macht die Seite, die ihn übernimmt."""
+    beginn = time.monotonic()
+    kennungen = [f["kennung"] for d in liste.get("dokumente") or [] for f in d["dateien"] if alle or f["kennung"] not in s.dateien]
     stand = s.holen.setdefault(pid, {"gesamt": 0, "geholt": 0, "fertig": False, "seiten": 0, "erkannt": 0,
                                      "bilder": 0, "bilder_fertig": 0})
     stand["gesamt"] += len(kennungen)
@@ -275,6 +336,8 @@ async def vorab_holen(s, pid, liste):
     try:
         await asyncio.gather(*(eine(k) for k in kennungen))
         await asyncio.gather(*klein, return_exceptions=True)
+        if nur_kacheln:
+            return
         # (33) Schritt 2: große Vorschauen und Ansehen-PDF.
         await asyncio.gather(*(vorschau_im_hintergrund(s, k, d, None, (1100,), True) for k, d, _t in geholt),
                              return_exceptions=True)
@@ -985,6 +1048,7 @@ async def zeitgeber(app):
 def attach(app):
     app.cleanup_ctx.append(zeitgeber)
     app.cleanup_ctx.append(anruf.lauschen)      # J136
+    anruf.zentrale().doks_vorbereiten = vorrat_doks   # J138 (7)
     app.router.add_get(PREFIX, heim)
     app.router.add_post(PREFIX + "/api/sitzung", sitzung_neu)
     app.router.add_post(PREFIX + "/api/leben", leben)
