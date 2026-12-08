@@ -148,6 +148,101 @@ def dateinamen(dokumente):
     return out
 
 
+
+# ---------------------------------------------------------------- PDF/A (J130 (20)–(29))
+
+ICC_ORTE = ("/usr/share/color/icc/ghostscript/srgb.icc", "/usr/share/ghostscript/iccprofiles/srgb.icc",
+            "/usr/share/ghostscript/*/iccprofiles/srgb.icc", "/usr/share/color/icc/sRGB.icc")
+PDFA_DEF = """%!
+/ICCProfile ({icc}) def
+[/_objdef {{icc_PDFA}} /type /stream /OBJ pdfmark
+[{{icc_PDFA}} << /N 3 >> /PUT pdfmark
+[{{icc_PDFA}} ICCProfile (r) file /PUT pdfmark
+[/_objdef {{OutputIntent_PDFA}} /type /dict /OBJ pdfmark
+[{{OutputIntent_PDFA}} << /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile {{icc_PDFA}} /OutputConditionIdentifier (sRGB) >> /PUT pdfmark
+[{{Catalog}} << /OutputIntents [ {{OutputIntent_PDFA}} ] >> /PUT pdfmark
+"""
+
+
+def icc_profil():
+    """sRGB-Profil für den OutputIntent der PDF/A (liegt Ghostscript bei); None, wenn keines gefunden wird."""
+    import glob
+    for muster in ICC_ORTE:
+        for pfad in sorted(glob.glob(muster)):
+            if os.path.isfile(pfad) and re.fullmatch(r"[A-Za-z0-9_./+-]+", pfad):
+                return pfad
+    return None
+
+
+def pdfa(pdf, lauf=None):
+    """J130 (26), (28): eine PDF mit Ghostscript nach PDF/A-2b umschreiben, nur im RAM-Ordner. None, wenn Ghostscript
+    oder das Profil fehlt, Ghostscript scheitert oder das Ergebnis keine PDF/A-Kennung trägt."""
+    import shutil
+    import subprocess
+    import archiv
+    lauf = lauf or subprocess.run
+    prog, icc = shutil.which("gs"), icc_profil()
+    beginn = time.monotonic()
+    if not pdf or pdf[:5] != b"%PDF-" or not prog or not icc or not os.path.isdir("/dev/shm"):
+        protokoll("pdfa", 0, len(pdf or b""), beginn, "GS_FEHLT" if not (prog and icc) else "EINGABE")
+        return None
+    with archiv.ram_ordner() as ordner:
+        ein, aus, defs = (os.path.join(ordner, n) for n in ("ein.pdf", "aus.pdf", "pdfa_def.ps"))
+        with open(ein, "wb") as f:
+            f.write(pdf)
+        with open(defs, "w", encoding="ascii") as f:
+            f.write(PDFA_DEF.format(icc=icc))
+        try:
+            r = lauf([prog, "-q", "-dPDFA=2", "-dBATCH", "-dNOPAUSE", "-dNOOUTERSAVE", "-dPDFACompatibilityPolicy=1",
+                      "-sColorConversionStrategy=RGB", "-sDEVICE=pdfwrite", "--permit-file-read=" + icc,
+                      "-sOutputFile=" + aus, defs, ein],
+                     capture_output=True, timeout=300, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                                                            "HOME": ordner, "TMPDIR": ordner})
+        except Exception as e:
+            protokoll("pdfa", 0, len(pdf), beginn, type(e).__name__)
+            return None
+        daten = None
+        if getattr(r, "returncode", 1) == 0 and os.path.exists(aus):
+            with open(aus, "rb") as f:
+                daten = f.read()
+    if not daten or daten[:5] != b"%PDF-" or b"pdfaid:part" not in daten:
+        protokoll("pdfa", 0, len(pdf), beginn, "GS_" + str(getattr(r, "returncode", "?")) if not daten else "KEIN_PDFA")
+        return None
+    protokoll("pdfa", 1, len(daten), beginn)
+    return daten
+
+
+def text_pdf(daten, lauf=None):
+    """J130 (26): Textdatei (UTF-8 oder Windows-1252, J127 (32)) über LibreOffice in eine PDF; nur im RAM-Ordner."""
+    import subprocess
+    import archiv
+    lauf = lauf or subprocess.run
+    prog = archiv.soffice()
+    beginn = time.monotonic()
+    if not prog or not os.path.isdir("/dev/shm"):
+        protokoll("text-pdf", 0, len(daten), beginn, "SOFFICE_FEHLT")
+        return None
+    with archiv._LO_SPERRE, archiv.ram_ordner() as ordner:
+        ein = os.path.join(ordner, "dokument.txt")
+        with open(ein, "w", encoding="utf-8", newline="\n") as f:
+            f.write(archiv.text_lesen(daten).replace("\r\n", "\n"))
+        try:
+            lauf([prog, "--headless", "--norestore", "--nolockcheck", "--nodefault",
+                  "-env:UserInstallation=file://" + archiv.LO_PROFIL, "--infilter=Text (encoded):UTF8,LF,,de-DE,",
+                  "--convert-to", "pdf", "--outdir", ordner, ein],
+                 capture_output=True, timeout=60, env={**os.environ, "HOME": ordner, "TMPDIR": ordner})
+        except Exception as e:
+            protokoll("text-pdf", 0, len(daten), beginn, type(e).__name__)
+            return None
+        aus = os.path.join(ordner, "dokument.pdf")
+        pdf = None
+        if os.path.exists(aus):
+            with open(aus, "rb") as f:
+                pdf = f.read()
+    ok = bool(pdf) and pdf[:5] == b"%PDF-"
+    protokoll("text-pdf", 1 if ok else 0, len(pdf or b""), beginn)
+    return pdf if ok else None
+
 def zip_bauen(dateien):
     """dateien: [(name, bytes)] → ZIP ohne Kompression, Inhalte Byte für Byte (V8)."""
     puffer = io.BytesIO()

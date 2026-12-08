@@ -536,49 +536,112 @@ def _datei_der_person(s, pid, k):
     return None
 
 
-async def versenden(req):
-    """J130 (1)–(9): die Auswahl als ZIP an den Versanddienst, Code von johm, Zeile im Spiegel; Link und Code nur
-    in dieser Antwort (J130 (4))."""
-    beginn = time.monotonic()
-    p = await _koerper(req)
-    s = _sitzung(req, p)
-    pid = str(p.get("patient", ""))
+async def _versand_pdf(s, k):
+    """J130 (26): eine Datei als PDF – dieselbe wie für „Ansehen“ (Bilder, DICOM, Fax, Bürodateien), Text über
+    LibreOffice; None, wenn sie sich nicht umwandeln lässt."""
+    try:
+        art, daten = await _anzeige_einer(s, k)
+        if art == "pdf":
+            return daten
+        if art == "text":
+            _typ, roh = await holen(s, k)
+            if archiv.art_erkennen(roh) == "text":
+                return await asyncio.to_thread(versand.text_pdf, roh)
+    except archiv.Fehler:
+        raise                                   # Archiv-Dienst weg, Liste abgelaufen: das muss die MFA sehen
+    except Exception as e:
+        versand.protokoll("pdf", 0, beginn=None, code=type(e).__name__)   # (27): nur dieses Dokument fehlt
+    return None
+
+
+def _auswahl(s, pid, p):
+    """Person, Auswahl und Zugehörigkeit prüfen; [(Dokument, [Kennungen])] in der Reihenfolge der Auswahl."""
     if pid not in s.personen or not archiv.PID.match(pid):
         raise archiv.Fehler(400, "Person ungültig. Bitte die Seite neu laden.", "PERSON_UNGUELTIG")
-    if p.get("gesehen") is not True:
-        raise archiv.Fehler(400, "Bitte bestätigen, dass alle Dokumente angesehen wurden (J126 (8)).", "NICHT_BESTAETIGT")
     ks = p.get("dateien")
     if not isinstance(ks, list) or not 1 <= len(ks) <= 200 or not all(isinstance(k, str) and archiv.KENNUNG.match(k) for k in ks) \
             or len(set(ks)) != len(ks):
         raise archiv.Fehler(400, "Auswahl ungültig.", "AUSWAHL_UNGUELTIG")
-    cfg = versand.einstellungen()
-    if not cfg:
-        raise archiv.Fehler(503, "Versand nicht eingerichtet (Adresse des Versanddienstes oder Schlüssel fehlt).", "VERSAND_FEHLT")
-    teile = []
+    gruppen = {}
     for k in ks:
         gefunden = _datei_der_person(s, pid, k)
         if not gefunden:
             raise archiv.Fehler(400, "Die Auswahl stammt aus einer älteren Liste (etwa vor einem Neustart oder Mitternacht). Bitte „Auswahl leeren“ und die Dokumente neu wählen.",
                                 "AUSWAHL_FREMD")
-        teile.append((k, *gefunden))
-    dateien = []
-    for k, _d, _f in teile:
-        async with sperre():
-            _typ, daten = await holen(s, k)
-        dateien.append(daten)
-    groesse = sum(len(x) for x in dateien)
+        gruppen.setdefault(id(gefunden[0]), (gefunden[0], []))[1].append(k)
+    return list(gruppen.values())
+
+
+async def _als_pdfa(s, gruppen):
+    """J130 (25)–(27): je Dokument eine PDF/A (Serien in eine); b"" für ein Dokument, das sich nicht umwandeln lässt.
+    Das Ergebnis bleibt in der Sitzung (`pdfa:` + Kennungen), damit Prüfen und Versenden nicht doppelt rechnen."""
+    out = []
+    for d, ks in gruppen:
+        schluessel = "pdfa:" + "+".join(ks)
+        pdf = s.anzeigen.get(schluessel)
+        if pdf is None:
+            teile = []
+            for k in ks:
+                async with sperre():
+                    teile.append(await _versand_pdf(s, k))
+            pdf = b""
+            if teile and all(teile):
+                ganz = teile[0] if len(teile) == 1 else await asyncio.to_thread(archiv.pdf_zusammen, teile)
+                pdf = (await asyncio.to_thread(versand.pdfa, ganz) if ganz else None) or b""
+            if sitzungen().lebt(s) and sitzungen().platz(s, len(pdf)):
+                s.anzeigen[schluessel] = pdf
+        out.append((d, pdf))
+    return out
+
+
+def _fehlen(ergebnis):
+    return [{"datum": d.get("datum_text") or d.get("datum") or "", "art": d.get("art") or "",
+             "beschreibung": d.get("beschreibung") or ""} for d, pdf in ergebnis if not pdf]
+
+
+async def versand_pruefen(req):
+    """J130 (23), (27): vor dem Bereitstellen alle Dokumente in PDF/A umwandeln und sagen, welche nicht gehen."""
+    beginn = time.monotonic()
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    ergebnis = await _als_pdfa(s, _auswahl(s, str(p.get("patient", "")), p))
+    fehlen = _fehlen(ergebnis)
+    versand.protokoll("pdfa geprüft", len(ergebnis) - len(fehlen), sum(len(x) for _d, x in ergebnis), beginn,
+                      f"{len(fehlen)} nicht umwandelbar" if fehlen else "")
+    return web.json_response({"dokumente": len(ergebnis) - len(fehlen), "fehlen": fehlen})
+
+
+async def versenden(req):
+    """J130 (1)–(9), (20)–(29): die Auswahl als PDF/A (je Dokument eine) in einer ZIP an den Versanddienst, Code von
+    johm, Zeile im Spiegel; Link und Code nur in dieser Antwort (J130 (4)). Was sich nicht umwandeln lässt, geht nicht
+    mit und wird genannt."""
+    beginn = time.monotonic()
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = str(p.get("patient", ""))
+    gruppen = _auswahl(s, pid, p)
+    if p.get("gesehen") is not True:
+        raise archiv.Fehler(400, "Bitte bestätigen, dass alle Dokumente angesehen wurden (J126 (8)).", "NICHT_BESTAETIGT")
+    cfg = versand.einstellungen()
+    if not cfg:
+        raise archiv.Fehler(503, "Versand nicht eingerichtet (Adresse des Versanddienstes oder Schlüssel fehlt).", "VERSAND_FEHLT")
+    ergebnis = await _als_pdfa(s, gruppen)
+    fertig = [(d, pdf) for d, pdf in ergebnis if pdf]
+    if not fertig:
+        raise archiv.Fehler(422, "Keines der Dokumente ließ sich in PDF/A umwandeln; es wurde nichts bereitgestellt.",
+                            "NICHTS_UMWANDELBAR")
+    groesse = sum(len(pdf) for _d, pdf in fertig)
     if groesse > versand.MAX_PAKET:
         raise archiv.Fehler(413, "Die Auswahl ist zu groß für ein Paket.", "PAKET_ZU_GROSS")
-    namen = versand.dateinamen([(d.get("datum"), d.get("art"), f.get("endung")) for _k, d, f in teile])
-    paket = versand.zip_bauen(list(zip(namen, dateien)))
-    del dateien
+    namen = versand.dateinamen([(d.get("datum"), d.get("art"), "pdf") for d, _pdf in fertig])
+    paket = versand.zip_bauen(list(zip(namen, [pdf for _d, pdf in fertig])))
     r = versand.regeln()
     code = versand.code_erzeugen(r["zeichen"])
     hoch = await asyncio.to_thread(versand.hochladen, cfg, paket, r["downloads"], r["tage"], code)
     del paket
     await asyncio.to_thread(versand.vermerken, pid, hoch, code)
     versand.protokoll("versendet", len(namen), groesse, beginn)
-    return web.json_response({"link": hoch["link"], "code": code, "dateien": len(namen),
+    return web.json_response({"link": hoch["link"], "code": code, "dateien": len(namen), "fehlen": _fehlen(ergebnis),
                               "bis": hoch["ablauf"].replace(tzinfo=__import__("datetime").timezone.utc).isoformat()})
 
 
@@ -649,6 +712,7 @@ def attach(app):
     app.router.add_get(PREFIX + "/api/datei/{kennung}", datei)
     app.router.add_get(PREFIX + "/api/vorschau/{kennung}", vorschau)
     app.router.add_post(PREFIX + "/api/versenden", versenden)
+    app.router.add_post(PREFIX + "/api/versand_pruefen", versand_pruefen)
     app.router.add_post(PREFIX + "/api/pakete", pakete)
     app.router.add_post(PREFIX + "/api/paket", paket_zeigen)
     app.router.add_get(PREFIX + "/{name:.*}", seite)

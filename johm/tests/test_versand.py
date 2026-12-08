@@ -318,7 +318,16 @@ class Anfrage(dict):
         return self.daten
 
 
+def pdf_seite(farbe):
+    from PIL import Image
+    aus = io.BytesIO()
+    Image.new("RGB", (60, 80), farbe).save(aus, "PDF")
+    return aus.getvalue()
+
+
 class Versenden(unittest.TestCase):
+    """J130 (1)–(9), (20)–(29): je Dokument eine PDF/A, Serien in eine, Unumwandelbares bleibt weg und wird genannt."""
+
     def setUp(self):
         self.w = archiv_web_laden()
         import archiv
@@ -326,18 +335,27 @@ class Versenden(unittest.TestCase):
         self.w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None})
         self.s = self.w.sitzungen().holen(self.w.sitzungen().neu("mfa-1"), "mfa-1")
         self.s.personen.add("99001")
-        doks = [{"datum": "2026-11-03", "art": "Labor", "dateien": [{"kennung": "A" * 20, "endung": "PDF"}]},
-                {"datum": "2026-10-01", "art": "Brief", "dateien": [{"kennung": "B" * 20, "endung": "PDF"},
-                                                                     {"kennung": "C" * 20, "endung": "TIFF"}]}]
+        doks = [{"datum": "2026-11-03", "datum_text": "03.11.2026", "art": "Labor", "beschreibung": "Blutbild",
+                 "dateien": [{"kennung": "A" * 20, "endung": "PDF"}]},
+                {"datum": "2026-10-01", "datum_text": "01.10.2026", "art": "Sonographie", "beschreibung": "Serie",
+                 "dateien": [{"kennung": "B" * 20, "endung": "PDF"}, {"kennung": "C" * 20, "endung": "PDF"}]},
+                {"datum": "2026-09-09", "datum_text": "09.09.2026", "art": "Fax", "beschreibung": "kaputt",
+                 "dateien": [{"kennung": "D" * 20, "endung": "TIFF"}]}]
         self.s.listen[("99001", (), "", "")] = {"dokumente": doks}
-        self.s.dateien.update({"A" * 20: ("application/pdf", b"%PDF-A"), "B" * 20: ("application/pdf", b"%PDF-B"),
-                               "C" * 20: ("image/tiff", b"II*\x00C")})
-        self.hoch, self.vermerkt = [], []
-        alt = (versand.einstellungen, versand.hochladen, versand.vermerken, versand.regeln)
+        self.s.dateien.update({"A" * 20: ("application/pdf", pdf_seite("red")), "B" * 20: ("application/pdf", pdf_seite("green")),
+                               "C" * 20: ("application/pdf", pdf_seite("blue")), "D" * 20: ("image/tiff", b"II*\x00kaputt")})
+        self.hoch, self.vermerkt, self.pdfa = [], [], []
+        alt = (versand.einstellungen, versand.hochladen, versand.vermerken, versand.regeln, versand.pdfa)
         self.addCleanup(lambda: (setattr(versand, "einstellungen", alt[0]), setattr(versand, "hochladen", alt[1]),
-                                 setattr(versand, "vermerken", alt[2]), setattr(versand, "regeln", alt[3])))
+                                 setattr(versand, "vermerken", alt[2]), setattr(versand, "regeln", alt[3]),
+                                 setattr(versand, "pdfa", alt[4])))
         versand.einstellungen = lambda: CFG
         versand.regeln = lambda cfg=None: {"downloads": 1, "tage": 5, "zeichen": ["ziffern"]}
+
+        def pdfa(pdf):
+            self.pdfa.append(pdf)
+            return b"%PDF-1.7 pdfaid:part=2 " + str(len(self.pdfa)).encode()
+        versand.pdfa = pdfa
 
         def hochladen(cfg, paket, downloads, tage, code):
             self.hoch.append((paket, downloads, tage, code))
@@ -346,24 +364,47 @@ class Versenden(unittest.TestCase):
         versand.hochladen = hochladen
         versand.vermerken = lambda pid, paket, code: self.vermerkt.append((pid, paket["kennung"], code))
 
-    def rufen(self, **daten):
+    def rufen(self, wie="versenden", **daten):
         daten.setdefault("sitzung", self.s.sid)
         with STILL:
-            return asyncio.run(self.w.versenden(Anfrage(daten)))
+            return asyncio.run(getattr(self.w, wie)(Anfrage(daten)))
 
-    def test_ganze_auswahl_als_ein_paket(self):
-        r = koerper(self.rufen(patient="99001", dateien=["A" * 20, "B" * 20, "C" * 20], gesehen=True))
+    ALLE = ["A" * 20, "B" * 20, "C" * 20, "D" * 20]
+
+    def test_je_dokument_eine_pdfa_serie_in_eine_unlesbares_weg(self):
+        r = koerper(self.rufen(patient="99001", dateien=self.ALLE, gesehen=True))
         self.assertEqual(len(self.hoch), 1)
         paket, downloads, tage, code = self.hoch[0]
         self.assertEqual((downloads, tage), (1, 5))
         self.assertTrue(code.isdigit() and len(code) == 12)
         z = zipfile.ZipFile(io.BytesIO(paket))
-        self.assertEqual(z.namelist(), ["2026-11-03 Labor.pdf", "2026-10-01 Brief.pdf", "2026-10-01 Brief.tiff"])
-        self.assertEqual(z.read("2026-10-01 Brief.tiff"), b"II*\x00C")
+        self.assertEqual(z.namelist(), ["2026-11-03 Labor.pdf", "2026-10-01 Sonographie.pdf"])
+        self.assertTrue(all(z.read(n).startswith(b"%PDF-1.7 pdfaid") for n in z.namelist()))
+        self.assertEqual(len(self.pdfa), 2)                                  # Serie B+C ist eine PDF
+        self.assertEqual(self.archiv.pdf_seiten(self.pdfa[1]), 2)
+        self.assertEqual(r["dateien"], 2)
+        self.assertEqual(r["fehlen"], [{"datum": "09.09.2026", "art": "Fax", "beschreibung": "kaputt"}])
         self.assertEqual(self.vermerkt, [("99001", "K" * 32, code)])
         self.assertEqual(r["code"], code)
-        self.assertTrue(r["link"].endswith("K" * 32))
-        self.assertEqual(r["dateien"], 3)
+
+    def test_pruefen_vorab_und_kein_doppeltes_umwandeln(self):
+        r = koerper(self.rufen("versand_pruefen", patient="99001", dateien=self.ALLE))
+        self.assertEqual(r, {"dokumente": 2, "fehlen": [{"datum": "09.09.2026", "art": "Fax", "beschreibung": "kaputt"}]})
+        self.assertEqual(self.hoch, [])
+        self.rufen(patient="99001", dateien=self.ALLE, gesehen=True)
+        self.assertEqual(len(self.pdfa), 2)                                  # aus der Sitzung, nicht neu gerechnet
+
+    def test_nichts_umwandelbar_nichts_bereitgestellt(self):
+        with self.assertRaises(self.archiv.Fehler) as f:
+            self.rufen(patient="99001", dateien=["D" * 20], gesehen=True)
+        self.assertEqual(f.exception.code, "NICHTS_UMWANDELBAR")
+        self.assertEqual(self.hoch, [])
+
+    def test_ghostscript_scheitert_dokument_fehlt(self):
+        versand.pdfa = lambda pdf: None
+        with self.assertRaises(self.archiv.Fehler) as f:
+            self.rufen(patient="99001", dateien=["A" * 20], gesehen=True)
+        self.assertEqual(f.exception.code, "NICHTS_UMWANDELBAR")
 
     def test_ohne_bestaetigung_nichts(self):
         with self.assertRaises(self.archiv.Fehler) as f:
@@ -397,9 +438,69 @@ class Versenden(unittest.TestCase):
         app = types.SimpleNamespace(cleanup_ctx=[], router=types.SimpleNamespace(
             add_get=lambda pfad, h: routen.append(pfad), add_post=lambda pfad, h: routen.append(pfad)))
         self.w.attach(app)
-        for pfad in ("/johm/archiv/api/versenden", "/johm/archiv/api/pakete", "/johm/archiv/api/paket"):
+        for pfad in ("/johm/archiv/api/versenden", "/johm/archiv/api/versand_pruefen", "/johm/archiv/api/pakete",
+                     "/johm/archiv/api/paket"):
             self.assertIn(pfad, routen)
         self.assertLess(routen.index("/johm/archiv/api/paket"), routen.index("/johm/archiv/{name:.*}"))
+
+
+class PdfA(unittest.TestCase):
+    """J130 (26), (28): Ghostscript nur im RAM-Ordner, mit OutputIntent, Ergebnis muss PDF/A tragen."""
+
+    def setUp(self):
+        import shutil
+        alt = (shutil.which, versand.icc_profil)
+        self.addCleanup(lambda: (setattr(shutil, "which", alt[0]), setattr(versand, "icc_profil", alt[1])))
+        shutil.which = lambda n: "/usr/bin/gs" if n == "gs" else alt[0](n)
+        versand.icc_profil = lambda: "/usr/share/color/icc/ghostscript/srgb.icc"
+        self.aufrufe = []
+
+    def lauf(self, ergebnis, code=0):
+        def lauf(befehl, **kw):
+            self.aufrufe.append((befehl, kw))
+            ziel = next(a for a in befehl if a.startswith("-sOutputFile="))[len("-sOutputFile="):]
+            self.ordner = ziel.rsplit("/", 1)[0]
+            defs = open(befehl[-2], encoding="ascii").read()
+            self.defs = defs
+            if ergebnis is not None:
+                with open(ziel, "wb") as f:
+                    f.write(ergebnis)
+            return types.SimpleNamespace(returncode=code)
+        return lauf
+
+    def test_befehl_und_ergebnis(self):
+        with STILL:
+            r = versand.pdfa(b"%PDF-1.4 ein", lauf=self.lauf(b"%PDF-1.7 <pdfaid:part>2</pdfaid:part>"))
+        self.assertTrue(r.startswith(b"%PDF-1.7"))
+        befehl, kw = self.aufrufe[0]
+        self.assertIn("-dPDFA=2", befehl)
+        self.assertIn("-dPDFACompatibilityPolicy=1", befehl)
+        self.assertIn("--permit-file-read=/usr/share/color/icc/ghostscript/srgb.icc", befehl)
+        self.assertTrue(self.ordner.startswith("/dev/shm/johm-archiv-"))
+        self.assertEqual(kw["env"]["TMPDIR"], self.ordner)
+        self.assertIn("/OutputIntents", self.defs)
+        self.assertIn("(/usr/share/color/icc/ghostscript/srgb.icc)", self.defs)
+        self.assertFalse(Path(self.ordner).exists())                       # RAM-Ordner wieder weg
+
+    def test_ohne_pdfa_kennung_oder_fehler_none(self):
+        with STILL:
+            self.assertIsNone(versand.pdfa(b"%PDF-1.4 ein", lauf=self.lauf(b"%PDF-1.7 ohne")))
+            self.assertIsNone(versand.pdfa(b"%PDF-1.4 ein", lauf=self.lauf(None, code=1)))
+            self.assertIsNone(versand.pdfa(b"kein pdf", lauf=self.lauf(b"%PDF pdfaid:part")))
+
+    def test_ohne_ghostscript_none(self):
+        import shutil
+        shutil.which = lambda n: None
+        with STILL:
+            self.assertIsNone(versand.pdfa(b"%PDF-1.4 ein"))
+
+    def test_text_wird_pdf(self):
+        import archiv
+        if not archiv.soffice():
+            self.skipTest("LibreOffice fehlt")
+        with STILL:
+            pdf = versand.text_pdf("Befund vom 03.11.2026\nÄrztin: Dr. Muster\n".encode("cp1252"))
+        self.assertTrue(pdf and pdf.startswith(b"%PDF-"))
 
 
 class AuswahlNachNeuladen(unittest.TestCase):
@@ -410,8 +511,9 @@ class AuswahlNachNeuladen(unittest.TestCase):
         js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
         laden = js.index("S.docs = (d.dokumente || []).map(")
         self.assertIn("if (S.sel.has(x.schluessel)) S.sel.set(x.schluessel, x);", js[laden:laden + 600])
-        los = js[js.index("async function versandLos"):]
-        self.assertIn("aktuell.get(d.schluessel) || d", los[:600])
+        kennungen = js[js.index("function versandKennungen"):]
+        self.assertIn("aktuell.get(d.schluessel) || d", kennungen[:400])
+        self.assertIn("const ks = versandKennungen();", js[js.index("async function versandLos"):][:300])
 
 
 if __name__ == "__main__":

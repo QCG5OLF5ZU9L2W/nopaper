@@ -746,18 +746,52 @@ function versandOeffnen() {
   liste.replaceChildren(el("li", {}, el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : ""))));
   for (const d of S.sel.values()) liste.append(el("li", {}, d.datum_text + " · " + d.art + " · " + titel(d) + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : "")));
   $("versand-dlg").showModal();
+  versandPruefen();
+}
+
+// J130 (23), (27): vor dem Bereitstellen in PDF/A umwandeln; was nicht geht, wird genannt und nicht versendet.
+function versandKennungen() {
+  const aktuell = new Map(S.docs.map((x) => [x.schluessel, x]));
+  return [...S.sel.values()].flatMap((d) => (aktuell.get(d.schluessel) || d).dateien.map((f) => f.kennung));
+}
+
+function fehltListe(box, fehlen, satz) {
+  box.replaceChildren();
+  if (!fehlen || !fehlen.length) { box.hidden = true; return; }
+  box.hidden = false;
+  box.append(el("p", { class: "warn" }, satz),
+    el("ul", {}, fehlen.map((f) => el("li", {}, [f.datum, f.art, f.beschreibung].filter(Boolean).join(" · ")))));
+}
+
+async function versandPruefen() {
+  const box = $("vd-pruefung"), nr = (S.vdNr = (S.vdNr || 0) + 1);
+  S.vdBereit = false; box.hidden = false;
+  box.replaceChildren(el("p", { class: "status" }, "Dokumente werden in PDF/A umgewandelt …"));
+  let r;
+  try { r = await rufen("versand_pruefen", { patient: S.person.pid, dateien: versandKennungen() }); }
+  catch (e) { if (nr === S.vdNr) box.replaceChildren(el("p", { class: "warn" }, e.message)); return; }
+  if (nr !== S.vdNr) return;
+  const n = r.dokumente, m = r.fehlen.length;
+  fehltListe(box, r.fehlen, m + (m > 1 ? " Dokumente lassen" : " Dokument lässt") + " sich nicht in PDF/A umwandeln und "
+    + (m > 1 ? "werden" : "wird") + " nicht versendet:");
+  box.hidden = false;
+  box.prepend(el("p", { class: n ? "dezent" : "warn" }, n ? n + (n > 1 ? " Dokumente" : " Dokument") + " als PDF/A bereit."
+    : "Keines der Dokumente lässt sich umwandeln; es kann nichts bereitgestellt werden."));
+  S.vdBereit = n > 0;
+  $("vd-los").disabled = !(S.vdBereit && $("vd-gesehen").checked);
 }
 
 async function versandLos() {
-  const aktuell = new Map(S.docs.map((x) => [x.schluessel, x]));
-  const ks = [...S.sel.values()].flatMap((d) => (aktuell.get(d.schluessel) || d).dateien.map((f) => f.kennung));
+  const ks = versandKennungen();
   $("vd-los").disabled = true; $("vd-status").textContent = "Paket wird gepackt und hochgeladen …";
   try {
     const r = await rufen("versenden", { patient: S.person.pid, dateien: ks, gesehen: $("vd-gesehen").checked });
-    ergebnisZeigen(r, r.dateien + " Datei" + (r.dateien > 1 ? "en" : "") + " · ");
+    ergebnisZeigen(r, r.dateien + (r.dateien > 1 ? " Dokumente" : " Dokument") + " als PDF/A · ");
+    const m = (r.fehlen || []).length;
+    fehltListe($("vd-fehlt"), r.fehlen, "Nicht im Paket, weil nicht umwandelbar (" + m + "):");
     paketeLaden();
   } catch (e) {
-    $("vd-status").textContent = e.message; $("vd-los").disabled = !$("vd-gesehen").checked;
+    $("vd-status").textContent = e.message; $("vd-los").disabled = !(S.vdBereit && $("vd-gesehen").checked);
   }
 }
 
@@ -828,12 +862,13 @@ document.addEventListener("DOMContentLoaded", () => {
     markTakt = requestAnimationFrame(() => { markTakt = 0; sprungMarkieren(); });
   }, { passive: true });
   $("versenden").addEventListener("click", versandOeffnen);
-  $("vd-gesehen").addEventListener("change", (e) => { $("vd-los").disabled = !e.target.checked; });
+  $("vd-gesehen").addEventListener("change", (e) => { $("vd-los").disabled = !(S.vdBereit && e.target.checked); });
   $("vd-los").addEventListener("click", versandLos);
   $("vd-link-kopie").addEventListener("click", (e) => kopieren("vd-link", e.target));
   $("vd-code-kopie").addEventListener("click", (e) => kopieren("vd-code", e.target));
   // J130 (4): Link und Code stehen nur, solange der Dialog offen ist
-  $("versand-dlg").addEventListener("close", () => { $("vd-link").textContent = ""; $("vd-code").textContent = ""; });
+  $("versand-dlg").addEventListener("close", () => { $("vd-link").textContent = ""; $("vd-code").textContent = "";
+    S.vdNr = (S.vdNr || 0) + 1; S.vdBereit = false; fehltListe($("vd-fehlt"), []); $("vd-pruefung").replaceChildren(); });
   zeigeAuswahl();
   sitzungAnlegen().then(arten).catch((e) => status(e.message));
   setInterval(lebenszeichen, 30000);
