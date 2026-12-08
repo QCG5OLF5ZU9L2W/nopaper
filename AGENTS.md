@@ -452,4 +452,6 @@ Das Papier-Gegenstück **johp** (John am Papier: Patientendaten auf gescannten S
 
 Der **Archiv-Dienst** (nur lesender Zugriff auf Dokumente im Praxisarchiv über eine eigene, herstellerneutrale Schnittstelle nach FHIR-Formen; entstanden aus johm J126) ist entschieden, nicht gebaut: `archiv/AGENTS.md`, Schnittstelle `archiv/openapi.yaml`.
 
+Der **Versanddienst** (Ausgabe ausgewählter Dokumente an Patientinnen über einen Link mit SMS-Code, optional TOTP, auf einer eigenen VM in der DMZ; entstanden aus johm J126 Punkt 3) ist entschieden, nicht gebaut: `versand/AGENTS.md`.
+
 Was ein lokales Sprachmodell in der Praxis darüber hinaus übernehmen könnte, mit Grundsätzen und vorgeschlagener Reihenfolge: `VORHABEN.md` (nichts davon entschieden).

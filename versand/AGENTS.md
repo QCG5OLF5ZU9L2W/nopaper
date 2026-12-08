@@ -1,0 +1,81 @@
+# AGENTS.md – Versanddienst
+
+Diese Datei hält fest, **was** der Versanddienst ist und **welche Entscheidungen gefallen sind**. Es gelten die
+Regeln aus der `AGENTS.md` im Wurzelverzeichnis, vor allem „Erst dokumentieren, dann bauen“, Abschnitt 2
+(Rahmenbedingungen) und Abschnitt 9 (Sicherheit und Datenschutz), E87 und E88 (Spiegel der Stammdaten) sowie
+`archiv/AGENTS.md` A17 (keine Formate ändern, keine Daten verändern).
+
+Stand: 2026-12-08. **Entschieden, nichts gebaut.** Entstanden aus johm J126 Punkt 3 („Die Pat. bekommen einen Link zu
+einem Webdienst, der die Daten für N-Tage zur Verfügung stellt“) und J127 (13) (Auswahl zum Versand).
+
+## 1. Ziel
+
+Ein kleiner Webdienst, über den eine Patientin Dokumente aus dem Praxisarchiv abholt, die die MFA in johm ausgewählt
+und angesehen hat. Die Patientin bekommt einen Link per Mail und einen Code per SMS. Kein Dokument geht als Anhang einer
+Mail hinaus. Der Dienst hält ein Paket höchstens N Tage, gibt es **genau einmal** heraus und löscht es danach.
+
+Der Dienst ist herstellerneutral: Er kennt weder das Praxisarchiv noch den Spiegel noch die Praxissoftware. Er bekommt
+fertige Dateien von johm und gibt sie unverändert heraus.
+
+## 2. Entscheidungen
+
+| # | Entscheidung |
+|---|---|
+| V1 | **Eigene kleine VM in der DMZ** (Entscheidung des Verantwortlichen, zugleich DSB, vom 2026-12-08: „Eigene kleine VM/DMZ“). Der Versanddienst ist der einzige Teil, der aus dem Internet erreichbar ist. `llm`, der Spiegel, der Archiv-Dienst und das Praxisnetz sind es nicht. Verworfen: Betrieb auf `llm` hinter Caddy (dann wäre `llm` von außen erreichbar) und Freigabelinks der Nextcloud. |
+| V2 | **Nur Schieben, nie Holen:** johm auf `llm` liefert ein Paket an den Versanddienst (HTTPS, eigener Bearer-Token je Nutzer wie `archiv/AGENTS.md` A15). Der Versanddienst baut **nie** eine Verbindung ins Praxisnetz auf. Firewall: aus dem Internet nur Port 443 auf die Abholseite; aus dem Praxisnetz nur `llm` auf die Schnittstelle zum Einliefern; von der VM ins Praxisnetz nichts. Jeder weitere einliefernde Nutzer ist eine Entscheidung des DSB (wie A3). |
+| V3 | **Zugang: Link und SMS-Code, optional zusätzlich ein TOTP** (Entscheidung vom 2026-12-08: „2. + optional einen totp den wir den patienten in der praxis geben“). (1) Der Link enthält eine zufällige Kennung (mindestens 256 Bit) und sonst nichts – keinen Namen, kein Datum, keine `patid_ext`. (2) Zum Öffnen braucht die Patientin zusätzlich einen **Code, der per SMS** an ihre Mobilnummer geht. (3) **Optional TOTP:** Hat die Patientin in der Praxis einen TOTP (QR-Code für eine Authenticator-App) bekommen, wird zusätzlich ein gültiger TOTP-Wert verlangt. |
+| V4 | **Frist N ist einstellbar** (Entscheidung vom 2026-12-08: „konfigurierbar“). Vorgabe in der Konfiguration des Versanddienstes, Obergrenze dort ebenfalls einstellbar; die MFA kann je Paket kürzer, nicht länger wählen. Nach Ablauf wird das Paket gelöscht (V7). |
+| V5 | **Einmalabruf** (Entscheidung vom 2026-12-08: „Nach 1. Abruf löschen“). Ein Paket wird genau einmal herausgegeben und unmittelbar danach gelöscht (V7). Weil ein Paket mehrere Dokumente enthalten kann, ist **ein Abruf das ganze Paket** in einem Download. |
+| V6 | **Höchstzahl an Fehlversuchen** (Entscheidung vom 2026-12-08). Falsche Codes (SMS oder TOTP) werden je Paket gezählt. Ist die einstellbare Höchstzahl erreicht, wird das Paket **gesperrt und gelöscht** (V7); die Patientin sieht nur „Dieser Link ist nicht mehr gültig. Bitte wenden Sie sich an die Praxis.“ Die Seite sagt nie, ob ein Link nie bestanden hat, abgelaufen, abgerufen oder gesperrt ist. |
+| V7 | **Daten auf dem Webdienst werden gelöscht** (Vorgabe vom 2026-12-08: „die daten auf dem webdienst werden dann auch bitte gelöscht!“). Nach dem Abruf, nach Ablauf der Frist und nach der Sperre werden Dateien, Code-Prüfwerte und TOTP-Geheimnis des Pakets sofort gelöscht – auch nach Fehlern (im `finally`), zusätzlich durch einen Zeitgeber unabhängig von Anfragen und beim Start des Dienstes für alles, was abgelaufen ist. Es bleibt nur die Protokollzeile (V9). Die Daten der VM werden nicht gesichert (kein Backup, keine Snapshots mit Paketen), der Dienst schreibt keine Speicherabbilder und lagert nicht aus (wie E88). |
+| V8 | **Dateien unverändert** (wie `archiv/AGENTS.md` A17): Die Dokumente gehen Byte für Byte so hinaus, wie der Archiv-Dienst sie liefert; johm wandelt nichts um. Die Vorschauen aus J127 (12) werden nie versendet. |
+| V9 | **Protokoll nur Metadaten:** Ereignis (eingeliefert, Code falsch, abgerufen, abgelaufen, gesperrt, gelöscht), Zeit, Zahl der Dateien, Bytes, Fehlercode und ein gekürzter Hash der Paketkennung. Nie Link, Code, Mobilnummer, Name, Dateiname oder Inhalt. |
+| V10 | **Keine Rückmeldung an johm** (am 2026-12-08 nicht gewählt: „Abruf an johm melden“). Folgt auch aus V2: Der Versanddienst meldet nichts ins Praxisnetz. Ob ein Paket abgeholt wurde, steht nur im Protokoll der VM. |
+
+## 3. Ablauf (Entwurf, zu bestätigen)
+
+1. Die MFA wählt in johm auf der Seite „Archiv“ Dokumente zum Versand (J127 (13)) und hat jedes angesehen
+   (J126 (8)); johm verlangt dafür eine ausdrückliche Bestätigung.
+2. „Versenden“ im Kasten „Auswahl zum Versand“: johm zeigt die Mobilnummern der gewählten Person aus dem Spiegel
+   (`telefon`, Typ `mobil`, wie J115); die MFA wählt eine. Ohne Mobilnummer kein Versand über den Link.
+3. johm erzeugt Kennung und SMS-Code, packt die Dateien aus dem Arbeitsspeicher der Sitzung (J127 (23)) und liefert das
+   Paket an den Versanddienst: Dateien, Frist, Prüfwert des Codes, ggf. TOTP-Geheimnis (V3 (3)). Danach hält johm
+   nichts davon fest; Kennung und Code gibt es nur noch im Link bzw. in der SMS.
+4. johm sendet die SMS mit dem Code über das vorhandene SMS-Gateway der Praxis und gibt der MFA den Link für die
+   Antwortmail (später direkt im Antwortentwurf der Befundanforderung, J127 (7)). Die Mail sendet die MFA.
+5. Die Patientin öffnet den Link, gibt den Code (und ggf. den TOTP-Wert) ein und lädt das Paket herunter. Danach ist
+   es gelöscht (V5, V7).
+
+## 4. Offen
+
+1. **SMS:** Wer sendet und wann – Vorschlag: johm beim Einliefern über das Gateway der Praxis (hält V2 ein; der
+   Versanddienst kennt die Nummer nie). Gültigkeit des Codes = Frist des Pakets. Länge des Codes (Vorschlag 8 Ziffern).
+2. **TOTP im Spiegel** (Vorschlag des Verantwortlichen vom 2026-12-08: „das TOTP halten wir im spiegel?!“; zu
+   bestätigen). Folgen: (a) eigene Tabelle (`patid_ext`, Geheimnis, angelegt, widerrufen), die die tägliche Befüllung
+   aus dem AIS nicht anfasst; (b) erstmals ein **schreibender** Benutzer am Spiegel (Ausgabe und Widerruf in der Praxis,
+   etwa über johm) – Abweichung von E87 Punkt 4 und damit Entscheidung des DSB (E87 Punkt 7); (c) das Geheimnis
+   verschlüsselt ablegen, Schlüssel nur beim ausgebenden bzw. einliefernden Dienst, und nur diesem Benutzer die
+   Tabelle freigeben – die übrigen Leser (johp, johv) sehen sie nicht; (d) mit jedem Paket geht das Geheimnis für
+   dessen Frist auf die VM (V3 (3)) und wird mit dem Paket gelöscht (V7). Weiter offen: wie die Praxis den TOTP ausgibt
+   (QR-Code am Empfang) und widerruft; ob TOTP für Personen ohne Mobilnummer den SMS-Code **ersetzen** darf.
+3. **Abgebrochener Download:** Vorschlag: Gelöscht wird erst, wenn die Antwort vollständig gesendet ist; ein Abbruch
+   verbraucht den Abruf nicht. Alternative: jeder begonnene Download zählt.
+4. **Form des Pakets:** Vorschlag ZIP ohne Kompression, darin die Originaldateien unter `JJJJ-MM-TT Art.<endung>`
+   (Datum der Ablage, Art wie im Archiv); bei einem einzigen Dokument die Datei selbst.
+5. **Verschlüsselung auf der VM:** Vorschlag: Schlüssel je Paket aus der Kennung im Link abgeleitet, die VM speichert
+   nur einen Hash der Kennung; ohne Link sind die Dateien auf der Platte nicht lesbar.
+6. **Zahlen:** Vorgabe und Obergrenze von N (Vorschlag 7 bzw. 30 Tage), Höchstzahl der Fehlversuche (Vorschlag 5 je
+   Paket), Grenze je Paket (Größe, Zahl der Dateien), Bremse je Absender-IP (nur im Arbeitsspeicher).
+7. **Betrieb:** Wirt der VM, Name und Zertifikat (Let's Encrypt wie beim RDS), Betriebssystem, Härtung, Updates.
+8. **Code:** öffentlich in diesem Repository (herstellerneutral) oder im privaten Repository der Praxis.
+   **Vorhandene freie Software prüfen, bevor selbst gebaut wird** (Frage des Verantwortlichen vom 2026-12-08). Nahe dran
+   sind Nachfolger von Firefox Send (`timvisee/send` und Abkömmlinge: Verschlüsselung im Browser, Schlüssel im
+   Link-Fragment, Ablauf nach Zeit und Zahl der Downloads, optionales Passwort) und **Gokapi** (AGPL-3.0, Hochladen nur
+   für angemeldete Nutzer bzw. per REST-API, Ablauf nach Tagen oder Downloads, optional Ende-zu-Ende-Verschlüsselung).
+   Abgedeckt wären V4, V5, V7 und V8 und – mit dem SMS-Code als Passwort – V3 (2). **Keines bietet TOTP** (V3 (3));
+   Sperre nach Fehlversuchen (V6) und Protokoll ohne Inhalte (V9) sind beim Bau am Code zu prüfen. Entscheidung: fertige
+   Software (ggf. mit kleiner Ergänzung für TOTP) oder eigener kleiner Dienst.
+9. **Texte:** Abholseite (Praxisname, Hinweis auf die Einmaligkeit, keine medizinischen Angaben), SMS-Text, Absatz der
+   Antwortmail als Vorlage nach J114.
+10. **johm-Seite** (Knopf „Versenden“, Bestätigung, Wahl der Nummer, Anzeige des Links) bekommt beim Bau eine eigene
+    Nummer in `johm/AGENTS.md`.
