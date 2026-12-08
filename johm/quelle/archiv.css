@@ -159,3 +159,6 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 .versand-dlg h2{margin:0 0 8px;font-size:18px}.vd-zu{float:right}.vd-liste{max-height:240px;overflow:auto;padding-left:18px;font-size:14px}
 .vd-ok{display:block;margin:10px 0}.vd-wert{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.vd-wert code{word-break:break-all}
 .vd-code{font-size:22px;letter-spacing:2px;padding:4px 8px;border:1px solid #bbb;border-radius:6px;background:#f6f6f6}
+
+/* J130 (23), (27): Umwandlung in PDF/A vor dem Bereitstellen */
+.vd-pruefung{font-size:14px;margin:8px 0}.vd-pruefung ul{margin:4px 0;padding-left:18px}.vd-pruefung .warn{margin:4px 0}

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-14"><link rel="stylesheet" href="archiv.css?v=archiv-14"><script src="archiv.js?v=archiv-14" defer></script></head>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-15"><link rel="stylesheet" href="archiv.css?v=archiv-15"><script src="archiv.js?v=archiv-15" defer></script></head>
 <body><header><strong>John</strong><span>Archiv</span><a href="/johm/">Postfächer</a><a href="/">Zum Chat</a></header>
 <div class="seite">
 <section class="karte" aria-label="Person suchen">
@@ -58,14 +58,16 @@
 </div>
 <dialog id="versand-dlg" class="versand-dlg" aria-label="Versenden"><form method="dialog" class="vd-zu"><button class="schliessen" aria-label="Schließen">×</button></form>
   <div id="vd-frage"><h2>Auswahl versenden</h2>
-    <p>Die ausgewählten Dokumente werden als ein Paket zum einmaligen Abholen bereitgestellt. Die Patientin bekommt den Link per Mail und den Code getrennt davon.</p>
+    <p>Die ausgewählten Dokumente werden als ein Paket zum einmaligen Abholen bereitgestellt. Die Patientin bekommt den Link per Mail und den Code getrennt davon. Jedes Dokument geht als PDF/A; Bildserien als eine PDF je Dokument.</p>
     <ul id="vd-liste" class="vd-liste"></ul>
+    <div id="vd-pruefung" class="vd-pruefung" aria-live="polite"></div>
     <label class="vd-ok"><input id="vd-gesehen" type="checkbox"> Ich habe alle ausgewählten Dokumente angesehen; sie gehören zu dieser Person.</label>
     <p class="vd-knoepfe"><button id="vd-los" type="button" disabled>Paket bereitstellen</button> <span id="vd-status" class="status"></span></p></div>
   <div id="vd-ergebnis" hidden><h2>Paket bereitgestellt</h2>
     <p><strong>Link</strong> – in die Antwortmail:</p><p class="vd-wert"><code id="vd-link"></code> <button type="button" id="vd-link-kopie" class="umriss">Kopieren</button></p>
     <p><strong>Code</strong> – getrennt weitergeben, nie per Mail:</p><p class="vd-wert"><code id="vd-code" class="vd-code"></code> <button type="button" id="vd-code-kopie" class="umriss">Kopieren</button></p>
     <p id="vd-bis" class="dezent"></p>
+    <div id="vd-fehlt" class="vd-pruefung" hidden></div>
     <p class="warn">Der Code steht bis zum Fristablauf in der Kartei (Spiegel) und kann hier erneut angezeigt werden. Mails, die ihn enthalten, sendet John nur nach Rückfrage.</p></div>
 </dialog>
 <dialog id="gross" aria-label="Vorschau"><div class="gross-kopf"><button id="gross-wahl" type="button" class="umriss" aria-pressed="false" title="Leertaste">Zum Versand</button><button id="gross-voll" type="button" class="umriss" title="Vollbild">⛶</button><form method="dialog"><button class="schliessen" aria-label="Schließen">×</button></form></div><div id="gross-rahmen" class="gross-rahmen"><p id="grosshinweis" class="status"></p><img id="grossbild" alt="Vorschau" title="Klick: vergrößern / einpassen"><button id="zone-links" type="button" class="zone links" aria-label="Zurück"><span>‹</span></button><button id="zone-rechts" type="button" class="zone rechts" aria-label="Weiter"><span>›</span></button></div><div class="gross-fuss"><strong id="gross-titel"></strong> <span id="gross-seite" class="dezent"></span></div></dialog>

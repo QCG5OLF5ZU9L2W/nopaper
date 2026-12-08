@@ -27,9 +27,22 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Sprungleiste direkt neben der Dokumentliste** (J127 (45), 2026-12-08): statt am Fensterrand; bleibt beim Scrollen stehen, nur solange die Liste zu sehen ist.
 - **„Muss verschieben“ ist eine Absage** (J128, 2026-12-08): „muss … verschieben/verlegen“ ohne Vorbehalt gibt den alten Termin sofort frei wie „kann nicht“ (J59, J122); Absage- und Verhinderungswörter auch auf Englisch und in weiteren Sprachen; ein Termin heute oder morgen wird bei jeder Verlegung ohne Vorbehalt sofort frei. Eine offene Bitte ums Verschieben mit späterem Termin hält ihn weiter bis zum Senden.
 - **Ablage nach „Erledigt“ trotz Angaben zur Person** (J129, 2026-12-08): Geburtsdatum, Anschrift, Versichertennummer, Telefon, Mailadresse und Name der Patientin in einer Antwort zählen nicht als weiteres Anliegen (ergänzt J39); Fragezeichen, Wörter für weitere Anliegen und jedes andere Wort lassen die Mail weiter liegen.
+- **Versand: Bilder als PDF** (J130 (20)–(24), 2026-12-08): DICOM und TIFF gehen als PDF ins Paket (dieselbe wie für „Ansehen“), PDF unverändert; Bildserien eines Dokuments in eine PDF (J130 (25)); ergänzt (J130 (26)–(29)): alles als PDF/A, auch Word, Text und vorhandene PDF; was sich nicht umwandeln lässt, geht nicht mit, die MFA bekommt einen Hinweis. Gebaut in 0.10.116.
 - **Versanddienst für Befunde** (J126 (14), (15), `versand/AGENTS.md`, 2026-12-08): eigene VM in der DMZ, johm liefert nur hin; Link per Mail, Code per SMS, optional TOTP; Frist einstellbar, Einmalabruf, Sperre nach Fehlversuchen, alles auf der VM danach gelöscht.
 - **Versenden aus johm** (J130, 2026-12-08): Knopf „Versenden“ lädt die Auswahl als ZIP per API zu Gokapi hoch; johm erzeugt je Paket den 12-stelligen Code (= SMS-Code, als Passwort in Gokapi; Zeichenarten in `/johm/admin`), Frist und Zahl der Downloads in den Einstellungen; vorläufig zeigt der Dialog Link und Passwort, der Weg per SMS ist offen. Code und Link je Paket für die Dauer der Gültigkeit im Spiegel (mehrere Pakete je Person); johm warnt vor Mails mit einem gültigen Code, Senden nur nach Eingabe „JA!“; Fristablauf im Spiegel, abgelaufene Zeilen löscht MariaDB einmal täglich selbst (J130 (9)–(16)).
 - **Archiv: Vergrößerung beim Überfahren des Vorschaubilds** (J127 (47), 2026-12-08): wie paperless nach etwa einer halben Sekunde die erste Seite groß daneben, nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc.
+
+## 0.10.116 (2026-12-08)
+
+Nur offline geprüft (Ghostscript als Stellvertreter, LibreOffice echt; im Browser mit erfundenen Daten). Zwischenspeicher
+der Seite: `?v=archiv-15`.
+
+- **Versand als PDF/A (J130 (20)–(29)):** jedes Dokument geht als eine PDF/A-2b ins Paket – Bilder (auch DICOM und Fax),
+  Word und andere Bürodateien, Text und vorhandene PDF; Bildserien in eine PDF je Dokument. Ghostscript im RAM-Ordner.
+- **Prüfung vorab:** Beim Öffnen von „Versenden …“ wandelt johm um und nennt, wie viele Dokumente bereit sind und
+  welche sich nicht umwandeln lassen; diese gehen nicht mit und stehen auch im Ergebnis. Ohne ein einziges Dokument
+  wird nichts bereitgestellt.
+- **Fehler behoben:** Ein unlesbares Bild hätte den ganzen Versand abgebrochen; jetzt fehlt nur dieses Dokument.
 
 ## 0.10.115 (2026-12-08)
 
