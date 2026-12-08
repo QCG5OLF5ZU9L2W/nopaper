@@ -2,6 +2,23 @@
 
 Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `AGENTS.md`.
 
+## 0.2.0 (2026-12-08)
+
+- **Aussehen der öffentlichen Seiten (V11–V15):** Der Installer schreibt `custom/custom.css`, `custom/public.js`,
+  `custom/version.txt` und legt Lato aus dem Paket `fonts-lato` in `custom/`.
+  - Fußzeile: Name der Praxis als Link auf die Website, „Impressum und Datenschutz“, klein „mit Gokapi“.
+  - Hintergrund: Verlauf von allen Seiten zur Mitte aus der Farbe der Praxis. Knopf-, Schrift- und Randfarben werden
+    aus ihr abgeleitet, mit Kontrast mindestens 4,5 : 1 (Test).
+  - Schrift Lato vom Versanddienst selbst, keine Anfrage an Google Fonts.
+  - Passwortseite, Download- und Fehlerseite auf Deutsch („Ihre Dokumente“, „Code eingeben“, „Weiter“ …).
+  - Neues Aussehen nur auf den öffentlichen Seiten; die Verwaltung bleibt, wie sie ist.
+- Neue Abfragen beim ersten Lauf mit 0.2.0 (auch bei einer bestehenden Installation): `FUSS_NAME`, `FUSS_URL`,
+  `IMPRESSUM_URL`, `FARBE`; gemerkt in `/var/lib/versanddienst/aussehen.json`, `AUSSEHEN_NEU=1` fragt neu.
+  Optional `FAVICON_DATEI` (PNG 512 × 512, V14).
+- Eine `custom.css` oder `public.js`, die nicht vom Installer stammt, bleibt als `….vorher-<Zeit>` erhalten.
+- Tests: 32 (Aussehen, Kontrast, Favicon, Fußzeile und Texte im Browser auf einer Seite wie die Passwortseite von
+  Gokapi 2.2.4).
+
 ## 0.1.2 (2026-12-08)
 
 - **Dienst startete nicht:** `ProcSubset=pid` blendete `/proc/stat` und `/proc/meminfo` aus; Gokapi 2.2.4 liest dort
