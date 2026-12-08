@@ -28,6 +28,26 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **„Muss verschieben“ ist eine Absage** (J128, 2026-12-08): „muss … verschieben/verlegen“ ohne Vorbehalt gibt den alten Termin sofort frei wie „kann nicht“ (J59, J122); Absage- und Verhinderungswörter auch auf Englisch und in weiteren Sprachen; ein Termin heute oder morgen wird bei jeder Verlegung ohne Vorbehalt sofort frei. Eine offene Bitte ums Verschieben mit späterem Termin hält ihn weiter bis zum Senden.
 - **Ablage nach „Erledigt“ trotz Angaben zur Person** (J129, 2026-12-08): Geburtsdatum, Anschrift, Versichertennummer, Telefon, Mailadresse und Name der Patientin in einer Antwort zählen nicht als weiteres Anliegen (ergänzt J39); Fragezeichen, Wörter für weitere Anliegen und jedes andere Wort lassen die Mail weiter liegen.
 
+## 0.10.112 (2026-12-08)
+
+J128 und J129 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher der Seite: `?v=runden-4`.
+
+- **„Muss verschieben“ ist eine Absage (J128 (1)):** „ich muss meinen Termin am … verschieben“, „müsste … verlegen“
+  ohne Vorbehalt teilt die Verlegung in eine Absage und einen neuen Wunsch wie „kann nicht“ (J59, J122); der alte
+  Termin wird sofort freigegeben. Datum und „Dr.“ im Satz zählen nicht als Satzende; eine Frage („Muss ich den Termin
+  verschieben?“) zählt nicht.
+- **Englisch (J128 (2)):** „have to / need to / must move · reschedule · postpone · cancel“, „can't make it“,
+  „cannot come / attend“, „won't be able to“, „unable to“ wie die deutschen Wörter; Vorbehalt auch mit „maybe“,
+  „perhaps“, „unless“, „if not“, „otherwise“; „do not cancel“ ist keine Absage. Die Prüfung beim Eingang liest solche
+  Mails im Hintergrund.
+- **Termin heute oder morgen (J128 (3)):** Jede Verlegung ohne Vorbehalt gibt einen solchen Termin sofort frei; die
+  Anzeige sagt „Abgesagt und im Kalender freigegeben: … (Termin heute/morgen).“ bzw. „(Absage in der Mail).“. Im
+  Hintergrund wird eine Verlegungsmail gelesen, wenn sie den Tag des Eingangs oder den nächsten nennt.
+- **Ablage trotz Angaben zur Person (J129):** Geburtsdatum (auch „geb.“, „*“), Anschrift (Straße mit Hausnummer,
+  Postleitzahl und Ort), Versichertennummer, Telefon, Mailadresse, „Patientin:“, „für meine Tochter …“ und die Namen
+  aus dem Namensfeld, dem gebuchten Termin und der Kartei zählen nicht als weiteres Anliegen. Die Grenze von 160
+  Zeichen gilt ohne diese Angaben, auch für die Absage auf die Buchungsbestätigung und die nachgereichte Nummer.
+
 ## 0.10.111 (2026-12-08)
 
 Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Seite: `?v=archiv-8`.

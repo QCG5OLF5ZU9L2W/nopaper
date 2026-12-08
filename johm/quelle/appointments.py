@@ -696,7 +696,7 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
                        # A cancellation keeps what the model read as time, it names the cancelled appointment (J41).
                        "said":{"day":row.get("tag",0),"month":row.get("monat",0),"from":row.get("von") or "","to":row.get("bis") or ""},
                        **({"confirms":True,"asked_kind":asked_kind} if confirms else {})})
-    out=late_guard(split_cannot(add_missed_cancel(result,text,today),text),text,today)
+    out=late_guard(split_cannot(add_missed_cancel(result,text,today),text,today),text,today)
     # J84: the model found nothing, but she confirms a day the practice offered: looked up as a confirmation.
     own=own_text(text)
     if not out and CONFIRM_WORDS.search(own) and days_in_text(own,today.date() if hasattr(today,"date") else today):
@@ -716,21 +716,33 @@ def late_guard(result,text,today):
                         extras=[],waitlist_quote="",said={"day":0,"month":0,"from":"","to":""}))
     return out
 
-def split_cannot(result,text):
+def split_cannot(result,text,today=None):
     """J59: a "move" by someone who cannot come at all is a cancellation now and a new request, as in J37. A move with a
     reservation ("falls nicht, komme ich") stays a move (J9). The old day and time are never the wish for the new one."""
     own=own_text(text)
     # J122: also a move with a plain cancellation ("muss ... absagen. Könnten wir stattdessen ... verschieben?"): the old
     # appointment is freed at once like any cancellation (J120 (4)); "nicht absagen" is no cancellation.
-    said=CANNOT.search(own) or (CANCEL_SAID.search(own) and not NOT_CANCEL.search(own))
-    if not said or HEDGE.search(own):return mark_more(result)
+    said=CANNOT.search(own) or (CANCEL_SAID.search(own) and not NOT_CANCEL.search(own)) or must_move(own)
+    if HEDGE.search(own):return mark_more(result)
+    # J128 (3): an appointment today or tomorrow is freed with every move; waiting for the offer would lose the slot.
+    day=today.date() if callable(getattr(today,"date",None)) else today
+    def soon(w):
+        if not day:return False
+        old=w.get("old_date","")
+        if old:
+            try:return dt.date.fromisoformat(old) in (day,day+dt.timedelta(days=1))
+            except ValueError:return False
+        named=days_in_text(own,day)
+        return len(named)==1 and next(iter(named)) in (day,day+dt.timedelta(days=1))
+    if not said and not any(w["action"]=="verschieben" and not w.get("pregnant") and soon(w) for w in result):return mark_more(result)
+    said_any=bool(said)
     out=[]
     for w in result:
-        if w["action"]!="verschieben" or w.get("pregnant"):
+        if w["action"]!="verschieben" or w.get("pregnant") or not (said_any or soon(w)):
             out.append(w);continue
         old=w.get("old_date","")
         said={"day":int(old[8:]) if old else 0,"month":int(old[5:7]) if old else 0,"from":w.get("old_time",""),"to":""}
-        out.append(dict(w,action="absagen",kind="manuell",hint="",said=said))
+        out.append(dict(w,action="absagen",kind="manuell",hint="",said=said,why="absage" if said_any else "bald"))
         new=dict(w,action="neu",old_date="",old_time="",hint=w["hint"].replace("Verlegung","",1).strip())
         same=old and ((w["month"] and f"{w['month']:02d}-{w['day']:02d}"==old[5:]) or (w.get("date_from")==old and w.get("date_to") in ("",old)))
         if same:new.update(day=0,month=0,date_from="",date_to="",**{"from":"","to":""},hint="")
@@ -738,9 +750,9 @@ def split_cannot(result,text):
     return mark_more(out)
 
 # J120: a cancellation in plain words, beside CANNOT ("kann … nicht wahrnehmen").
-CANCEL_SAID=re.compile(r"(?i)\babsag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|stornier")
+CANCEL_SAID=re.compile(r"(?i)\babsag|\bsag(?:e|en|t)?\b[^.!?\n]{0,60}\bab\b|stornier|\bcancel")
 # J122: "nicht absagen, nur verschieben" keeps the appointment until the offer is sent.
-NOT_CANCEL=re.compile(r"(?i)\b(?:nicht|kein\w*)\s+(?:\w+\s+){0,2}(?:absag|stornier)")
+NOT_CANCEL=re.compile(r"(?i)\b(?:nicht|kein\w*|not|don['’]?t|do\s+not)\s+(?:\w+\s+){0,2}(?:absag|stornier|cancel)")
 
 def add_missed_cancel(result,text,today):
     """J120: the model read a new request but not the cancellation beside it ("kann meinen Termin am 08.12. nicht
@@ -861,12 +873,40 @@ CONFIRM_WORDS=re.compile(r"(?i)\bbestätige\b|\bbestätigen\s+(?:ich|wir)\b|\bsa
 DOUBLE_WORDS=re.compile(r"(?i)doppel\s*-?\s*termin|doppelte[nr]?\s+termin|zwei\s+(?:plätze|termine|slots)\s+(?:hintereinander|am\s+stück|direkt)|doppelslot")
 NO_DOUBLE=re.compile(r"(?i)(?:kein(?:en)?|ohne)\s+doppel\s*-?\s*termin|einfache[nr]?\s+termin|einzeltermin")
 # Asking for another appointment is a move (J9, J59), even when "later" is in it.
-MOVE_WORDS=re.compile(r"(?i)verschieb|verleg|reschedul|another\s+(?:day|time|appointment)|anderen\s+(?:termin|tag)|neuen\s+termin")
+MOVE_WORDS=re.compile(r"(?i)verschieb|verleg|reschedul|postpon|another\s+(?:day|time|appointment)|anderen\s+(?:termin|tag)|neuen\s+termin|"
+                      r"(?:move|change)\s+(?:my|the|our)\s+appointment")
 # J59: the person cannot keep the appointment. Then a "move" is a cancellation plus a new request (J37).
 CANNOT=re.compile(r"(?i)dazwischen\s*ge?kommen|schaffe\b[^.!?\n]{0,40}\bnicht|kann\b[^.!?\n]{0,40}\bnicht\s+(?:kommen|da\s+sein|wahrnehmen)|"
-                  r"passt\b[^.!?\n]{0,30}\bnicht\s+mehr|muss\s+(?:leider\s+)?arbeiten|verhindert|nicht\s+(?:kommen|erscheinen|wahrnehmen)")
+                  r"passt\b[^.!?\n]{0,30}\bnicht\s+mehr|muss\s+(?:leider\s+)?arbeiten|verhindert|nicht\s+(?:kommen|erscheinen|wahrnehmen)|"
+                  # J128 (2): the same in English.
+                  r"\b(?:can['’]?t|cannot|can\s+not|won['’]?t\s+be\s+able\s+to|will\s+not\s+be\s+able\s+to|(?:am|i['’]?m)\s+unable\s+to|unable\s+to|not\s+be\s+able\s+to)\s+"
+                  r"(?:make\s+it|come|attend|keep|be\s+there)\b")
 # A cancellation under a condition is not final; it stays with staff.
-HEDGE=re.compile(r"(?i)\b(?:vielleicht|eventuell|evtl|möglicherweise|unter\s+vorbehalt|es\s+sei\s+denn|sonst\s+komm|ansonsten\s+komm|falls\s+nicht|wenn\s+nicht)")
+HEDGE=re.compile(r"(?i)\b(?:vielleicht|eventuell|evtl|möglicherweise|unter\s+vorbehalt|es\s+sei\s+denn|sonst\s+komm|ansonsten\s+komm|falls\s+nicht|wenn\s+nicht|"
+                 r"(?:maybe|perhaps|possibly|unless|if\s+not|otherwise)\b)")
+# J128 (1): "muss ... verschieben" says the person cannot keep the appointment, unlike "Könnten wir ... verschieben?". Dates
+# and "Dr." inside the sentence are no sentence end. A sentence that ends with a question mark asks and does not count.
+GAP=r"(?:[^.!?\n]|(?<=\d)\.|\.(?=\d)|(?<=\bDr)\.|(?<=\bdr)\.)"
+MUST_MOVE=re.compile(r"(?i)\b(?:muss|muß|müsste|müßte|musste|müssen)\b"+GAP+r"{0,90}?\b(?:verschieb|verleg)\w*|"
+                     r"\b(?:have|need|needs|has|got)\s+to\b"+GAP+r"{0,60}?\b(?:move|reschedul|postpon|change|cancel)\w*|"
+                     r"\bmust\b"+GAP+r"{0,40}?\b(?:move|reschedul|postpon|cancel)\w*")
+
+def worth_reading(text,arrived):
+    """J128: besides the cancellation words, the background reads a mail that has to move an appointment, says so in
+    English, or moves one on the day of arrival or the next."""
+    own=own_text(text)
+    if must_move(own) or CANNOT.search(own):return True
+    if not MOVE_WORDS.search(own):return False
+    try:day=arrived.astimezone().date() if isinstance(arrived,dt.datetime) else dt.date.today()
+    except (ValueError,OSError):day=dt.date.today()
+    return bool(days_in_text(own,day)&{day,day+dt.timedelta(days=1)})
+
+def must_move(own):
+    """J128 (1): the writer says the appointment has to be moved, not as a question."""
+    for m in MUST_MOVE.finditer(own):
+        tail=re.match(GAP+r"*([.!?\n]|$)",own[m.end():])
+        if tail and tail.group(1)!="?":return True
+    return False
 DAY_NAMES_EN=("monday","tuesday","wednesday","thursday","friday","saturday","sunday")
 DAY_NAMES=("montag","dienstag","mittwoch","donnerstag","freitag","samstag","sonntag")
 MONTHS=("januar","februar","märz","april","mai","juni","juli","august","september","oktober","november","dezember")
@@ -2293,7 +2333,8 @@ def cancel_incoming(db,mailbox,now):
             text=plain_reply(msg)
             subject=str(msg.get("Subject",""))
             if (refs&known or subject_commands(subject) or str(msg.get("Auto-Submitted","no")).casefold()!="no" or len(senders)!=1
-                    or senders[0].defects or len(senders[0].addresses)!=1 or not text or not (CANCEL_WORDS.search(subject+"\n"+text) or LATE.search(text))):
+                    or senders[0].defects or len(senders[0].addresses)!=1 or not text
+                    or not (CANCEL_WORDS.search(subject+"\n"+text) or LATE.search(text) or worth_reading(subject+"\n"+text,meta[b"INTERNALDATE"]))):
                 with db:seen()
                 continue
             if dav is None:dav=client()
@@ -3457,7 +3498,7 @@ def link_changes(db,mailbox,now):
             text=plain_reply(msg)
             sentences=[re.escape(w["cx_body"].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.DEFAULT,wording.EN,words)]+[re.escape(v).replace(re.escape("{when}"),".+") for v in wording.LEGACY["cx_body"]]
             rest=" ".join(line for line in text.splitlines() if line.strip() and not SIGNATURE.match(line.strip()) and not any(re.fullmatch(x,line.strip(),re.I) for x in sentences))
-            if told and not has_attachment(msg) and not MORE.search(rest) and len(rest)<=160:
+            if told and not has_attachment(msg) and not MORE.search(rest) and short_enough(rest):
                 file_done(c,drafts,uid,"Absage per Link")
 
 _follow={"next":0}
@@ -3652,7 +3693,7 @@ def nr_answers(db,mailbox,now):
             words=dict(wording.DE,**json.loads(r["words"] or "{}"))
             prepared=[re.escape(w[k].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN,words) for k in ("no_ok_body","no_no_body")]+[re.escape(v).replace(re.escape("{when}"),".+") for k in ("no_ok_body","no_no_body") for v in wording.LEGACY[k]]
             rest=" ".join(l.strip() for l in text.splitlines() if l.strip() and not SIGNATURE.match(l.strip()) and not any(re.fullmatch(x,l.strip(),re.I) for x in prepared))
-            try:nr_answer(db,dav,c,cfg,drafts,"INBOX",uid,msg,r,verb,key,now,not has_attachment(msg) and not MORE.search(rest) and len(rest)<=160)
+            try:nr_answer(db,dav,c,cfg,drafts,"INBOX",uid,msg,r,verb,key,now,not has_attachment(msg) and not MORE.search(rest) and short_enough(rest))
             except Later:continue
 
 def nr_answer(db,dav,c,cfg,drafts,folder,uid,msg,r,verb,key,now,filable,how=""):
@@ -3782,11 +3823,40 @@ yes thanks thank you great fine best regards kind see""".split())
 MORE=re.compile(r"(?i)\?|\b(?:rezept|überweis|befund|ergebnis|labor|attest|bescheinigung|krankschreib|frage|außerdem|zusätzlich|"
                 r"neue[nm]?\s+termin|anderen\s+termin|ersatztermin|verschieb|verleg|rückruf|zurückrufen|dringend|notfall|schwanger)")
 
+# J129: what only says who the person is - birth date, address, insurance number, phone, mail address, the name of the
+# patient - is no further request. Labels and forms by fixed rules; the values are neither checked nor taken over.
+ID_LABEL=re.compile(r"(?i)(?<![^\W\d_])(?:geb(?:oren)?(?:\s+am)?|geburtsdatum|geb\.?-?datum|(?:kranken)?versicherten-?(?:nummer|nr)|"
+                    r"vers\.?-?nr|kvnr|versicherungsnummer|telefon(?:nummer)?|tel|mobil(?:nummer|e)?|handy(?:nummer)?|fon|festnetz|"
+                    r"e-?mail(?:-?adresse)?|mail|adresse|anschrift|patient(?:in)?|name|vorname|nachname|phone|mobile|cell|"
+                    r"date\s+of\s+birth|dob|born(?:\s+on)?|insurance\s+(?:number|no)|"
+                    r"(?:für|von)\s+mein(?:e|en|er)?\s+(?:tochter|sohn|kind|mann|frau|ehemann|ehefrau|mutter|vater|partnerin|partner)|"
+                    r"for\s+my\s+(?:daughter|son|child|husband|wife|mother|father|partner))(?![^\W\d_])\.?\s*:?")
+ID_VALUES=(re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),                       # mail address
+           re.compile(r"(?<![^\W\d_])[A-Z]\d{9}(?!\d)"),                         # insurance number
+           re.compile(r"(?i)(?<![^\W\d_])[^\W\d_][\w.-]*(?:straße|strasse|str\.|weg|allee|platz|gasse|ring|damm|ufer|chaussee|steig|pfad)"
+                      r"\s*\d+\s?[a-z]?(?![^\W\d_])"),                              # street with number
+           re.compile(r"(?<!\d)\d{5}\s+[^\W\d_][^\d,;\n]{1,40}$"),                # postcode and town, to the end of the line
+           re.compile(r"(?<![\w+])\+?\d[\d /().-]{6,}\d(?!\w)"))                   # phone number or full date
+
+def without_identity(line):
+    """J129: a line without the details that only identify the person."""
+    for pattern in ID_VALUES:line=pattern.sub(" ",line)
+    return ID_LABEL.sub(" ",line)
+
+def short_enough(rest):
+    """J39 limit of 160 characters, counted without the details that only identify the person (J129)."""
+    return len(" ".join(" ".join(without_identity(line) for line in str(rest).splitlines()).split()))<=160
+
 def nothing_more(text,labels,names=()):
     """True if the answer holds only the decision: the prepared sentences, the form lines, consent, thanks, a greeting,
     names, date or time, and a mobile signature. Anything else, a question or a further request, keeps it with staff."""
     sentences=[re.escape(w[k].strip()).replace(re.escape("{when}"),".+") for w in (wording.DE,wording.EN) for k in ("ok_body","no_body")]
     sentences+=[re.escape(v).replace(re.escape("{when}"),".+") for k in ("ok_body","no_body") for v in wording.LEGACY[k]]
+    names=list(names)
+    # J129: the name typed in the name field of the form counts as a name of the person.
+    for line in text.splitlines():
+        for key,label in (labels or {}).items():
+            if key in ("name","f_name") and line.strip().casefold().startswith(str(label).casefold()+":"):names.append(line.split(":",1)[1])
     allowed=PLAIN|{w.casefold() for n in names for w in re.findall(r"\w+",str(n or ""))}
     # 0.10.61: mail programs wrap long lines ("… am Dienstag,\n05.01.2027, 11:00 Uhr."); the prepared sentence is
     # taken out of the whole text with any whitespace between its words, before the lines are looked at.
@@ -3799,10 +3869,24 @@ def nothing_more(text,labels,names=()):
         if not s or SIGNATURE.match(s):continue
         if any(re.fullmatch(p,s.rstrip(),re.I|re.S) for p in sentences):continue
         if any(s.casefold().startswith(label.casefold()+":") for label in (labels or {}).values()):continue
-        rest.append(s)
+        s=" ".join(without_identity(s).split())
+        if s:rest.append(s)
     rest=" ".join(rest)
     words=[w for w in re.findall(r"[^\W\d_]+",rest.casefold())]
     return len(rest)<=160 and "?" not in rest and all(w in allowed for w in words)
+
+def offer_names(db,mid):
+    """J129: the names under which the appointments of an offer were reserved or booked."""
+    try:return [r[0] for r in db.execute("SELECT name FROM offer WHERE mid=?",(mid,)) if r[0]]
+    except Exception:return []
+
+def file_names(sender,text=""):
+    """J129: first and last name of the person the file (mirror, E87) is sure about; nothing when it is not set up."""
+    try:
+        import stamm
+        return list(stamm.names_for(sender,text))
+    except Exception:
+        return []
 
 def has_attachment(msg):
     return any(part.get_content_disposition()=="attachment" or part.get_filename() for part in msg.walk())
@@ -4154,7 +4238,7 @@ def cancel_by_mail(db,mailbox,now):
                     continue
                 if cancel=="austragen":
                     try:waiter_answer(db,dav,c,cfg,drafts,folder,uid,msg,waiting,True,None,None,None,key,now,
-                                      not has_attachment(msg) and not MORE.search(text) and len(text)<=160,FREE_HOW)
+                                      not has_attachment(msg) and not MORE.search(text) and short_enough(text),FREE_HOW)
                     except Later:
                         with db:db.execute("DELETE FROM reply_done WHERE key=?",(key,))
                         _cancel["seen"].discard((folder,uid))
@@ -5001,7 +5085,7 @@ def maintain(mailbox):
                             if counted["booked"] and db.execute("SELECT 1 FROM late_seen WHERE outcome='rebooked' AND code IN ("+",".join("?"*len(group))+")",[g["code"] for g in group]).fetchone():
                                 head="Zusage nach Fristablauf – Platz war noch frei"
                             if parts:
-                                more=" · neuer Wunsch oder weitere Angaben in der Mail – bitte lesen" if not nothing_more(text,json.loads(r0["slot"]).get("fields"),[*patient_names,senders[0].addresses[0].display_name]) else ""
+                                more=" · neuer Wunsch oder weitere Angaben in der Mail – bitte lesen" if not nothing_more(text,json.loads(r0["slot"]).get("fields"),[*patient_names,senders[0].addresses[0].display_name,*offer_names(db,mid),*file_names(str(msg.get("From","")),text)]) else ""
                                 line=head+": "+" · ".join(parts)+more
                                 with db:
                                     db.execute("INSERT OR REPLACE INTO reply_log VALUES(?,?,?)",(str(msg["Message-ID"]).strip(),now,line))
@@ -5011,7 +5095,7 @@ def maintain(mailbox):
                         states={row[0] for row in db.execute("SELECT state FROM offer WHERE mid=?",(mid,))}
                         if (folder=="INBOX" and handled-before and not trouble and states<={"booked","released"} and "booked" in states
                                 and not has_attachment(msg)
-                                and nothing_more(text,json.loads(r0["slot"]).get("fields"),[*patient_names,senders[0].addresses[0].display_name])):
+                                and nothing_more(text,json.loads(r0["slot"]).get("fields"),[*patient_names,senders[0].addresses[0].display_name,*offer_names(db,mid),*file_names(str(msg.get("From","")),text)])):
                             file_done(c,drafts,uid,"Antwort auf Angebot")
                         # A timely answer that could not be read is reviewed, not silently discarded.
                         if not strict and not stale and not interpreted:ambiguous=True

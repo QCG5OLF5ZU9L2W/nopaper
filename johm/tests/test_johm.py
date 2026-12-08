@@ -5209,6 +5209,73 @@ class Absagen(unittest.TestCase):
         self.assertEqual(aufteilen("Ich will nicht absagen, nur verschieben."), ["verschieben"])
         self.assertEqual(aufteilen("Ich möchte den Termin nicht ganz absagen, sondern verschieben."), ["verschieben"])
 
+    def test_j129_angaben_zur_person_sind_kein_weiteres_anliegen(self):
+        felder = {"name": "Vor- und Nachname", "phone": "Telefon", "sms": "SMS-Erinnerung (ja/nein)"}
+        kopf = ("Guten Tag,\n\nvielen Dank für Ihr Angebot. Gern bestätige ich den Termin am Montag,\n14.12.2026, 10:30–11:00 Uhr.\n\n"
+                "Vor- und Nachname: Erika Beispiel\nTelefon: 0176-1234567\nSMS-Erinnerung (ja/nein): ja\n\nViele Grüße\n")
+        ok = lambda zusatz, namen=(): A.nothing_more(kopf + zusatz, felder, list(namen))
+        # Name aus dem Namensfeld zählt, auch ohne Absendernamen
+        self.assertTrue(ok("Erika Beispiel\n"))
+        self.assertFalse(A.nothing_more(kopf.replace("Erika Beispiel", "") + "Erika Beispiel\n", felder, []))
+        # (1) jede Art von Angabe zur Person, mit und ohne Bezeichnung
+        for zusatz in ("Erika Beispiel\ngeb. 01.02.1980\n", "Erika Beispiel, geboren am 01.02.1980\n", "Erika Beispiel\nGeburtsdatum: 01.02.1980\n",
+                       "Erika Beispiel * 01.02.1980\n", "Erika Beispiel\nMusterstraße 12a\n12345 Beispielstadt\n",
+                       "Erika Beispiel\nAm Musterweg 3, 12345 Neu Beispieldorf\n", "Erika Beispiel\nVersichertennr.: A123456789\n",
+                       "Erika Beispiel\nKVNR A123456789\n", "Erika Beispiel\nTel.: 030 123456\nMobil: 0176 1234567\n",
+                       "Erika Beispiel\nE-Mail: erika@example.org\n", "Max Beispiel\nfür meine Tochter Erika Beispiel, geb. 01.02.2015\n",
+                       "Max Beispiel\nPatientin: Erika Beispiel\n", "Max Beispiel\nDate of birth: 01.02.1980\n"):
+            self.assertTrue(ok(zusatz, ["Max Beispiel"]), zusatz)
+        # Name des gebuchten Termins oder der Kartei, auch wenn er vom Absender abweicht
+        self.assertTrue(A.nothing_more(kopf.replace("Erika Beispiel", "") + "Lena Muster\n", felder, ["Lena Muster"]))
+        # (3) Fragezeichen, Wörter für weitere Anliegen und andere Wörter lassen die Mail liegen
+        self.assertFalse(ok("Erika Beispiel\ngeb. 01.02.1980\nMuss ich nüchtern kommen\n"))
+        self.assertFalse(ok("Erika Beispiel\ngeb. 01.02.1980\nBrauche noch ein Rezept.\n"))
+        self.assertFalse(ok("Erika Beispiel\nGeburtsdatum: 01.02.1980?\n"))
+        self.assertFalse(ok("Erika Beispiel\nMusterstraße\n"))                       # Straße ohne Hausnummer bleibt ein Wort
+        # die Grenze von 160 Zeichen gilt ohne die Angaben zur Person
+        lang = "Erika Beispiel\n" + "Musterstraße 12\n12345 Beispielstadt\nTel.: 030 123456\nE-Mail: erika.beispiel@example.org\n" * 3
+        self.assertTrue(ok(lang))
+        self.assertTrue(A.short_enough("Ich sage den Termin ab.\nErika Beispiel\nMusterstraße 12\n12345 Beispielstadt\n" + "Tel.: 030 123456\n" * 12))
+        self.assertFalse(A.short_enough("Ich sage den Termin ab, weil " + "x" * 160))
+
+    def test_j128_muss_verschieben_englisch_und_heute_morgen(self):
+        heute = dt.datetime(2026, 12, 8, 7, 0, tzinfo=ZONE)
+        w = dict(A.blank_wish("Absenderin"), action="verschieben", old_date="2026-12-15", old_time="", hint="Verlegung")
+        teilen = lambda text, tag=heute, wunsch=w: [x["action"] for x in A.split_cannot([dict(wunsch)], text, tag)]
+        # (1) „muss verschieben“ ohne Frage und ohne Vorbehalt ist eine Absage, auch mit Datum und „Dr.“ im Satz
+        self.assertEqual(teilen("Es tut mir leid, aber ich muss meinen Termin am 15.12. mit Dr. Beispiel verschieben."), ["absagen", "neu"])
+        self.assertEqual(teilen("Ich müsste den Termin leider verlegen. Hat sie im Januar etwas frei?"), ["absagen", "neu"])
+        self.assertEqual(teilen("Muss ich den Termin dann verschieben?"), ["verschieben"])                 # Frage
+        self.assertEqual(teilen("Ich muss den Termin vielleicht verschieben."), ["verschieben"])            # Vorbehalt
+        self.assertEqual(teilen("Könnten wir den Termin verschieben?"), ["verschieben"])
+        # (2) Englisch: muss verschieben, kann nicht, Absage; Vorbehalt und „nicht absagen“ halten den Termin
+        self.assertEqual(teilen("I am sorry but I have to move my appointment on 15.12 with Dr. Beispiel. Does she have availability in January?"),
+                         ["absagen", "neu"])
+        self.assertEqual(teilen("I can't make it on the 15th, could we find another day?"), ["absagen", "neu"])
+        self.assertEqual(teilen("I won't be able to attend, please give me a new date."), ["absagen", "neu"])
+        self.assertEqual(teilen("I need to cancel and would like a date in January."), ["absagen", "neu"])
+        self.assertEqual(teilen("Could we move my appointment? If not, I will come."), ["verschieben"])
+        self.assertEqual(teilen("I do not want to cancel, only reschedule please."), ["verschieben"])
+        self.assertEqual(teilen("Could we reschedule my appointment?"), ["verschieben"])
+        # (3) Termin heute oder morgen: jede Verlegung ohne Vorbehalt gibt ihn sofort frei
+        for alt in ("2026-12-08", "2026-12-09"):
+            bald = dict(w, old_date=alt)
+            geteilt = A.split_cannot([dict(bald)], "Können wir den Termin verschieben?", heute)
+            self.assertEqual([x["action"] for x in geteilt], ["absagen", "neu"])
+            self.assertEqual(geteilt[0]["why"], "bald")
+        self.assertEqual(teilen("Können wir den Termin verschieben?", wunsch=dict(w, old_date="2026-12-10")), ["verschieben"])
+        self.assertEqual(teilen("Können wir den Termin verschieben? Sonst komme ich.", wunsch=dict(w, old_date="2026-12-08")), ["verschieben"])
+        ohne = dict(w, old_date="")
+        self.assertEqual(teilen("Können wir den Termin morgen verschieben?", wunsch=ohne), ["absagen", "neu"])   # Tag aus dem Text
+        self.assertEqual(teilen("Können wir den Termin verschieben?", tag=None), ["verschieben"])                 # ohne Bezugstag nichts
+        self.assertEqual(A.split_cannot([dict(w)], "Ich muss den Termin verschieben.", heute)[0]["why"], "absage")
+        # Hintergrund: solche Mails werden gelesen, gewöhnliche Wünsche nicht
+        self.assertTrue(A.worth_reading("I have to move my appointment on Monday.", heute))
+        self.assertTrue(A.worth_reading("Können wir den Termin morgen verschieben?", heute))
+        self.assertTrue(A.worth_reading("I cannot come tomorrow.", heute))
+        self.assertFalse(A.worth_reading("Können wir den Termin am 20.12. verschieben?", heute))
+        self.assertFalse(A.worth_reading("Ich hätte gern einen Termin im Januar.", heute))
+
     def test_ohne_absagewort_kein_modellaufruf_nicht_sicher_nur_hinweis(self):
         postfach = self.eingang("Können Sie mir einen Termin nächste Woche geben?")
         self.modellantwort()

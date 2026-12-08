@@ -324,3 +324,17 @@ ausnahmen identisch sein“. Gebaut: `merge_visitplan` legt `type_colors` (Raste
 Vorschläge liegen zuerst im Wunschzeitraum der Person (`wish_to` hält das Ende vor der Erweiterung), erst dann im
 erweiterten Suchzeitraum. Befund: In Runde 2 auf „der Freitag oder die Woche darauf“ schlug John Termine bis März vor.
 
+**Nachtrag 2026-12-08 (J128 und J129 gebaut, 0.10.112):** Freigabe des Verantwortlichen „bau“. J128: `MUST_MOVE` mit
+`must_move` (eine Fundstelle in einem Satz, der mit „?“ endet, zählt nicht; Datum und „Dr.“ sind kein Satzende),
+englische Wörter in `CANNOT`, `CANCEL_SAID`, `NOT_CANCEL` und `HEDGE`, `split_cannot(result,text,today)` teilt auch
+eine Verlegung, deren alter Termin heute oder morgen liegt (Feld `why` = `absage` oder `bald` für die Anzeige),
+`worth_reading` für die Prüfung beim Eingang, `MOVE_WORDS` um „postpone“ und „move/change my appointment“ ergänzt.
+J129: `without_identity` (`ID_LABEL`, `ID_VALUES`) vor der Wortprüfung in `nothing_more`, Name aus dem Namensfeld,
+`offer_names` und `file_names` an beiden Aufrufen der Antwort auf ein Angebot, `short_enough` für J31 und J38.
+**Abweichungen vom Text:** (a) J128 (3) zählt „heute/morgen“ ab dem Lesen der Mail (im Hintergrund ist das der Eingang,
+beim Öffnen der Zeitpunkt des Öffnens), nicht ab dem Eingang; eine am Abend eingegangene und am nächsten Morgen
+geöffnete Mail über diesen Morgen wird so trotzdem erkannt. (b) J128 (2) ist nur für Englisch gebaut; bei
+übersetzten Mails liest John ohnehin die deutsche Übersetzung. (c) Ohne alten Tag vom Modell nimmt J128 (3) den einen im
+Text genannten Tag; ein Datum ohne Schlusspunkt („8.12“) erkennt `days_in_text` nicht. (d) J129 entfernt für die Länge
+auch lange Ziffernfolgen (Telefon, volles Datum).
+
