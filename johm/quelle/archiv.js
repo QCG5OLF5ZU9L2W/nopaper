@@ -9,7 +9,8 @@ const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b"
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
             sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null,
-            ansicht: "kacheln", dienstWeg: false, unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArten: new Set(), personen: [], kartei: null };
+            ansicht: "kacheln", dienstWeg: false, unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArten: new Set(), personen: [], kartei: null,
+            akte: null, akteFilter: { bereich: null, spalte: null }, akteQuartale: false };
 const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
@@ -157,6 +158,7 @@ function waehlen(p) {
     " ", el("span", { class: "dezent" }, "patid_ext " + p.pid + " · " + zeile2(p) + (p.arzt ? " · " + p.arzt : "")));
   if (neu) { S.sel.clear(); zeigeAuswahl(); $("pakete").hidden = true; $("pakete").replaceChildren(); }   // J127 (14)
   if (neu) { chatLeerenAnzeige(); S.kartei = null; karteiZeile(); karteiLaden(); }   // J132, J133: Anzeige gehört zur Person
+  if (neu) { S.akte = null; S.akteFilter = { bereich: null, spalte: null }; akteLeeren(); if (S.ansicht === "akte") akteLaden(); }   // J135
   if (!S.personen.some((x) => x.pid === p.pid)) S.personen.push(p);   // (38 h)
   zeigePersonen();
   laden();
@@ -395,6 +397,8 @@ function sprungMarkieren() {
 function ansichtSetzen(a) {
   S.ansicht = a;
   for (const b of document.querySelectorAll("#ansicht button")) b.setAttribute("aria-pressed", String(b.dataset.ansicht === a));
+  $("akte").hidden = a !== "akte";     // J135: Akte oben, die Dokumente darunter als Kacheln
+  if (a === "akte") akteLaden();
   zeigeDocs();
 }
 
@@ -432,6 +436,7 @@ function zeigeDocs() {
   const box = $("docs");
   box.classList.toggle("liste-an", S.ansicht === "liste");
   box.classList.toggle("zeit-an", S.ansicht === "zeit");     // J127 (39)
+  if (S.ansicht === "akte" && S.akte) { akteRaster(); akteZeitachse(); }   // J135: Dokumente auch in Raster und Zeitachse
   const liste = sichtbar();
   const seiten = Math.max(1, Math.ceil(liste.length / JE_SEITE));
   S.seite = Math.min(S.seite, seiten - 1);
@@ -685,6 +690,174 @@ function lupeWeg() {
   if (box.hidden) return;
   box.hidden = true;
   $("lupe-bild").removeAttribute("src");
+}
+
+// ------------------------------------------------------------ J135: Ansicht „Akte“
+
+function akteLeeren() {
+  for (const id of ["akte-zeit", "akte-diagnosen", "akte-raster"]) $(id).replaceChildren();
+  $("akte-stand").textContent = ""; $("akte-filter").textContent = ""; $("akte-aufheben").hidden = true;
+}
+
+async function akteLaden() {
+  if (!S.person || (S.akte && S.akte.pid === S.person.pid)) { if (S.akte) akteZeigen(); return; }
+  const pid = S.person.pid;
+  akteLeeren(); $("akte-stand").textContent = "Kartei wird geladen …";
+  try {
+    const d = await rufen("akte", { patient: pid });
+    if (!S.person || S.person.pid !== pid) return;
+    S.akte = { pid, ...d };
+    akteZeigen();
+  } catch (e) {
+    if (S.person && S.person.pid === pid) $("akte-stand").textContent = e.message;
+  }
+}
+
+function akteFarbe(bereich) {
+  const i = S.akte ? S.akte.bereiche.indexOf(bereich) : -1;
+  return bereich === "Dokumente" ? "#0f3b35" : FARBEN[(i < 0 ? 7 : i) % FARBEN.length];
+}
+
+function akteSpalte(iso) {
+  // Jahr („2026“) oder Quartal („2026 Q4“)
+  if (!/^\d{4}-\d{2}/.test(iso || "")) return "";
+  return S.akteQuartale ? iso.slice(0, 4) + " Q" + (Math.floor((+iso.slice(5, 7) - 1) / 3) + 1) : iso.slice(0, 4);
+}
+
+function akteSpalten() {
+  // alle Jahre (bzw. die letzten zwölf Quartale) von der neuesten bis zur ältesten, lückenlos
+  const iso = S.akte.eintraege.map((e) => e.datum).concat(S.docs.map((d) => d.datum || "")).filter((x) => /^\d{4}/.test(x)).sort();
+  if (!iso.length) return [];
+  const hoch = iso[iso.length - 1], tief = iso[0];
+  const out = [];
+  if (!S.akteQuartale) { for (let j = +hoch.slice(0, 4); j >= +tief.slice(0, 4); j--) out.push(String(j)); return out; }
+  let j = +hoch.slice(0, 4), q = Math.floor((+hoch.slice(5, 7) - 1) / 3) + 1;
+  for (let i = 0; i < 12; i++) { out.push(j + " Q" + q); if (--q < 1) { q = 4; j--; } }
+  return out;
+}
+
+function akteZeigen() {
+  const a = S.akte;
+  $("akte-stand").textContent = a.fehlt ? a.fehlt : "Kartei: Stand " + (a.stand || "unbekannt") + " · " + a.eintraege.length
+    + (a.eintraege.length === 1 ? " Eintrag" : " Einträge") + (a.alt ? " · älter als zwei Tage" : "");
+  $("akte-stand").classList.toggle("warn", !!(a.fehlt || a.alt));
+  $("akte-diagnosen").replaceChildren(...(a.diagnosen.length ? a.diagnosen.map((d) => el("div", { class: "akte-dg-zeile" },
+    el("span", {}, d.text), el("span", { class: "dezent" }, akteMonat(d.erst) + (d.zuletzt.slice(0, 7) !== d.erst.slice(0, 7) ? "–" + akteMonat(d.zuletzt) : "")),
+    el("span", { class: "dezent zahl" }, d.anzahl + "×"))) : [el("p", { class: "dezent" }, "Keine Diagnosen in der Kartei.")]));
+  akteRaster();
+  akteZeitachse();
+}
+
+function akteDokZeile_an() {
+  // Verweist die Kartei selbst auf das Archiv (J135 (4)), zählen die Dokumente dort; sonst eigene Zeile „Dokumente“
+  return S.docs.length > 0 && !S.akte.eintraege.some((e) => e.archiv);
+}
+
+function akteMonat(iso) { return iso ? iso.slice(5, 7) + "." + iso.slice(0, 4) : "?"; }
+function akteTag(iso) { return iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "ohne Datum"; }
+
+function akteRaster() {
+  const a = S.akte, spalten = akteSpalten(), f = S.akteFilter;
+  const zeilen = a.bereiche.concat(akteDokZeile_an() ? ["Dokumente"] : []);
+  const zahl = new Map();
+  const zaehle = (b, iso) => { const k = b + "|" + akteSpalte(iso); zahl.set(k, (zahl.get(k) || 0) + 1); };
+  for (const e of a.eintraege) zaehle(e.bereich, e.datum);
+  if (akteDokZeile_an()) for (const d of S.docs) zaehle("Dokumente", d.datum || "");
+  const max = Math.max(1, ...zahl.values());
+  const raster = $("akte-raster");
+  raster.style.gridTemplateColumns = "minmax(150px, 210px) repeat(" + spalten.length + ", minmax(44px, 1fr))";
+  const teile = [el("span", {})].concat(spalten.map((s) => el("span", { class: "akte-sp" }, s)));
+  for (const b of zeilen) {
+    const blass = /termin|abrechnung/i.test(b);
+    teile.push(el("button", { type: "button", class: "akte-zeile" + (f.bereich === b && !f.spalte ? " an" : ""), "aria-pressed": String(f.bereich === b && !f.spalte),
+                              onclick: () => akteFiltern(f.bereich === b && !f.spalte ? null : b, null) },
+      el("span", { class: "punkt", style: "background:" + akteFarbe(b) }), b));
+    for (const s of spalten) {
+      const n = zahl.get(b + "|" + s) || 0, an = f.bereich === b && f.spalte === s;
+      const stufe = n ? Math.min(4, 1 + Math.floor(3 * n / max)) : 0;
+      teile.push(el("button", { type: "button", class: "akte-zelle s" + stufe + (an ? " an" : "") + (blass ? " blass" : ""),
+                                "aria-label": b + " " + s + ": " + n + (n === 1 ? " Eintrag" : " Einträge"), "aria-pressed": String(an),
+                                onclick: () => akteFiltern(an ? null : b, an ? null : s) }, n ? String(n) : ""));
+    }
+  }
+  raster.replaceChildren(...teile);
+}
+
+function akteFiltern(bereich, spalte) {
+  S.akteFilter = { bereich, spalte };
+  akteRaster(); akteZeitachse();
+}
+
+function akteNorm(t) { return (t || "").toLowerCase().replace(/^kommentar:\s*/, "").replace(/[^0-9a-zäöüß]+/g, " ").trim(); }
+
+function akteDokument(e) {
+  // J135 (4): Archivverweis nur, wenn am selben Tag genau ein Dokument mit derselben Beschreibung liegt
+  if (!e.archiv || !e.datum) return null;
+  const t = akteNorm(e.text);
+  if (!t) return null;
+  const passt = S.docs.filter((d) => {
+    if ((d.datum || "") !== e.datum) return false;
+    const teile = [d.beschreibung, d.freitext].map(akteNorm).filter((x) => x.length >= 2);
+    return teile.length && teile.every((x) => t.includes(x));
+  });
+  return passt.length === 1 ? passt[0] : null;
+}
+
+function akteZeitachse() {
+  const a = S.akte;
+  if (!a) return;
+  const f = S.akteFilter;
+  const passt = (b, iso) => (!f.bereich || f.bereich === b) && (!f.spalte || akteSpalte(iso) === f.spalte);
+  const posten = a.eintraege.filter((e) => passt(e.bereich, e.datum)).map((e) => ({ iso: e.datum, e }));
+  const verknuepft = new Set(a.eintraege.map(akteDokument).filter(Boolean).map((d) => d.schluessel));
+  const dokBereich = akteDokZeile_an() ? "Dokumente" : (a.eintraege.find((e) => e.archiv) || {}).bereich;
+  if ($("akte-doks").checked) for (const d of S.docs)
+    if (!verknuepft.has(d.schluessel) && passt(dokBereich, d.datum || "")) posten.push({ iso: d.datum || "", d });
+  posten.sort((x, y) => (x.iso < y.iso ? 1 : x.iso > y.iso ? -1 : (y.e ? y.e.k : 0) - (x.e ? x.e.k : 0)));
+  $("akte-filter").textContent = f.bereich || f.spalte ? [f.bereich, f.spalte].filter(Boolean).join(" · ") : "alle Bereiche, neueste zuerst";
+  $("akte-aufheben").hidden = !(f.bereich || f.spalte);
+  const box = $("akte-zeit"), teile = [];
+  let gruppe = null;
+  for (const p of posten.slice(0, 600)) {
+    const g = p.iso ? MONATE[+p.iso.slice(5, 7) - 1] + " " + p.iso.slice(0, 4) : "ohne Datum";
+    if (g !== gruppe) { gruppe = g; teile.push(el("h4", { class: "akte-monat" }, g)); }
+    teile.push(p.e ? akteZeile(p.e) : akteDokZeile(p.d));
+  }
+  if (posten.length > 600) teile.push(el("p", { class: "dezent" }, (posten.length - 600) + " ältere Einträge – bitte im Raster ein Jahr wählen."));
+  if (!posten.length) teile.push(el("p", { class: "dezent" }, "Keine Einträge für diese Auswahl."));
+  box.replaceChildren(...teile);
+}
+
+function akteZeile(e) {
+  const dok = akteDokument(e);
+  let text = el("span", { class: "akte-text" }, e.text);
+  if (dok) {
+    const k = dok.dateien && dok.dateien[0] && dok.dateien[0].kennung;
+    text = el("span", { class: "akte-text" }, el("button", { type: "button", class: "akte-ref", title: "Dokument öffnen: " + titel(dok), onclick: () => ansehen(dok) }, e.text));
+    if (k) {
+      const knopf = text.firstChild;
+      lupeAnbinden(knopf, k);
+      knopf.addEventListener("focus", () => lupeZeigen(knopf, k));
+      knopf.addEventListener("blur", lupeWeg);
+    }
+  }
+  return el("div", { class: "akte-eintrag" },
+    el("span", { class: "akte-datum" }, akteTag(e.datum)),
+    el("span", { class: "akte-art" }, el("span", { class: "punkt", style: "background:" + akteFarbe(e.bereich) }),
+      e.art_text ? e.art_text + (e.art && e.art !== e.art_text ? " (" + e.art + ")" : "") : (e.art || "ohne Art")),
+    text,
+    el("span", { class: "akte-wer dezent" }, (e.arzt ? e.arzt + " · " : "") + "K" + e.k));
+}
+
+function akteDokZeile(d) {
+  const k = d.dateien && d.dateien[0] && d.dateien[0].kennung;
+  const knopf = el("button", { type: "button", class: "akte-ref", onclick: () => ansehen(d) }, titel(d));
+  if (k) { lupeAnbinden(knopf, k); knopf.addEventListener("focus", () => lupeZeigen(knopf, k)); knopf.addEventListener("blur", lupeWeg); }
+  return el("div", { class: "akte-eintrag akte-dok" },
+    el("span", { class: "akte-datum" }, d.datum_text || akteTag(d.datum)),
+    el("span", { class: "akte-art" }, el("span", { class: "punkt", style: "background:" + akteFarbe(akteDokZeile_an() ? "Dokumente" : (S.akte.eintraege.find((e) => e.archiv) || {}).bereich) }), "Dokument · " + d.art),
+    el("span", { class: "akte-text" }, knopf),
+    el("span", { class: "akte-wer dezent" }, "Archiv"));
 }
 
 // ------------------------------------------------------------ Tastatur auf der Seite (J127 (38 k))
@@ -1045,6 +1218,13 @@ document.addEventListener("DOMContentLoaded", () => {
   $("selkeine").addEventListener("click", auswahlLeeren);
   $("selleeren").addEventListener("click", auswahlLeeren);   // (44): dasselbe, oben im Kasten
   for (const b of document.querySelectorAll("#ansicht button")) b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht));
+  $("akte-aufheben").addEventListener("click", () => akteFiltern(null, null));      // J135
+  $("akte-doks").addEventListener("change", akteZeitachse);
+  for (const [id, q] of [["akte-jahre", false], ["akte-quartale", true]]) $(id).addEventListener("click", () => {
+    S.akteQuartale = q; S.akteFilter.spalte = null;
+    $("akte-jahre").setAttribute("aria-pressed", String(!q)); $("akte-quartale").setAttribute("aria-pressed", String(q));
+    if (S.akte) { akteRaster(); akteZeitachse(); }
+  });
   let markTakt = 0;
   window.addEventListener("scroll", lupeWeg, { passive: true });          // (47)
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") lupeWeg(); });

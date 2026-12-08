@@ -38,8 +38,13 @@ def einstellung():
     def liste(name):
         wert = cfg.get(name)
         return tuple(str(x).strip() for x in wert if str(x).strip()) if isinstance(wert, (list, tuple)) else ()
+    bereiche = []
+    for b in cfg.get("kartei_bereiche") or []:          # J135 (3): [{"name": …, "arten": […]}, …] in dieser Reihenfolge
+        if isinstance(b, dict) and str(b.get("name") or "").strip():
+            bereiche.append({"name": str(b["name"]).strip()[:60],
+                             "arten": tuple(str(x).strip() for x in (b.get("arten") or []) if str(x).strip())})
     return {"an": cfg.get("kartei", True) is not False, "diagnosen": liste("kartei_diagnosen"),
-            "knapp": liste("kartei_knapp")}
+            "knapp": liste("kartei_knapp"), "bereiche": bereiche, "archiv": liste("kartei_archiv")}
 
 
 def _text(wert):
@@ -262,3 +267,51 @@ def eintrag(kartei, k):
 def protokoll(aktion, anzahl="-", zeichen="-", beginn=None, code=""):
     ms = int((time.monotonic() - beginn) * 1000) if beginn else 0
     print(f"Archiv-Chat: {aktion} {anzahl} · {zeichen} Z · {ms} ms" + (f" · {code}" if code else ""), flush=True)
+
+
+# ---------------------------------------------------------------- J135: Ansicht „Akte“ für die MFA
+
+SONSTIGES = "Sonstiges"
+DIAGNOSEN = "Diagnosen"
+
+
+def _iso(d):
+    if isinstance(d, dt.datetime):
+        d = d.date()
+    return d.isoformat() if isinstance(d, dt.date) else ""
+
+
+def akte(kartei, wahl=None):
+    """Kartei für die Seite (J135): Einträge mit Bereich, Diagnosen zusammengefasst, Reihenfolge der Bereiche.
+    Bereiche aus `kartei_bereiche`; ohne Einstellung „Diagnosen“ und „Einträge“. Arten ohne Bereich: „Sonstiges“."""
+    wahl = wahl or einstellung()
+    kartei = kartei or {}
+    es = kartei.get("eintraege") or []
+    zu, namen = {}, []
+    for b in wahl.get("bereiche") or []:
+        namen.append(b["name"])
+        for a in b["arten"]:
+            zu.setdefault(a, b["name"])
+    archiv_arten = set(wahl.get("archiv") or ())
+    diag = [e for e in es if ist_diagnose(e, wahl.get("diagnosen") or ())]
+    diag_k = {e["k"] for e in diag}
+
+    def bereich(e):
+        if e.get("art") in zu:
+            return zu[e["art"]]
+        if not namen:
+            return DIAGNOSEN if e["k"] in diag_k else "Einträge"
+        return SONSTIGES
+    eintraege = [{"k": e["k"], "datum": _iso(e.get("datum")), "art": e.get("art") or "",
+                  "art_text": e.get("art_text") or "", "arzt": e.get("arzt") or "", "text": e.get("text") or "",
+                  "bereich": bereich(e), "archiv": (e.get("art") or "") in archiv_arten} for e in es]
+    vorhanden = {e["bereich"] for e in eintraege}
+    if not namen:
+        namen = [n for n in (DIAGNOSEN, "Einträge") if n in vorhanden]
+    if SONSTIGES in vorhanden and SONSTIGES not in namen:
+        namen.append(SONSTIGES)
+    return {"stand": stand_text(kartei), "alt": ist_alt(kartei), "fehlt": MELDUNG.get(kartei.get("fehlt") or "", "")
+            if kartei.get("fehlt") else "", "bereiche": namen, "eintraege": eintraege,
+            "diagnosen": [{"text": d["text"], "erst": _iso(d["erst"]), "zuletzt": _iso(d["zuletzt"]),
+                           "anzahl": d["anzahl"], "k": d["k"]} for d in diagnosen(diag)]}
+

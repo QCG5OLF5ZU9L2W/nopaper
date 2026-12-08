@@ -819,6 +819,17 @@ async def kartei_eintrag(req):
     return web.json_response(e, headers={"Cache-Control": "no-store"})
 
 
+async def akte(req):
+    """J135: Kartei der gewählten Person für die Ansicht „Akte“ – nur aus der Sitzung, nur diese eine Person."""
+    beginn = time.monotonic()
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = _chat_person(s, p)
+    d = archiv_kartei.akte(await _kartei_holen(s, pid))
+    archiv_kartei.protokoll("akte", len(d["eintraege"]), sum(len(e["text"]) for e in d["eintraege"]), beginn)
+    return web.json_response(d, headers={"Cache-Control": "no-store"})
+
+
 def platz(frage, verlauf, liste):
     """J133: Zeichen für Kartei und Auszüge, damit alles mit Anweisung und Antwort in den festen Kontext passt."""
     belegt = len(frage) + sum(len(f) + len(a) for f, a in archiv_chat.verlauf_kuerzen(verlauf)) + len(liste)
@@ -960,4 +971,5 @@ def attach(app):
     app.router.add_post(PREFIX + "/api/chat_leeren", chat_leeren)
     app.router.add_post(PREFIX + "/api/kartei", kartei)
     app.router.add_post(PREFIX + "/api/kartei_eintrag", kartei_eintrag)
+    app.router.add_post(PREFIX + "/api/akte", akte)
     app.router.add_get(PREFIX + "/{name:.*}", seite)
