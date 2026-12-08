@@ -252,3 +252,64 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 .anruf-person button{margin-left:auto;min-height:44px}
 .anruf-leer{margin:0;background:#fff;border:1px dashed #b7c3bf;border-radius:8px;padding:28px 20px;text-align:center;color:#415c55}
 
+/* J138: übersichtlicher – Filter in einer Zeile, Zeitleiste rechts, Kästen mit eigener Scrollleiste, Chat oben */
+.filter{align-items:center;gap:8px;background:#fff;border:1px solid #cddbd7;border-radius:8px;padding:8px 10px}
+.filter label{flex-direction:row;align-items:center;gap:6px;color:#415c55}
+.filter .text{flex:1 1 140px;min-width:140px}.filter .text input{width:100%;box-sizing:border-box}
+.filter input,.filter select,.filter .mehr summary,.filter button{min-height:40px;box-sizing:border-box}
+.filter .mehr summary{display:flex;align-items:center}
+.filter .trenner{width:1px;align-self:stretch;background:#dde4e1}
+.filter,.filter button,.filter input,.filter select,.filter summary{font-size:14px}
+.filter button,.filter .mehr summary{padding:0 10px}
+.filter input[type=date]{padding:0 6px}
+.seite{max-width:1800px}
+#freset{min-width:40px;font-size:18px;padding:0 10px}
+.zeitraum{display:inline-flex;gap:8px;align-items:center;color:#1b6156}.zeitraum button{padding:3px 10px;font-size:13px}
+.chat{flex:none;max-width:none;width:100%;position:static;max-height:none}
+.chat .chat-verlauf{max-height:45vh;min-height:110px}
+/* Zeitleiste rechts (Kacheln, Liste, Zeitachse) */
+.sprung:not(.mleiste){width:230px;box-sizing:border-box;background:#fff;border:1px solid #cddbd7;border-radius:8px;padding:8px 6px;gap:0}
+.zl-titel{margin:0 6px 6px;font-size:15px}
+.sprung-jahr{border-top:1px solid #eef1f0}
+.zl-zeile{display:flex;align-items:center}
+.zl-dreieck{flex:none;width:30px;min-height:34px;border:0;background:transparent;color:#1b6156;padding:0;cursor:pointer;font-size:13px}
+.sprung .zl-wahl{flex:1;width:auto;display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;background:transparent;color:#163632;border-radius:4px;padding:0 8px;min-height:34px;cursor:pointer;text-align:left;font:inherit;font-size:13px}
+.sprung .jahrknopf.zl-wahl{font-weight:700;font-size:14px}
+.sprung .zl-wahl:hover{background:#eef6f3}
+.sprung .zl-wahl.gewaehlt{background:#1b6156;color:#fff}.sprung .zl-wahl.gewaehlt .zahl{color:#d6e6e1}
+.sprung-jahr.an>.zl-zeile .zl-wahl:not(.gewaehlt){background:#e8f2ef;color:#163632;border-color:transparent}.sprung-jahr.an>.zl-zeile .zl-wahl:not(.gewaehlt) .zahl{color:#5b6f69}
+.sprung .zl-wahl .zahl{color:#5b6f69}
+.seite>section.karte{align-self:stretch}
+.zl-quartale{padding:0 0 4px 14px}
+.zl-doks{list-style:none;margin:0 0 4px;padding:0 0 0 30px}
+.zl-doks li{display:flex;gap:6px;align-items:baseline;border-left:2px solid #a7cbbd;padding:2px 0 2px 6px;font-size:12px}
+.zl-dok{border:0;background:transparent;color:#1b6156;padding:0;font:inherit;font-size:12px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.zl-dok:hover{text-decoration:underline}
+/* Schmale Jahresleiste wie Nextcloud Memories (Akte: Zeitachse und Dokumente) */
+.mleiste{display:flex;flex-direction:column;flex:0 0 64px;width:64px;border-left:2px solid #dde4e1;padding:4px 0;box-sizing:border-box}
+.sprung.mleiste{position:static;max-height:none;overflow:visible;align-self:stretch}
+.ml-jahr{flex-shrink:1;flex-basis:0;min-height:24px;display:flex;flex-direction:column;align-items:flex-end;border:0;border-radius:4px;background:transparent;color:#163632;padding:0 6px 0 0;cursor:pointer;font:inherit}
+.ml-jahr:hover,.ml-jahr:focus-visible{background:#e8f2ef}
+.ml-zahl{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.ml-punkte{flex:1;display:flex;flex-direction:column;justify-content:space-evenly;align-items:flex-end}
+.ml-punkte span{width:4px;height:4px;border-radius:50%;background:#9bbcb3}
+/* Akte: Zeitachse im Kasten */
+.kasten-zeit{display:flex;gap:10px;align-items:stretch}
+.kasten-scroll{position:relative;flex:1;min-width:0;height:min(560px,70vh);overflow-y:auto;border:1px solid #eef1f0;border-radius:6px;padding:0 10px 10px}
+.kasten-scroll .akte-monat{position:sticky;top:0;z-index:1;background:#fff;margin:0;padding:10px 0 4px}
+/* Akte: Dokumente im Kasten */
+.kacheln.im-kasten{position:relative;height:min(760px,80vh);overflow-y:auto;align-content:start;grid-auto-rows:max-content;border:1px solid #dde4e1;border-radius:8px;padding:0 12px 12px;background:#fff}
+.kacheln.im-kasten .jahr{position:sticky;top:0;z-index:2;background:#fff;margin:0;padding:10px 0 6px}
+/* Akte: Diagnosen nie höher als das Raster daneben */
+.akte-unten{align-items:stretch}
+.akte-dg{align-self:stretch!important;display:flex;flex-direction:column;gap:8px;min-height:240px;box-sizing:border-box}
+.akte-dg-liste{position:relative;flex:1 1 0;min-height:0;overflow:hidden}
+.akte-dg-liste::after{content:"";position:absolute;left:0;right:0;bottom:0;height:32px;background:linear-gradient(rgba(255,255,255,0),#fff);pointer-events:none}
+.akte-dg-zeile>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:800px){
+  .sprung:not(.mleiste){width:auto;position:static;max-height:none}
+  .sprung .zl-wahl{flex:1}
+  .filter .trenner{display:none}
+  .mleiste{flex-basis:52px;width:52px}
+}
+@media(max-width:800px){.liste-rahmen:has(.mleiste){grid-template-columns:minmax(0,1fr) auto}.liste-rahmen .sprung.mleiste{order:0}}
