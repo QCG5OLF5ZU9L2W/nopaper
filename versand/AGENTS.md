@@ -142,3 +142,13 @@ Schutz der Platte über die Verschlüsselung der VM bzw. ihres Wirts – offen. 
 Dateiname nicht in der URL, Kennung der Links 32 Zeichen (`GOKAPI_LENGTH_ID`), Passwort mindestens 8 Zeichen,
 Daten unter `/var/lib/versanddienst`, eigener Systembenutzer, systemd-Härtung wie nopaper, keine Auslagerung, keine
 Speicherabbilder. (h) Ein zweiter Lauf aktualisiert nur Programm und Dienst; Konfiguration, Konto und Pakete bleiben.
+
+**Umsetzung Installer 0.1.0** (Freigabe vom 2026-12-08: „Ja, bau“; gebaut nach Nachtrag 08:30 (a)–(h)). `versand/install.sh`
+(Bash, Ubuntu 26.04, amd64/arm64), Betrieb und Regeln für Caddy auf der OPNsense in `versand/BETRIEB.md`, Tests
+`versand/tests/test_install.py` (24, offline: Erkennung des Systems, Eingaben, `config.json` mit den Feldern von
+Gokapi 2.2.4, Umgebung, Dienst samt `systemd-analyze verify`, Herunterladen mit richtiger, falscher und fehlender
+Prüfsumme, Ablauf von `main` mit Platzhaltern für Paketverwaltung, systemd und Netz – erster und zweiter Lauf, Passwort
+in keiner Datei). Release-Datei `gokapi-linux_<arch>.zip` nach dem Build-Skript von 2.2.4; ob GitHub für diese
+Dateien eine SHA-256 angibt, ist nicht geprüft – sonst `GOKAPI_SHA256` setzen. **Nicht auf einer echten VM gelaufen;**
+nicht geprüft sind insbesondere die Annahme der selbst geschriebenen `config.json` durch Gokapi, `--deployment-password`
+und der Start unter der Härtung (`MemoryDenyWriteExecute`, `SystemCallFilter`).
