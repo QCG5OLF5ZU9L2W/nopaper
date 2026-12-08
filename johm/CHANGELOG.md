@@ -27,6 +27,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Sprungleiste direkt neben der Dokumentliste** (J127 (45), 2026-12-08): statt am Fensterrand; bleibt beim Scrollen stehen, nur solange die Liste zu sehen ist.
 - **„Muss verschieben“ ist eine Absage** (J128, 2026-12-08): „muss … verschieben/verlegen“ ohne Vorbehalt gibt den alten Termin sofort frei wie „kann nicht“ (J59, J122); Absage- und Verhinderungswörter auch auf Englisch und in weiteren Sprachen; ein Termin heute oder morgen wird bei jeder Verlegung ohne Vorbehalt sofort frei. Eine offene Bitte ums Verschieben mit späterem Termin hält ihn weiter bis zum Senden.
 - **Ablage nach „Erledigt“ trotz Angaben zur Person** (J129, 2026-12-08): Geburtsdatum, Anschrift, Versichertennummer, Telefon, Mailadresse und Name der Patientin in einer Antwort zählen nicht als weiteres Anliegen (ergänzt J39); Fragezeichen, Wörter für weitere Anliegen und jedes andere Wort lassen die Mail weiter liegen.
+- **Archiv: Vergrößerung beim Überfahren des Vorschaubilds** (J127 (47), 2026-12-08): wie paperless nach etwa einer halben Sekunde die erste Seite groß daneben, nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc.
 
 ## 0.10.112 (2026-12-08)
 
