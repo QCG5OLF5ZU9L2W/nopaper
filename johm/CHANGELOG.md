@@ -27,7 +27,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Sprungleiste direkt neben der Dokumentliste** (J127 (45), 2026-12-08): statt am Fensterrand; bleibt beim Scrollen stehen, nur solange die Liste zu sehen ist.
 - **„Muss verschieben“ ist eine Absage** (J128, 2026-12-08): „muss … verschieben/verlegen“ ohne Vorbehalt gibt den alten Termin sofort frei wie „kann nicht“ (J59, J122); Absage- und Verhinderungswörter auch auf Englisch und in weiteren Sprachen; ein Termin heute oder morgen wird bei jeder Verlegung ohne Vorbehalt sofort frei. Eine offene Bitte ums Verschieben mit späterem Termin hält ihn weiter bis zum Senden.
 - **Ablage nach „Erledigt“ trotz Angaben zur Person** (J129, 2026-12-08): Geburtsdatum, Anschrift, Versichertennummer, Telefon, Mailadresse und Name der Patientin in einer Antwort zählen nicht als weiteres Anliegen (ergänzt J39); Fragezeichen, Wörter für weitere Anliegen und jedes andere Wort lassen die Mail weiter liegen.
-- **Chat über das Archiv einer Person** (J132, 2026-12-08): in `/johm/archiv/`, nicht in Open WebUI; finden, zusammenfassen, Fragen zu Befunden, Antworten vorbereiten; Inhalte dürfen gezeigt werden; nur Arbeitsspeicher der Sitzung, lokales Modell, jede Aussage mit Beleg.
+- **Chat über das Archiv einer Person** (J132, 2026-12-08): in `/johm/archiv/`, nicht in Open WebUI; finden, zusammenfassen, Fragen zu Befunden, Antworten vorbereiten; Inhalte dürfen gezeigt werden; nur Arbeitsspeicher der Sitzung, lokales Modell, jede Aussage mit Beleg. Gebaut in 0.10.119.
 - **Link per Mail und Abholschein** (J131, 2026-12-08): nach dem Bereitstellen Mailadresse abfragen und den Link direkt aus johm senden (ohne Code); Code später per SMS; Abholschein zum Drucken mit Anrede, Anleitung, Link als Text und QR-Code und Code. Gebaut in 0.10.118.
 - **Versand: AppArmor-Ergänzung für Ghostscript** (J130 (31), 2026-12-08): `/etc/apparmor.d/local/gs` erlaubt Ghostscript nur die RAM-Ordner von johm; von Hand beschrieben in `README.md`, Installer folgt. Gebaut in 0.10.117.
 - **Versand: Länge des Codes in `/johm/admin`** (J130 (30), 2026-12-08): Vorgabe 12, Vorschlag 8–32. Gebaut in 0.10.117.
@@ -35,6 +35,19 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Versanddienst für Befunde** (J126 (14), (15), `versand/AGENTS.md`, 2026-12-08): eigene VM in der DMZ, johm liefert nur hin; Link per Mail, Code per SMS, optional TOTP; Frist einstellbar, Einmalabruf, Sperre nach Fehlversuchen, alles auf der VM danach gelöscht.
 - **Versenden aus johm** (J130, 2026-12-08): Knopf „Versenden“ lädt die Auswahl als ZIP per API zu Gokapi hoch; johm erzeugt je Paket den 12-stelligen Code (= SMS-Code, als Passwort in Gokapi; Zeichenarten in `/johm/admin`), Frist und Zahl der Downloads in den Einstellungen; vorläufig zeigt der Dialog Link und Passwort, der Weg per SMS ist offen. Code und Link je Paket für die Dauer der Gültigkeit im Spiegel (mehrere Pakete je Person); johm warnt vor Mails mit einem gültigen Code, Senden nur nach Eingabe „JA!“; Fristablauf im Spiegel, abgelaufene Zeilen löscht MariaDB einmal täglich selbst (J130 (9)–(16)).
 - **Archiv: Vergrößerung beim Überfahren des Vorschaubilds** (J127 (47), 2026-12-08): wie paperless nach etwa einer halben Sekunde die erste Seite groß daneben, nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc.
+
+## 0.10.119 (2026-12-08)
+
+Nur offline geprüft (Modell als Stellvertreter; im Browser mit erfundenen Daten). Zwischenspeicher der Seite:
+`?v=archiv-17`.
+
+- **Chat mit John über das Archiv einer Person (J132):** Knopf „Chat mit John“ auf `/johm/archiv/`, Spalte neben der
+  Dokumentliste (auf dem Handy darunter). John findet Dokumente, fasst zusammen, beantwortet Fragen zu Befunden und
+  entwirft Antworten; jede Aussage mit Beleg „D3 S2“, ein Klick öffnet das Dokument an der Seite. Modell `qwen3.8:27b`
+  über Ollama mit festem Kontext 32768 (J19), eine Frage nach der anderen, Antwort Stück für Stück. Nichts davon in
+  Open WebUI; Fragen und Antworten nur im Arbeitsspeicher der Sitzung, beim Verlassen weg.
+- **Text je Seite in der Schreibweise des Dokuments** in der Sitzung (Textschicht und Texterkennung), damit der Chat
+  Seiten belegen und richtig zitieren kann; die Suche bleibt unverändert.
 
 ## 0.10.118 (2026-12-08)
 

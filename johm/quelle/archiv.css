@@ -179,3 +179,21 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
   .schein .sk-link{font:10pt monospace;word-break:break-all}
   .schein .sk-code{font:18pt monospace;letter-spacing:3px;margin:2mm 0}
 }
+
+/* J132: Chat mit John neben der Dokumentliste, auf schmalen Bildschirmen darunter */
+.mit-chat{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.mit-chat>.liste-rahmen{flex:999 1 560px;min-width:0}
+.chat{flex:1 1 340px;max-width:480px;position:sticky;top:8px;max-height:calc(100vh - 16px);display:flex;flex-direction:column;gap:6px;box-sizing:border-box;border:1px solid #cddbd7;border-radius:8px;background:#fff;padding:10px}
+.chat[hidden]{display:none}
+.chat-kopf{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.chat-hinweis{margin:0;font-size:13px}
+.chat-verlauf{flex:1;overflow:auto;min-height:160px;display:flex;flex-direction:column;gap:8px}
+.chat-frage-bl,.chat-antwort{padding:8px 10px;border-radius:8px;font-size:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-frage-bl{align-self:flex-end;background:#e7f1ee;max-width:85%}
+.chat-antwort{background:#f6f8f7;border:1px solid #e1e8e5}
+.chat-antwort a.beleg{font-size:12px;padding:0 4px;border:1px solid #9bbcb3;border-radius:4px;text-decoration:none;white-space:nowrap}
+.chat-antwort .chat-aktion{display:flex;gap:8px;margin-top:6px}
+.chat-form{display:flex;flex-direction:column;gap:6px}
+.chat-form textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:900px){.chat{max-width:none;position:static;max-height:none}.chat-verlauf{max-height:60vh}}

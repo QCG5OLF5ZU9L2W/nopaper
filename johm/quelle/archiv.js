@@ -156,6 +156,7 @@ function waehlen(p) {
   g.replaceChildren("Gewählt: ", el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : "")),
     " ", el("span", { class: "dezent" }, "patid_ext " + p.pid + " · " + zeile2(p) + (p.arzt ? " · " + p.arzt : "")));
   if (neu) { S.sel.clear(); zeigeAuswahl(); $("pakete").hidden = true; $("pakete").replaceChildren(); }   // J127 (14)
+  if (neu) chatLeerenAnzeige();   // J132: der Verlauf bleibt in der Sitzung, die Anzeige gehört zur Person
   if (!S.personen.some((x) => x.pid === p.pid)) S.personen.push(p);   // (38 h)
   zeigePersonen();
   laden();
@@ -882,6 +883,101 @@ async function paketZeigen(griff) {
   } catch (e) { status(e.message); paketeLaden(); }
 }
 
+// ------------------------------------------------------------ J132: Chat mit John über die Dokumente der Person
+
+const BELEG = new RegExp("\\[D(\\d+)(?:\\s*,?\\s*S\\.?\\s*(\\d+))?\\]", "g");   // [D3 S2], [D3]
+
+function chatAuf(auf) {
+  const an = auf === undefined ? $("chat").hidden : auf;
+  $("chat").hidden = !an || !S.person;
+  $("chat-auf").setAttribute("aria-expanded", String(!$("chat").hidden));
+  if (!$("chat").hidden) { $("chat").scrollIntoView({ block: "nearest" }); $("chat-frage").focus({ preventScroll: true }); }
+}
+
+function chatLeerenAnzeige() { $("chat-verlauf").replaceChildren(); $("chat-erkennung").hidden = true; S.chatNr = (S.chatNr || 0) + 1; }
+
+function belegUrl(q, seite) {
+  const [erste, ...weitere] = q.dateien;
+  return mitSitzung(API + "datei/" + erste + "?anzeige=1" + (weitere.length ? "&alle=" + weitere.join(",") : "")) + (seite ? "#page=" + seite : "");
+}
+
+function chatText(box, text, quellen) {
+  const teile = [];
+  let rest = 0, m;
+  BELEG.lastIndex = 0;
+  while ((m = BELEG.exec(text))) {
+    teile.push(text.slice(rest, m.index));
+    const q = quellen[m[1]];
+    teile.push(q ? el("a", { class: "beleg", href: belegUrl(q, m[2]), target: "_blank", rel: "noopener", title: q.titel + (m[2] ? " · Seite " + m[2] : "") },
+      "D" + m[1] + (m[2] ? " S" + m[2] : "")) : m[0]);
+    rest = BELEG.lastIndex;
+  }
+  teile.push(text.slice(rest));
+  box.replaceChildren(...teile.filter((x) => x !== ""));
+}
+
+async function chatAnfrage(frage, nochmal) {
+  const r = await fetch(API + "chat", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sitzung: S.sid, patient: S.person.pid, frage }) });
+  if (r.status === 410 && !nochmal) { await sitzungAnlegen(); return chatAnfrage(frage, true); }
+  if (!r.ok) {
+    let d = null; try { d = await r.json(); } catch (_) { d = null; }
+    throw new Error((d && d.fehler) || ("Fehler " + r.status));
+  }
+  return r;
+}
+
+async function chatSenden(ev) {
+  if (ev) ev.preventDefault();
+  const frage = $("chat-frage").value.trim();
+  if (!frage || !S.person || S.chatLaeuft) return;
+  const nr = S.chatNr = (S.chatNr || 0) + 1;
+  S.chatLaeuft = true; $("chat-los").disabled = true;
+  const verlauf = $("chat-verlauf");
+  verlauf.append(el("div", { class: "chat-frage-bl" }, frage));
+  const text = el("div", {}, "John liest die Dokumente …");
+  const antwort = el("div", { class: "chat-antwort" }, text);
+  verlauf.append(antwort); verlauf.scrollTop = verlauf.scrollHeight;
+  $("chat-frage").value = "";
+  let roh = "", quellen = {};
+  try {
+    const r = await chatAnfrage(frage);
+    const leser = r.body.getReader(), dek = new TextDecoder();
+    let puffer = "";
+    for (;;) {
+      const { value, done } = await leser.read();
+      if (done || nr !== S.chatNr) break;
+      puffer += dek.decode(value, { stream: true });
+      let i;
+      while ((i = puffer.indexOf("\n")) >= 0) {
+        const zeile = puffer.slice(0, i).trim(); puffer = puffer.slice(i + 1);
+        if (!zeile) continue;
+        const d = JSON.parse(zeile);
+        if (d.art === "start") { quellen = d.quellen || {}; $("chat-erkennung").hidden = !d.erkennung; }
+        else if (d.art === "text") { roh += d.t; chatText(text, roh, quellen); verlauf.scrollTop = verlauf.scrollHeight; }
+        else if (d.art === "fehler") { roh += (roh ? "\n\n" : "") + d.text; chatText(text, roh, quellen); }
+      }
+    }
+    if (!roh && nr === S.chatNr) text.textContent = "Keine Antwort erhalten.";
+    if (roh) antwort.append(el("div", { class: "chat-aktion" },
+      el("button", { type: "button", class: "leise", onclick: (e) => kopierenText(roh.replace(BELEG, "").replace(/[ \t]+\n/g, "\n"), e.target) }, "Kopieren")));
+  } catch (e) {
+    if (nr === S.chatNr) text.textContent = e.message;
+  } finally {
+    S.chatLaeuft = false; $("chat-los").disabled = false;
+  }
+}
+
+async function kopierenText(text, knopf) {
+  try { await navigator.clipboard.writeText(text); knopf.textContent = "Kopiert"; setTimeout(() => { knopf.textContent = "Kopieren"; }, 1500); }
+  catch (_) { knopf.textContent = "Bitte markieren und kopieren"; }
+}
+
+async function chatVerlaufLeeren() {
+  chatLeerenAnzeige();
+  if (S.person) { try { await rufen("chat_leeren", { patient: S.person.pid }); } catch (_) { /* Sitzung weg: nichts zu leeren */ } }
+}
+
 // ------------------------------------------------------------ Start
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -919,6 +1015,11 @@ document.addEventListener("DOMContentLoaded", () => {
   $("vd-link-kopie").addEventListener("click", (e) => kopieren("vd-link", e.target));
   $("vd-code-kopie").addEventListener("click", (e) => kopieren("vd-code", e.target));
   $("vd-an").addEventListener("input", anPruefen);
+  $("chat-auf").addEventListener("click", () => chatAuf());
+  $("chat-zu").addEventListener("click", () => chatAuf(false));
+  $("chat-leeren").addEventListener("click", chatVerlaufLeeren);
+  $("chat-form").addEventListener("submit", chatSenden);
+  $("chat-frage").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) chatSenden(e); });
   $("vd-mail").addEventListener("click", linkMailen);
   $("vd-druck").addEventListener("click", drucken);
   window.addEventListener("afterprint", scheinLeeren);
