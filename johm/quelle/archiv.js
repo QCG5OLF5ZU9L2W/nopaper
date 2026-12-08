@@ -8,7 +8,8 @@ const $ = (id) => document.getElementById(id);
 const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b", "#2a6b6b", "#5a5a1f"];
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
-            sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null };
+            sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null,
+            ansicht: "kacheln", unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArt: null, personen: [] };
 const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
@@ -151,7 +152,19 @@ function waehlen(p) {
   g.replaceChildren("Gewählt: ", el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : "")),
     " ", el("span", { class: "dezent" }, "patid_ext " + p.pid + " · " + zeile2(p) + (p.arzt ? " · " + p.arzt : "")));
   if (neu) { S.sel.clear(); zeigeAuswahl(); }   // J127 (14)
+  if (!S.personen.some((x) => x.pid === p.pid)) S.personen.push(p);   // (38 h)
+  zeigePersonen();
   laden();
+}
+
+function zeigePersonen() {
+  // J127 (38 h): alle in dieser Sitzung gewählten Personen; ein Klick wechselt ohne neue Suche.
+  const box = $("personen");
+  box.hidden = S.personen.length < 2;
+  box.replaceChildren(el("span", { class: "dezent" }, "In dieser Sitzung:"), ...S.personen.map((p) =>
+    el("button", { type: "button", class: "person" + (S.person && S.person.pid === p.pid ? " an" : ""),
+                   onclick: () => { if (!S.person || S.person.pid !== p.pid) waehlen(p); } },
+      p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : ""))));
 }
 
 function leeren() { $("q").value = ""; S.treffer = []; S.mark = -1; zeigeTreffer({ kurz: true }); $("q").focus(); }
@@ -194,6 +207,10 @@ async function laden() {
   if (nr !== S.ladeNr) return;
   S.docs = (d.dokumente || []).map((x) => ({ ...x, schluessel: schluessel(x) }));
   S.seite = 0;
+  S.karten = new Map();
+  S.chipArt = null;
+  S.stempel = 0;
+  zeigeChips();
   S.gesamt = d.gesamt || 0;
   status(d.unbekannt ? "Diese Person ist im Praxisarchiv nicht abgelegt." : "");
   const k = $("kuerzung");
@@ -215,17 +232,23 @@ async function volltextFragen() {
   clearTimeout(vtTakt);
   const nr = ++S.vtNr, p = S.person;
   let d;
-  try { d = await rufen("volltext", { patient: p.pid, text: $("ftext").value }); } catch (_) { return; }
+  try { d = await rufen("volltext", { patient: p.pid, text: $("ftext").value, seit: S.stempel }); } catch (_) { return; }
   if (nr !== S.vtNr || S.person !== p) return;
+  // J127 (38 a): nur die Zeile oben und einzelne Kacheln ändern sich, nie die ganze Liste.
+  const vtVorher = JSON.stringify(S.vt), hashVorher = JSON.stringify(S.hashes);
   S.vt = d.treffer || {};
   S.archivFehler = new Set(d.archiv_fehler || []);
+  S.unlesbar = new Set(d.unlesbar || []);
+  S.hashes = d.hashes || {};
+  S.stempel = d.stempel || S.stempel;
   const h = d.holen || {};
   const teile = [];
   if (h.gesamt) teile.push(h.geholt >= h.gesamt ? "Dateien geladen (" + h.geholt + "/" + h.gesamt + ")" : "Dateien werden geladen: " + h.geholt + "/" + h.gesamt);
   if (h.bilder) teile.push(h.bilder_fertig >= h.bilder ? "Vorschauen fertig" : "Vorschauen " + h.bilder_fertig + "/" + h.bilder);
   if (h.seiten) teile.push(h.erkannt >= h.seiten && h.fertig ? "Text erkannt (" + h.seiten + " Seiten)" : "Text wird erkannt: " + h.erkannt + "/" + h.seiten + " Seiten");
   $("vorab").textContent = teile.join(" · ");
-  zeigeDocs();
+  for (const k of d.geaendert || []) kachelNeu(k);
+  if ((suchWoerter().length && JSON.stringify(S.vt) !== vtVorher) || JSON.stringify(S.hashes) !== hashVorher) zeigeDocs();
   if (h.gesamt && !h.fertig) vtTakt = setTimeout(volltextFragen, 2000);
 }
 
@@ -239,14 +262,27 @@ function farbe(code) {
   return FARBEN[h % FARBEN.length];
 }
 
+const BUERO = ["DOCX", "DOC", "XLSX", "XLS", "RTF", "ODT", "ODS"];
+
+// J127 (38 c): Titel – Beschreibung, sonst Freitext, sonst Art und Datum.
+function titel(d) { return d.beschreibung || d.freitext || (d.art + " · " + d.datum_text); }
+
+function suchWoerter() { return $("ftext").value.trim().toLowerCase().split(/\s+/).filter(Boolean); }
+
+function nurImText(d) {
+  // J127 (38 j): mindestens ein Wort steht nur im erkannten Text, nicht in Beschreibung, Freitext oder Art.
+  const meta = (d.beschreibung + " " + d.freitext + " " + d.art).toLowerCase();
+  return suchWoerter().some((w) => !meta.includes(w) && d.dateien.some((f) => (S.vt[w] || []).includes(f.kennung)));
+}
+
 function sichtbar() {
-  const t = $("ftext").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const t = suchWoerter();
   const typ = $("ftyp").value;
   let liste = S.docs.filter((d) => {
     const text = (d.beschreibung + " " + d.freitext + " " + d.art).toLowerCase();
     // J127 (24): ein Wort passt, wenn es in Beschreibung, Freitext, Art oder im Volltext einer Datei steht.
     const passt = (w) => text.includes(w) || d.dateien.some((f) => (S.vt[w] || []).includes(f.kennung));
-    return t.every(passt) && (!typ || d.dateien.some((f) => f.endung === typ));
+    return t.every(passt) && (!typ || d.dateien.some((f) => f.endung === typ)) && (!S.chipArt || d.art_code === S.chipArt);
   });
   const s = $("sort").value;
   liste = liste.slice().sort((a, b) => s === "alt" ? a.datum.localeCompare(b.datum)
@@ -254,22 +290,216 @@ function sichtbar() {
   return liste;
 }
 
-let beobachter = null;
+// J127 (38 i): Dokumente, deren Dateien alle denselben Inhalt haben wie ein früher abgelegtes.
+function dubletten() {
+  const erstes = new Map(), out = new Map();
+  for (const d of S.docs.slice().sort((a, b) => a.datum.localeCompare(b.datum))) {
+    const h = d.dateien.map((f) => S.hashes[f.kennung]);
+    if (!h.length || h.some((x) => !x)) continue;
+    const sig = h.join("+");
+    if (erstes.has(sig)) out.set(d.schluessel, erstes.get(sig)); else erstes.set(sig, d);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ Kacheln (J127 (38 a): einzeln, wiederverwendet)
+
+const beobachter = "IntersectionObserver" in window ? new IntersectionObserver((es) => {
+  // beobachtet wird der sichtbare Platzhalter; das Bild selbst ist bis zum Laden versteckt
+  for (const e of es) if (e.isIntersecting) { const img = e.target.bild || e.target; img.src = img.dataset.src; beobachter.unobserve(e.target); }
+}, { rootMargin: "300px" }) : null;
+
+// ------------------------------------------------------------ Zeit (J127 (39)–(41))
+
+const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+function jahrMonat(d) {
+  const t = /^(\d{4})-(\d{2})/.exec(d.datum || "");
+  return t ? [t[1], t[2]] : ["", ""];
+}
+
+function zeitGruppen(liste) {
+  // Jahr -> { n, monate: Monat -> Anzahl }, in der Reihenfolge der Liste
+  const g = new Map();
+  for (const d of liste) {
+    const [j, m] = jahrMonat(d);
+    if (!g.has(j)) g.set(j, { n: 0, monate: new Map() });
+    const x = g.get(j);
+    x.n++;
+    if (j) x.monate.set(m, (x.monate.get(m) || 0) + 1);
+  }
+  return g;
+}
+
+function zeigeSprung(gruppen, liste) {
+  // J127 (41): Jahre mit Anzahl am Rand, Monate beim Überfahren; springt, auch auf andere Hunderterseiten
+  const box = $("sprung");
+  const an = [...gruppen.keys()].filter(Boolean).length > 1;
+  box.hidden = !an;
+  $("bereich").classList.toggle("mit-sprung", an);
+  if (!an) { box.replaceChildren(); return; }
+  box.replaceChildren(...[...gruppen.entries()].filter(([j]) => j).map(([j, x]) =>
+    el("div", { class: "sprung-jahr", "data-jahr": j },
+      el("button", { type: "button", class: "jahrknopf", onclick: () => springen(liste, j) }, j, el("span", { class: "zahl" }, String(x.n))),
+      el("div", { class: "sprung-monate" }, ...[...x.monate.entries()].map(([m, n]) =>
+        el("button", { type: "button", onclick: () => springen(liste, j, m) }, MONATE[+m - 1].slice(0, 3) + " " + n))))));
+  sprungMarkieren();
+}
+
+function springen(liste, j, m) {
+  const i = liste.findIndex((d) => { const [dj, dm] = jahrMonat(d); return dj === j && (!m || dm === m); });
+  if (i < 0) return;
+  const seite = Math.floor(i / JE_SEITE);
+  if (seite !== S.seite) { S.seite = seite; zeigeDocs(); }
+  const ziel = $(m ? "m-" + j + "-" + m : "j-" + j);
+  if (ziel) ziel.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+function sprungMarkieren() {
+  // Jahr des sichtbaren Bereichs hervorheben
+  const koepfe = [...document.querySelectorAll("#docs h4.jahr")];
+  let aktuell = koepfe.length ? koepfe[0].id.slice(2) : "";
+  for (const k of koepfe) if (k.getBoundingClientRect().top < 140) aktuell = k.id.slice(2);
+  for (const b of document.querySelectorAll("#sprung .sprung-jahr")) b.classList.toggle("an", b.dataset.jahr === aktuell);
+}
+
+function ansichtSetzen(a) {
+  S.ansicht = a;
+  for (const b of document.querySelectorAll("#ansicht button")) b.setAttribute("aria-pressed", String(b.dataset.ansicht === a));
+  zeigeDocs();
+}
+
+function zeigeChips() {
+  // J127 (38 f): Arten der Person mit Anzahl; ein Klick filtert, ein zweiter hebt auf.
+  const zahl = new Map();
+  for (const d of S.docs) zahl.set(d.art_code, { art: d.art, n: (zahl.get(d.art_code)?.n || 0) + 1 });
+  const box = $("chips");
+  box.replaceChildren(...[...zahl.entries()].sort((a, b) => b[1].n - a[1].n).map(([code, v]) => {
+    const b = el("button", { type: "button", class: "artchip" + (S.chipArt === code ? " an" : ""), "aria-pressed": String(S.chipArt === code),
+                             onclick: () => { S.chipArt = S.chipArt === code ? null : code; S.seite = 0; zeigeChips(); zeigeDocs(); } },
+      v.art + " ", el("span", { class: "zahl" }, String(v.n)));
+    b.style.borderColor = farbe(code);
+    return b;
+  }));
+  box.hidden = zahl.size < 2;
+}
+
 function zeigeDocs() {
   const box = $("docs");
-  box.replaceChildren();
-  box.classList.toggle("liste-an", S.liste);
-  if (beobachter) beobachter.disconnect();
-  beobachter = "IntersectionObserver" in window ? new IntersectionObserver((es) => {
-    for (const e of es) if (e.isIntersecting) { const img = e.target; img.src = img.dataset.src; beobachter.unobserve(img); }
-  }, { rootMargin: "300px" }) : null;
+  box.classList.toggle("liste-an", S.ansicht === "liste");
+  box.classList.toggle("zeit-an", S.ansicht === "zeit");     // J127 (39)
   const liste = sichtbar();
   const seiten = Math.max(1, Math.ceil(liste.length / JE_SEITE));
   S.seite = Math.min(S.seite, seiten - 1);
   const von = S.seite * JE_SEITE, teil = liste.slice(von, von + JE_SEITE);
   $("anzahl").textContent = liste.length + (liste.length === 1 ? " Dokument" : " Dokumente") + (liste.length !== S.docs.length ? " (von " + S.docs.length + ")" : "");
-  for (const d of teil) box.append(kachel(d));
+  S.dubletten = dubletten();
+  // J127 (40): Zwischenzeilen je Jahr und Monat in der Sortierung nach Datum, in allen Ansichten
+  const nachDatum = $("sort").value !== "art";
+  const gruppen = zeitGruppen(liste);
+  const teile = document.createDocumentFragment();
+  let jahr = null, monat = null;
+  for (const d of teil) {
+    const [j, m] = jahrMonat(d);
+    if (nachDatum && j !== jahr) {
+      jahr = j; monat = null;
+      const n = gruppen.get(j).n;
+      teile.append(el("h4", { class: "jahr", id: "j-" + (j || "ohne") }, (j || "ohne Datum") + " · " + n + (n === 1 ? " Dokument" : " Dokumente")));
+    }
+    if (nachDatum && j && m !== monat) {
+      monat = m;
+      teile.append(el("h5", { class: "monat", id: "m-" + j + "-" + m }, MONATE[+m - 1] + " " + j + " · " + gruppen.get(j).monate.get(m)));
+    }
+    teile.append(karte(d));
+  }
+  box.replaceChildren(teile);     // vorhandene Kacheln werden nur verschoben, ihre Bilder bleiben geladen
   blaettern(liste.length, von, teil.length, seiten);
+  zeigeSprung(nachDatum ? gruppen : new Map(), liste);
+}
+
+function karte(d) {
+  let k = S.karten.get(d.schluessel);
+  if (!k) { k = kachel(d); S.karten.set(d.schluessel, k); }
+  kachelZustand(k, d);
+  return k.el;
+}
+
+function kachelNeu(kennung) {
+  // J127 (38 a): nur die Kachel des Dokuments mit dieser Datei ersetzen
+  const d = S.docs.find((x) => x.dateien.some((f) => f.kennung === kennung));
+  if (!d) return;
+  const alt = S.karten.get(d.schluessel);
+  // Bild steht schon – nicht neu laden, kein Flackern. Bürodateien bekommen nach LibreOffice eine bessere Vorschau.
+  if (alt && alt.fertig && !S.unlesbar.has(kennung) && !BUERO.includes(d.dateien[0].endung)) return;
+  const neu = kachel(d, true);
+  S.karten.set(d.schluessel, neu);
+  kachelZustand(neu, d);
+  if (alt && alt.el.isConnected) alt.el.replaceWith(neu.el);
+}
+
+function kachelZustand(k, d) {
+  const sel = S.sel.has(d.schluessel);
+  k.el.classList.toggle("sel", sel);
+  k.haken.checked = sel;
+  k.treffer.hidden = !nurImText(d);
+  const original = S.dubletten && S.dubletten.get(d.schluessel);
+  k.gleich.hidden = !original;
+  k.gleich.textContent = original ? "gleiche Datei wie " + original.datum_text + ", " + titel(original) : "";
+}
+
+function kachel(d, neuLaden) {
+  const erste = d.dateien[0];
+  const karte = { fertig: false };
+  let bild;
+  if (erste && S.archivFehler.has(erste.kennung)) {
+    bild = el("span", { class: "ohne" }, "Im Praxisarchiv nicht lesbar");   // J127 (37)
+  } else if (erste && S.unlesbar.has(erste.kennung)) {
+    bild = el("span", { class: "ohne" }, erste.endung + " – keine Vorschau");
+  } else if (erste) {
+    // J127 (38 d): Platzhalter, bis die Vorschau da ist
+    const halter = el("span", { class: "ohne laedt" }, "wird geladen … (" + erste.endung + ")");
+    const img = el("img", { alt: "", hidden: true,
+                            "data-src": mitSitzung(API + "vorschau/" + erste.kennung + (neuLaden ? "?v=" + S.stempel : "")) });
+    const buero = BUERO.includes(erste.endung);
+    img.addEventListener("load", () => { img.hidden = false; halter.remove(); karte.fertig = true; });
+    img.addEventListener("error", () => { img.remove(); halter.classList.remove("laedt");
+      halter.textContent = S.archivFehler.has(erste.kennung) ? "Im Praxisarchiv nicht lesbar"
+        : erste.endung + (buero ? " – „Herunterladen“ öffnet die Datei" : " – keine Vorschau"); });
+    halter.bild = img;
+    if (beobachter) beobachter.observe(halter); else img.src = img.dataset.src;
+    bild = el("span", { class: "bildfeld" }, halter, img);
+  } else bild = el("span", { class: "ohne" }, "keine Datei");
+  const etikett = el("span", { class: "etikett" }, d.art);
+  etikett.style.background = farbe(d.art_code);
+  const haken = el("input", { type: "checkbox", "aria-label": "Zum Versand auswählen", onchange: () => umschalten(d) });
+  const seiten = d.seiten ? d.seiten + (d.seiten === 1 ? " Seite" : " Seiten") : "";
+  const typen = [...new Set(d.dateien.map((f) => f.endung))].join(", ");
+  const treffer = el("span", { class: "merk treffer", hidden: true }, "Treffer im Text");
+  const gleich = el("span", { class: "merk gleich", hidden: true });
+  const akt = el("div", { class: "aktionen" },
+    el("button", { type: "button", title: d.dateien.length > 1 ? "Alle Dateien als eine PDF ansehen" : "Im Browser ansehen",
+                   disabled: !erste, onclick: () => ansehen(d) }, "Ansehen"),
+    el("button", { type: "button", title: "Größere Vorschau, blätterbar", disabled: !erste, onclick: () => gross(d) }, "Vorschau"),
+    el("button", { type: "button", title: d.dateien.length > 1 ? "Alle Originaldateien als ZIP" : "Herunterladen (unverändert)",
+                   disabled: !erste, onclick: () => herunterladen(d) }, "Herunterladen"));
+  const [dj, dm] = jahrMonat(d);
+  const tag = el("span", { class: "tag" }, dj ? (d.datum.slice(8, 10) || "") + "." + dm + "." : "–");   // (39)
+  const artikel = el("article", { class: "doc", tabindex: "0", "data-schluessel": d.schluessel },
+    tag,
+    el("div", { class: "bild" }, bild, el("label", { class: "haken" }, haken), etikett),
+    el("div", { class: "inhalt" },
+      el("h3", {}, titel(d)),
+      d.beschreibung && d.freitext ? el("span", { class: "frei" }, d.freitext) : null,
+      treffer, gleich,
+      el("div", { class: "meta" }, el("span", {}, typen), el("span", {}, "Ablage " + d.datum_text), seiten ? el("span", {}, seiten) : null),
+      akt));
+  artikel.style.setProperty("--farbe", farbe(d.art_code));
+  artikel.addEventListener("keydown", (e) => {
+    if (e.target !== artikel) return;
+    if (e.key === "Enter") { e.preventDefault(); gross(d); }
+    else if (e.key === " ") { e.preventDefault(); umschalten(d); }
+  });
+  return Object.assign(karte, { el: artikel, haken, treffer, gleich });
 }
 
 function blaettern(n, von, anzahl, seiten) {
@@ -287,40 +517,6 @@ function blaettern(n, von, anzahl, seiten) {
 
 function aktuelleSeite() { const l = sichtbar(); return l.slice(S.seite * JE_SEITE, S.seite * JE_SEITE + JE_SEITE); }
 
-function kachel(d) {
-  const erste = d.dateien[0];
-  const sel = S.sel.has(d.schluessel);
-  let bild;
-  if (erste && S.archivFehler.has(erste.kennung)) {
-    bild = el("span", { class: "ohne" }, "Im Praxisarchiv nicht lesbar");   // J127 (37)
-  } else if (erste) {
-    bild = el("img", { alt: "", loading: "lazy", "data-src": mitSitzung(API + "vorschau/" + erste.kennung) });
-    const buero = ["DOCX", "DOC", "XLSX", "XLS", "RTF"].includes(erste.endung);
-    bild.addEventListener("error", () => bild.replaceWith(el("span", { class: "ohne" },
-      erste.endung + (buero ? " – „Herunterladen“ öffnet die Datei" : " – keine Vorschau"))));
-    if (beobachter) beobachter.observe(bild); else bild.src = bild.dataset.src;
-  } else bild = el("span", { class: "ohne" }, "keine Datei");
-  const etikett = el("span", { class: "etikett" }, d.art);
-  etikett.style.background = farbe(d.art_code);
-  const haken = el("input", { type: "checkbox", "aria-label": "Zum Versand auswählen", onchange: () => umschalten(d) });
-  haken.checked = sel;
-  const seiten = d.seiten ? d.seiten + (d.seiten === 1 ? " Seite" : " Seiten") : "";
-  const typen = [...new Set(d.dateien.map((f) => f.endung))].join(", ");
-  const akt = el("div", { class: "aktionen" },
-    el("button", { type: "button", title: d.dateien.length > 1 ? "Alle Dateien als eine PDF ansehen" : "Im Browser ansehen",
-                   disabled: !erste, onclick: () => ansehen(d) }, "Ansehen"),
-    el("button", { type: "button", title: "Größere Vorschau, blätterbar", disabled: !erste, onclick: () => gross(d) }, "Vorschau"),
-    el("button", { type: "button", title: d.dateien.length > 1 ? "Alle Originaldateien als ZIP" : "Herunterladen (unverändert)",
-                   disabled: !erste, onclick: () => herunterladen(d) }, "Herunterladen"));
-  return el("article", { class: "doc" + (sel ? " sel" : "") },
-    el("div", { class: "bild" }, bild, el("label", { class: "haken" }, haken), etikett),
-    el("div", { class: "inhalt" },
-      el("h3", {}, d.beschreibung || "(ohne Beschreibung)"),
-      d.freitext ? el("span", { class: "frei" }, d.freitext) : null,
-      el("div", { class: "meta" }, el("span", {}, typen), el("span", {}, "Ablage " + d.datum_text), seiten ? el("span", {}, seiten) : null),
-      akt));
-}
-
 // J127 (36): ein Dokument aus mehreren Dateien – Ansehen als eine PDF, Herunterladen als ZIP der Originale.
 function dateiUrl(d, zusatz) {
   const [erste, ...weitere] = d.dateien.map((f) => f.kennung);
@@ -331,26 +527,47 @@ function herunterladen(d) {
   const a = el("a", { href: dateiUrl(d, "laden=1"), download: "" });
   document.body.append(a); a.click(); a.remove();
 }
-function gross(d) {
-  // J127 (31), (36): blätterbar über alle Seiten aller Dateien des Dokuments.
-  const seiten = [];
-  for (const f of d.dateien) for (let p = 1; p <= Math.max(1, f.seiten || 1); p++) seiten.push({ k: f.kennung, p });
-  S.gross = { seiten, i: 0 };
+
+// ------------------------------------------------------------ Vorschau-Dialog (J127 (31), (36), (38 g))
+
+function seitenVon(d) {
+  const out = [];
+  for (const f of d.dateien) for (let p = 1; p <= Math.max(1, f.seiten || 1); p++) out.push({ k: f.kennung, p });
+  return out;
+}
+
+function gross(d, ende) {
+  const liste = sichtbar();
+  const seiten = seitenVon(d);
+  S.gross = { d, liste, seiten, i: ende ? seiten.length - 1 : 0, zoom: 1 };
   if (!$("gross").open) $("gross").showModal();
   grossZeigen();
+}
+
+function grossNachbar(schritt) {
+  const g = S.gross;
+  const j = g.liste.findIndex((x) => x.schluessel === g.d.schluessel) + schritt;
+  return j >= 0 && j < g.liste.length ? g.liste[j] : null;
 }
 
 function grossZeigen() {
   const g = S.gross, bild = $("grossbild"), hinweis = $("grosshinweis");
   if (!g) return;
   const { k, p } = g.seiten[g.i];
+  g.zoom = 1;
+  zoomSetzen();
   bild.hidden = true;
   bild.removeAttribute("src");
   hinweis.textContent = S.archivFehler.has(k) ? "Im Praxisarchiv nicht lesbar." : "Vorschau wird erstellt …";
-  $("gross-seite").textContent = g.seiten.length > 1 ? "Seite " + (g.i + 1) + " von " + g.seiten.length : "";
-  $("gross-zurueck").disabled = g.i === 0;
-  $("gross-weiter").disabled = g.i >= g.seiten.length - 1;
-  $("gross-blaettern").hidden = g.seiten.length <= 1;
+  const pos = g.liste.findIndex((x) => x.schluessel === g.d.schluessel);
+  $("gross-titel").textContent = titel(g.d) + " · " + g.d.datum_text;
+  $("gross-seite").textContent = (g.seiten.length > 1 ? "Seite " + (g.i + 1) + " von " + g.seiten.length : "")
+    + (g.liste.length > 1 && pos >= 0 ? (g.seiten.length > 1 ? " · " : "") + "Dokument " + (pos + 1) + " von " + g.liste.length : "");
+  const wahl = $("gross-wahl");
+  wahl.textContent = S.sel.has(g.d.schluessel) ? "✓ Zum Versand gewählt" : "Zum Versand";
+  wahl.setAttribute("aria-pressed", String(S.sel.has(g.d.schluessel)));
+  $("zone-links").hidden = g.i === 0 && !grossNachbar(-1);
+  $("zone-rechts").hidden = g.i >= g.seiten.length - 1 && !grossNachbar(1);
   if (S.archivFehler.has(k)) return;
   bild.onload = () => { bild.hidden = false; hinweis.textContent = ""; };
   bild.onerror = () => { hinweis.textContent = "Keine Vorschau – „Herunterladen“ liefert das Original."; };
@@ -360,15 +577,45 @@ function grossZeigen() {
 function grossBlaettern(schritt) {
   const g = S.gross;
   if (!g) return;
-  const i = Math.min(Math.max(g.i + schritt, 0), g.seiten.length - 1);
-  if (i !== g.i) { g.i = i; grossZeigen(); }
+  const i = g.i + schritt;
+  if (i >= 0 && i < g.seiten.length) { g.i = i; grossZeigen(); return; }
+  const nachbar = grossNachbar(schritt);          // (38 g): nach der letzten Seite das nächste Dokument
+  if (nachbar) gross(nachbar, schritt < 0);
+}
+
+function zoomSetzen() {
+  const g = S.gross, bild = $("grossbild"), rahmen = $("gross-rahmen");
+  const z = g ? g.zoom : 1;
+  rahmen.classList.toggle("gezoomt", z > 1);
+  bild.style.width = z > 1 ? Math.round(rahmen.clientWidth * z) + "px" : "";
+}
+
+function grossWahl() {
+  const g = S.gross;
+  if (g) { umschalten(g.d); grossZeigen(); }
+}
+
+// ------------------------------------------------------------ Tastatur auf der Seite (J127 (38 k))
+
+function kachelFokus(schritt, zeilenweise) {
+  const karten = [...document.querySelectorAll("#docs article.doc")];
+  if (!karten.length) return;
+  let i = karten.indexOf(document.activeElement);
+  if (zeilenweise && i >= 0) {
+    const oben = karten[0].offsetTop;
+    const spalten = Math.max(1, karten.filter((k) => k.offsetTop === oben).length);
+    i += schritt * spalten;
+  } else i += schritt;
+  karten[Math.min(Math.max(i < 0 && document.activeElement === document.body ? 0 : i, 0), karten.length - 1)].focus();
 }
 
 // ------------------------------------------------------------ Auswahl zum Versand (J127 (13), (14))
 
 function umschalten(d) {
   if (S.sel.has(d.schluessel)) S.sel.delete(d.schluessel); else S.sel.set(d.schluessel, d);
-  zeigeAuswahl(); zeigeDocs();
+  zeigeAuswahl();
+  const k = S.karten.get(d.schluessel);
+  if (k) kachelZustand(k, d);          // (38 a): nur diese Kachel
 }
 
 function zeigeAuswahl() {
@@ -377,12 +624,16 @@ function zeigeAuswahl() {
   box.replaceChildren();
   if (!S.sel.size) { box.append(el("small", {}, "Noch nichts ausgewählt – Haken an den Kacheln setzen.")); return; }
   for (const d of S.sel.values()) {
-    box.append(el("span", { class: "chip" }, d.datum_text + " · " + d.art + " · " + (d.beschreibung || "ohne Beschreibung") + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : ""),
+    box.append(el("span", { class: "chip" }, d.datum_text + " · " + d.art + " · " + titel(d) + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : ""),
       el("button", { type: "button", "aria-label": "Aus der Auswahl entfernen", onclick: () => umschalten(d) }, "×")));
   }
 }
 
-function alleWaehlen(liste) { for (const d of liste) S.sel.set(d.schluessel, d); zeigeAuswahl(); zeigeDocs(); }
+function alleWaehlen(liste) {
+  // (38 i): von doppelten Ablagen nur eine
+  for (const d of liste) if (!S.dubletten.has(d.schluessel)) S.sel.set(d.schluessel, d);
+  zeigeAuswahl(); zeigeDocs();
+}
 
 // ------------------------------------------------------------ Start
 
@@ -403,21 +654,58 @@ document.addEventListener("DOMContentLoaded", () => {
   $("selseite").addEventListener("click", () => alleWaehlen(aktuelleSeite()));
   $("selalle").addEventListener("click", () => alleWaehlen(S.docs));
   $("selkeine").addEventListener("click", () => { S.sel.clear(); zeigeAuswahl(); zeigeDocs(); });
-  $("ansicht").addEventListener("click", () => {
-    S.liste = !S.liste;
-    $("ansicht").textContent = S.liste ? "▦ Kacheln" : "☰ Liste";
-    $("ansicht").setAttribute("aria-pressed", String(S.liste));
-    zeigeDocs();
-  });
+  for (const b of document.querySelectorAll("#ansicht button")) b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht));
+  let markTakt = 0;
+  window.addEventListener("scroll", () => {
+    if (markTakt) return;
+    markTakt = requestAnimationFrame(() => { markTakt = 0; sprungMarkieren(); });
+  }, { passive: true });
   zeigeAuswahl();
   sitzungAnlegen().then(arten).catch((e) => status(e.message));
   setInterval(lebenszeichen, 30000);
   window.addEventListener("pagehide", abmelden);
-  $("gross-zurueck").addEventListener("click", () => grossBlaettern(-1));
-  $("gross-weiter").addEventListener("click", () => grossBlaettern(1));
+  // (38 g): Klick links/rechts blättert, Mitte zoomt, Mausrad zoomt, Wischen blättert
+  $("zone-links").addEventListener("click", () => grossBlaettern(-1));
+  $("zone-rechts").addEventListener("click", () => grossBlaettern(1));
+  $("grossbild").addEventListener("click", () => { const g = S.gross; if (!g) return; g.zoom = g.zoom > 1 ? 1 : 2.5; zoomSetzen(); });
+  $("gross-rahmen").addEventListener("wheel", (e) => {
+    const g = S.gross;
+    if (!g || !e.ctrlKey && !$("gross-rahmen").classList.contains("gezoomt") && e.deltaY > 0) return;
+    e.preventDefault();
+    g.zoom = Math.min(4, Math.max(1, g.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
+    zoomSetzen();
+  }, { passive: false });
+  let wischX = null;
+  $("gross-rahmen").addEventListener("touchstart", (e) => { wischX = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+  $("gross-rahmen").addEventListener("touchend", (e) => {
+    if (wischX === null || (S.gross && S.gross.zoom > 1)) return;
+    const dx = e.changedTouches[0].clientX - wischX;
+    if (Math.abs(dx) > 50) grossBlaettern(dx < 0 ? 1 : -1);
+    wischX = null;
+  });
+  $("gross-wahl").addEventListener("click", grossWahl);
+  $("gross-voll").addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen(); else $("gross").requestFullscreen?.();
+  });
   $("gross").addEventListener("keydown", (e) => {
     if (e.key === "ArrowLeft") { e.preventDefault(); grossBlaettern(-1); }
-    if (e.key === "ArrowRight") { e.preventDefault(); grossBlaettern(1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); grossBlaettern(1); }
+    else if (e.key === " ") { e.preventDefault(); grossWahl(); }
+  });
+  $("gross").addEventListener("close", () => { S.gross = null; });
+  // (38 k): Tastatur auf der Seite
+  document.addEventListener("keydown", (e) => {
+    if ($("gross").open) return;
+    const tippen = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+    if (e.key === "/" && !tippen) { e.preventDefault(); $("ftext").focus(); return; }
+    if (tippen) return;
+    const aufKachel = document.activeElement?.matches?.("article.doc");
+    if (!aufKachel && !["ArrowDown", "ArrowRight"].includes(e.key)) return;
+    if (!aufKachel && !document.querySelector("#docs article.doc")) return;
+    if (e.key === "ArrowRight") { e.preventDefault(); kachelFokus(1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); kachelFokus(-1); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); kachelFokus(1, true); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); kachelFokus(-1, true); }
   });
   $("q").focus();
 });

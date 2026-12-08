@@ -248,6 +248,24 @@ def form_dokumente(pid, codes=(), von="", bis=""):
     return form
 
 
+def freitext_lesbar(wert):
+    """J127 (38 c): Freitext kommt teils als Text einer Python-Liste („['KV-PAP I (HPV-neg.)']“); lesbar machen."""
+    import ast
+    if isinstance(wert, (list, tuple)):
+        teile = [str(x) for x in wert]
+    else:
+        t = str(wert or "").strip()
+        teile = [t]
+        if t.startswith("[") and t.endswith("]"):
+            try:
+                v = ast.literal_eval(t)
+                if isinstance(v, (list, tuple)):
+                    teile = [str(x) for x in v]
+            except (ValueError, SyntaxError):
+                pass
+    return "; ".join(x.strip() for x in teile if x and x.strip())
+
+
 def dokument(r):
     """DocumentReference des Dienstes → Kachel. Die Kennungen der Dateien gelten bis Mitternacht (A20)."""
     dateien = []
@@ -267,7 +285,7 @@ def dokument(r):
     art = r.get("type") or {}
     code = str(((art.get("coding") or [{}])[0] or {}).get("code", ""))
     return {"datum": datum, "datum_text": text, "art_code": code, "art": str(art.get("text") or "") or ("Art " + code),
-            "beschreibung": str(r.get("description") or ""), "freitext": str(r.get("freitext") or ""),
+            "beschreibung": str(r.get("description") or ""), "freitext": freitext_lesbar(r.get("freitext")),
             "dateien": dateien, "seiten": sum(d["seiten"] or 0 for d in dateien) or None}
 
 
@@ -730,6 +748,28 @@ def ocr_seiten(daten):
     return out
 
 
+def ocr_plan(daten):
+    """J127 (38 b): je Seite eine Aufgabe (Seitenbild erzeugen und sofort erkennen); [] für DICOM, Büro, Text."""
+    import functools
+    art = art_erkennen(daten)
+    if art in ("dicom", "anders") or art in KEIN_BILD:
+        return []
+    if art == "pdf":
+        return [functools.partial(_ocr_pdf_seite, daten, i) for i in range(1, pdf_seiten(daten) + 1)]
+    return [functools.partial(_ocr_bild, b) for b in bilder(daten)]
+
+
+def _ocr_pdf_seite(daten, i):
+    png = _pdf_seite(daten, i, dpi=300, grau=True)
+    return ocr(png) if png else ""
+
+
+def _ocr_bild(bild):
+    aus = io.BytesIO()
+    bild.convert("L").save(aus, "PNG")
+    return ocr(aus.getvalue())
+
+
 def ocr(png):
     """Text einer Seite mit Tesseract (deu), von stdin nach stdout; ein Thread je Aufruf, die Parallelität kommt von
     außen. "" bei Fehlern."""
@@ -775,8 +815,22 @@ class Sitzung:
         self.alias = {}       # J127 (34): Kennung der Seite -> aktuell gültige Kennung des Dienstes
         self.generation = {}  # J127 (34): Zahl der Erneuerungen je Liste
         self.archiv_fehler = set()  # J127 (37): im Praxisarchiv nicht lesbar
+        self.hashes = {}      # J127 (38 i): kennung -> SHA-256 (Kurzform) zum Erkennen doppelter Ablagen
+        self.stempel = 0      # J127 (38 a): Zähler der Änderungen
+        self.aenderung = {}   # kennung -> Stempel der letzten Änderung (neue Vorschau, nicht lesbar)
+        self._sperre = __import__("threading").Lock()
         self.personen = set()
         self.holen = {}       # pid -> {"gesamt": n, "geholt": n, "fertig": bool}
+
+    def merke(self, k):
+        """J127 (38 a): für k hat sich etwas geändert, das die Kachel betrifft."""
+        with self._sperre:
+            self.stempel += 1
+            self.aenderung[k] = self.stempel
+
+    def seit(self, stempel):
+        with self._sperre:
+            return self.stempel, sorted(k for k, v in self.aenderung.items() if v > stempel)
 
     def groesse(self):
         # Momentaufnahmen: Hintergrund-Threads legen gleichzeitig ab (J127 (31)).
@@ -860,6 +914,7 @@ class Sitzungen:
         n, b = len(s.dateien), s.groesse()
         p = len(s.personen)
         s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear(); s.alias.clear(); s.generation.clear(); s.archiv_fehler.clear()
+        s.hashes.clear(); s.aenderung.clear()
         s.personen.clear(); s.holen.clear()
         print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
 
@@ -896,10 +951,13 @@ def vorberechnen(sitzungen, s, k, daten, groessen=(360, 1100), mit_pdf=True):
             if png is None:
                 if art not in KEIN_BILD:
                     s.unlesbar.add(k)
+                    s.merke(k)
                     return
                 continue
             if sitzungen.lebt(s) and sitzungen.platz(s, len(png)):
                 s.vorschauen[(k, g)] = png
+                if g == 360:
+                    s.merke(k)
     if not mit_pdf or k in s.anzeigen or not sitzungen.lebt(s):
         return
     if art in BUERO:
@@ -911,6 +969,7 @@ def vorberechnen(sitzungen, s, k, daten, groessen=(360, 1100), mit_pdf=True):
             png = _pdf_seite(pdf, 1, groesse=g)
             if png and sitzungen.lebt(s):
                 s.vorschauen[(k, g)] = png
+        s.merke(k)
         if not s.texte.get(k):
             s.texte[k] = volltext(pdf, "application/pdf")
     elif art not in ("pdf",) and art not in KEIN_BILD:

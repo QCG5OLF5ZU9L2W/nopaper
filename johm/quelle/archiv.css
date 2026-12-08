@@ -57,7 +57,85 @@
 .kacheln.liste-an .aktionen{min-width:260px}
 .fuss{margin:0}
 dialog#gross{max-width:95vw;max-height:95vh;border:1px solid #9aaea8;border-radius:8px;padding:10px}
-dialog#gross img{max-width:90vw;max-height:85vh;display:block}
+
 .schliessen{float:right;background:transparent;color:#415c55;font-size:20px;padding:0 8px}
 @media(max-width:800px){.zeile{grid-template-columns:1fr 1fr}.kacheln.liste-an .doc{flex-wrap:wrap}}
 .blaettern{display:flex;gap:12px;align-items:center;justify-content:center}
+
+/* J127 (38) */
+[hidden]{display:none!important}
+.personen{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 8px;font-size:13px}
+.personen .person{background:#fff;color:#1b6156;border:1px solid #cddbd7;border-radius:12px;padding:2px 10px;cursor:pointer}
+.personen .person.an{border-color:#1b6156;background:#e8f2ef}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.artchip{background:#fff;color:#1b6156;border:1px solid;border-left-width:6px;border-radius:12px;padding:2px 10px;cursor:pointer;font-size:13px}
+.artchip.an{background:#e8f2ef;font-weight:600}
+.artchip .zahl{color:#7d918b}
+
+.bildfeld{display:contents}
+.ohne.laedt{animation:puls 1.4s ease-in-out infinite}
+@keyframes puls{50%{opacity:.45}}
+.merk{display:inline-block;font-size:12px;border-radius:4px;padding:1px 6px;margin:2px 0;width:max-content}
+.merk.treffer{background:#fff3c4;color:#6b5200}
+.merk.gleich{background:#eef0f2;color:#4a5560}
+.merk[hidden]{display:none}
+.doc:focus-visible{outline:3px solid #1b6156;outline-offset:2px}
+dialog#gross{width:95vw;height:95vh;display:none;flex-direction:column;gap:6px}
+dialog#gross[open]{display:flex}
+dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;border:0;border-radius:0}
+.gross-kopf{display:flex;justify-content:flex-end;gap:6px;align-items:center}
+.gross-kopf form{margin:0}
+.gross-kopf #gross-wahl[aria-pressed="true"]{background:#1b6156;color:#fff}
+.gross-rahmen{position:relative;flex:1;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;background:#f4f7f6}
+.gross-rahmen img{max-width:100%;max-height:100%;cursor:zoom-in;display:block}
+.gross-rahmen.gezoomt{align-items:flex-start;justify-content:flex-start}
+.gross-rahmen.gezoomt img{max-width:none;max-height:none;cursor:zoom-out}
+.zone{position:absolute;top:0;bottom:0;width:33%;background:transparent;border:0;cursor:pointer;display:flex;align-items:center;padding:0 14px;color:#1b6156}
+.zone.links{left:0;justify-content:flex-start}.zone.rechts{right:0;justify-content:flex-end}
+.zone span{font-size:44px;line-height:1;opacity:0;transition:opacity .15s;background:rgba(255,255,255,.85);border-radius:50%;width:56px;height:56px;display:flex;align-items:center;justify-content:center}
+.zone:hover span,.zone:focus-visible span{opacity:1}
+.gross-rahmen.gezoomt .zone{width:10%}
+.gross-fuss{text-align:center;font-size:14px}
+
+/* J127 (39)–(41) */
+.ansicht{display:inline-flex}.ansicht button{border-radius:0;margin:0}.ansicht button+button{border-left:0}
+.ansicht button:first-child{border-radius:6px 0 0 6px}.ansicht button:last-child{border-radius:0 6px 6px 0}
+.ansicht button[aria-pressed="true"]{background:#1b6156;color:#fff}
+.jahr{grid-column:1/-1;margin:16px 0 0;font-size:16px;color:#1b6156;border-bottom:1px solid #9aaea8;padding-bottom:2px;scroll-margin-top:12px}
+.monat{grid-column:1/-1;margin:4px 0 0;font-size:13px;font-weight:600;color:#415c55;scroll-margin-top:12px}
+.doc .tag{display:none}
+#bereich.mit-sprung{padding-right:96px}
+.sprung{position:fixed;right:8px;top:110px;max-height:calc(100vh - 130px);overflow:auto;display:flex;flex-direction:column;gap:2px;font-size:13px;z-index:5}
+.sprung-jahr{position:relative}
+.jahrknopf{width:80px;white-space:nowrap;gap:6px;background:#fff;color:#415c55;border:1px solid #cddbd7;border-radius:6px;padding:3px 4px;display:flex;justify-content:space-between;cursor:pointer}
+.jahrknopf .zahl{color:#9aaea8;font-size:11px}
+.sprung-jahr.an .jahrknopf{background:#1b6156;color:#fff;border-color:#1b6156}.sprung-jahr.an .zahl{color:#d6e6e1}
+.sprung-monate{display:none;flex-direction:column;background:#fff;border:1px solid #cddbd7;border-top:0;border-radius:0 0 6px 6px;padding:2px;width:80px;white-space:nowrap}
+.sprung-jahr:hover .sprung-monate,.sprung-jahr:focus-within .sprung-monate{display:flex}
+.sprung-monate button{background:#fff;color:#1b6156;border:0;border-radius:4px;padding:2px 6px;font-size:12px;cursor:pointer;text-align:left}
+.sprung-monate button:hover{background:#e8f2ef}
+/* Zeitachse */
+.kacheln.zeit-an{display:block;position:relative;padding-left:0}
+.kacheln.zeit-an .doc{flex-direction:row;align-items:center;border:0;border-radius:0;background:transparent;position:relative;margin-left:74px;padding:4px 0 4px 22px;border-left:2px solid #cddbd7;overflow:visible}
+.kacheln.zeit-an .doc::before{content:"";position:absolute;left:-8px;top:50%;width:12px;height:12px;margin-top:-7px;border-radius:50%;background:var(--farbe,#415c55);border:2px solid #fff;box-shadow:0 0 0 1px var(--farbe,#415c55)}
+.kacheln.zeit-an .doc.sel{background:#e8f2ef}
+.kacheln.zeit-an .doc .tag{display:block;position:absolute;left:-74px;width:62px;text-align:right;top:50%;margin-top:-9px;font-size:13px;color:#415c55;font-variant-numeric:tabular-nums}
+.kacheln.zeit-an .bild{height:auto;width:auto;flex:0 0 auto;padding:0;align-items:center;gap:10px;background:transparent;overflow:visible}
+.kacheln.zeit-an .bild .haken{order:1}.kacheln.zeit-an .bild>img,.kacheln.zeit-an .bild>.ohne,.kacheln.zeit-an .bildfeld>*{order:2}
+.kacheln.zeit-an .bild img{max-height:56px;max-width:48px}.kacheln.zeit-an .bild .ohne{margin:0;font-size:11px;width:48px;text-align:center}
+.kacheln.zeit-an .etikett{position:static;margin:0;order:3;white-space:nowrap}
+.kacheln.zeit-an .haken{position:static;margin:0}
+.kacheln.zeit-an .inhalt{flex-direction:row;align-items:center;flex-wrap:wrap;gap:4px 14px;padding:4px 10px}
+.kacheln.zeit-an .meta{flex-direction:row;gap:12px;border:0;padding:0;margin:0 0 0 auto;white-space:nowrap;font-size:13px}
+.kacheln.zeit-an .aktionen{min-width:260px}
+.kacheln.zeit-an .jahr,.kacheln.zeit-an .monat{margin-left:0}
+.kacheln.zeit-an .monat{padding-left:96px;margin:10px 0 2px}
+@media(max-width:800px){
+  #bereich.mit-sprung{padding-right:0}
+  .sprung{position:static;flex-direction:row;flex-wrap:wrap;max-height:none;margin:0 0 8px}
+  .sprung-monate{position:absolute;left:0;top:100%;z-index:6;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+  .jahrknopf{width:auto}
+  .kacheln.zeit-an .aktionen{min-width:0;width:100%}.kacheln.zeit-an .meta{margin:0;white-space:normal;flex-wrap:wrap}
+  .kacheln.zeit-an .doc{flex-wrap:wrap;margin-left:56px}.kacheln.zeit-an .doc .tag{left:-56px;width:46px;font-size:12px}
+  .kacheln.zeit-an .monat{padding-left:78px}
+}

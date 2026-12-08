@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-5"><link rel="stylesheet" href="archiv.css?v=archiv-5"><script src="archiv.js?v=archiv-5" defer></script></head>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-7"><link rel="stylesheet" href="archiv.css?v=archiv-7"><script src="archiv.js?v=archiv-7" defer></script></head>
 <body><header><strong>John</strong><span>Archiv</span><a href="/johm/">Postfächer</a><a href="/">Zum Chat</a></header>
 <div class="seite">
 <section class="karte" aria-label="Person suchen">
@@ -17,6 +17,7 @@
     </div>
   </div>
   <div id="gewaehlt" class="gewaehlt">Noch keine Person gewählt.</div>
+  <div id="personen" class="personen" hidden></div>
 </section>
 
 <section class="karte" aria-label="Auswahl zum Versand">
@@ -42,16 +43,18 @@
       <button id="selseite" type="button" class="umriss">Angezeigte</button>
       <button id="selalle" type="button" class="umriss">Alle</button>
       <button id="selkeine" type="button" class="leise">Keine</button>
-      <button id="ansicht" type="button" class="umriss" aria-pressed="false">☰ Liste</button>
+      <span id="ansicht" class="ansicht" role="group" aria-label="Ansicht"><button type="button" class="umriss" data-ansicht="kacheln" aria-pressed="true">▦ Kacheln</button><button type="button" class="umriss" data-ansicht="liste" aria-pressed="false">☰ Liste</button><button type="button" class="umriss" data-ansicht="zeit" aria-pressed="false">┆ Zeitachse</button></span>
       <label class="sort">Sortieren<select id="sort"><option value="neu">Ablage, neueste zuerst</option><option value="alt">Ablage, älteste zuerst</option><option value="art">Art</option></select></label>
     </span>
   </div>
   <p id="status" class="status" role="status" aria-live="polite"></p>
   <div id="blaettern-oben" class="blaettern" hidden></div>
+  <div id="chips" class="chips" hidden></div>
+  <div id="sprung" class="sprung" role="navigation" aria-label="Zu Jahr springen" hidden></div>
   <div id="docs" class="kacheln"></div>
   <div id="blaettern-unten" class="blaettern" hidden></div>
   <p class="fuss"><small>Dateien, Vorschauen und Volltext liegen nur im Arbeitsspeicher von johm, solange diese Seite offen ist; beim Verlassen wird alles verworfen. Der Volltext kommt aus der Textschicht oder aus der Texterkennung und dient nur der Suche. Das Original bleibt unverändert. Datum = Datum der Ablage im Praxisarchiv. Die Liste gilt bis Mitternacht.</small></p>
 </div>
 </div>
-<dialog id="gross" aria-label="Vorschau"><form method="dialog"><button class="schliessen" aria-label="Schließen">×</button></form><div id="gross-blaettern" class="blaettern" hidden><button id="gross-zurueck" type="button" class="umriss" aria-label="Vorige Seite">‹</button><span id="gross-seite"></span><button id="gross-weiter" type="button" class="umriss" aria-label="Nächste Seite">›</button></div><p id="grosshinweis" class="status"></p><img id="grossbild" alt="Vorschau der ersten Seite"></dialog>
+<dialog id="gross" aria-label="Vorschau"><div class="gross-kopf"><button id="gross-wahl" type="button" class="umriss" aria-pressed="false" title="Leertaste">Zum Versand</button><button id="gross-voll" type="button" class="umriss" title="Vollbild">⛶</button><form method="dialog"><button class="schliessen" aria-label="Schließen">×</button></form></div><div id="gross-rahmen" class="gross-rahmen"><p id="grosshinweis" class="status"></p><img id="grossbild" alt="Vorschau" title="Klick: vergrößern / einpassen"><button id="zone-links" type="button" class="zone links" aria-label="Zurück"><span>‹</span></button><button id="zone-rechts" type="button" class="zone rechts" aria-label="Weiter"><span>›</span></button></div><div class="gross-fuss"><strong id="gross-titel"></strong> <span id="gross-seite" class="dezent"></span></div></dialog>
 </body></html>

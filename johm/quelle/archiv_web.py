@@ -282,30 +282,30 @@ async def vorschau_im_hintergrund(s, k, daten, stand, groessen, mit_pdf):
 
 
 async def texterkennung(s, k, daten, stand):
-    """Alle Seiten einer Datei mit Tesseract, so viele gleichzeitig wie eingestellt; Text nur in der Sitzung."""
+    """J127 (30), (38 b): jede Seite eine eigene Aufgabe im Pool der Texterkennung; Text nur in der Sitzung."""
     beginn = time.monotonic()
     while ZUSTAND.get("vorschau_aktiv", 0) > 0 and sitzungen().lebt(s):   # (33)
         await asyncio.sleep(0.2)
     if not sitzungen().lebt(s):
         return
-    seiten = await im_ocr_pool(archiv.ocr_seiten, daten)
-    stand["seiten"] += len(seiten)
+    plan = await im_ocr_pool(archiv.ocr_plan, daten)
+    stand["seiten"] += len(plan)
 
-    def eine_seite(png):
-        return archiv.ocr(png) if sitzungen().lebt(s) else ""
+    def eine_seite(aufgabe):
+        return aufgabe() if sitzungen().lebt(s) else ""
 
-    async def eine(png):
+    async def eine(aufgabe):
         # (33): Vorschauen einer anderen Person gehen vor.
         while ZUSTAND.get("vorschau_aktiv", 0) > 0 and sitzungen().lebt(s):
             await asyncio.sleep(0.2)
-        t = await im_ocr_pool(eine_seite, png)
+        t = await im_ocr_pool(eine_seite, aufgabe)
         stand["erkannt"] += 1
         return t
 
-    texte = await asyncio.gather(*(eine(p) for p in seiten))
+    texte = await asyncio.gather(*(eine(a) for a in plan))
     if sitzungen().lebt(s):
         s.texte[k] = " ".join(t for t in texte if t)
-    archiv.protokoll("texterkennung", len(seiten), sum(len(p) for p in seiten), beginn)
+    archiv.protokoll("texterkennung", len(plan), len(daten), beginn)
 
 
 async def erneuern(s, k, gesehen):
@@ -340,6 +340,7 @@ async def holen(s, k):
     except archiv.Fehler as f:
         if f.code == "DATEI_NICHT_LESBAR":          # J127 (37): nicht erneut anfragen
             s.archiv_fehler.add(k)
+            s.merke(k)
             raise
         if f.code != "KENNUNG_ABGELAUFEN":
             raise
@@ -349,6 +350,7 @@ async def holen(s, k):
         typ, daten = await asyncio.to_thread(_ganz_holen, neu)
     if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
         s.dateien[k] = (typ, daten)
+        s.hashes[k] = __import__("hashlib").sha256(daten).hexdigest()[:20]   # (38 i)
     return typ, daten
 
 
@@ -366,9 +368,15 @@ async def volltext(req):
     s = _sitzung(req, p)
     woerter = archiv.woerter(str(p.get("text", ""))[:200])
     pid = str(p.get("patient", ""))
+    try:
+        seit = int(p.get("seit") or 0)
+    except (TypeError, ValueError):
+        seit = 0
+    stempel, geaendert = s.seit(seit)
     return web.json_response({"treffer": archiv.treffer_volltext(s, woerter), "holen": s.holen.get(pid) or {},
                               "mit_text": sum(1 for t in s.texte.values() if t),
-                              "archiv_fehler": sorted(s.archiv_fehler)})
+                              "archiv_fehler": sorted(s.archiv_fehler), "unlesbar": sorted(s.unlesbar),
+                              "stempel": stempel, "geaendert": geaendert, "hashes": dict(s.hashes)})
 
 
 # ---------------------------------------------------------------- Datei, Vorschau
@@ -491,6 +499,7 @@ async def vorschau(req):
             s.vorschauen[schluessel] = bild
         elif not bild and seite == 1 and archiv.art_erkennen(daten) not in archiv.KEIN_BILD:
             s.unlesbar.add(k)
+            s.merke(k)
     archiv.protokoll("vorschau", 1 if bild else 0, n, beginn)
     if not bild:
         raise web.HTTPNotFound(text="Keine Vorschau.")

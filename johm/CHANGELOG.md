@@ -20,6 +20,32 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Daten im Arbeitsspeicher, solange die Seite offen ist** (J127 (22)–(27), 2026-12-07): alle Dateien, Vorschauen und Volltext der in der Sitzung gewählten Personen nur im RAM auf llm, vorab parallel geholt; beim Verlassen der Seite (Abmeldung, 2 Minuten ohne Lebenszeichen, Mitternacht, Neustart) alles verworfen.
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
+- **Archiv: Zeitachse** (J127 (39)–(41), 2026-12-08): dritte Ansicht mit senkrechter Zeitachse, Gruppen nach Jahr und Monat in allen Ansichten, seitliche Sprungleiste der Jahre (beim Überfahren Monate), springt auch über die Hunderterseiten.
+
+## 0.10.110 (2026-12-08)
+
+Nur offline geprüft. Passt zu Archiv-Dienst 0.4.2. Zwischenspeicher der Seite: `?v=archiv-6`.
+
+- **Kein Flackern mehr (J127 (38 a)):** Der Fortschritt im Hintergrund ändert nur noch die Zeile oben und die eine
+  Kachel, deren Vorschau neu ist (`api/volltext` mit `seit`, Antwort `geaendert`); Kacheln werden wiederverwendet,
+  ihre Bilder nicht neu geladen. Die ganze Liste baut sich nur nach einer Handlung der MFA neu auf.
+- **Texterkennung je Seite parallel (38 b):** jede Seite eine eigene Aufgabe im Pool der Texterkennung (Seitenbild und
+  Tesseract zusammen), statt alle Seitenbilder einer Datei nacheinander.
+- **Titel (38 c):** Beschreibung, sonst Freitext, sonst „Art · Datum“; Freitext wie „['KV-PAP I']“ lesbar.
+- **Kacheln (38 d)–(38 f), (38 i), (38 j):** „wird geladen …“ mit Format, Jahreszeilen bei Sortierung nach Datum,
+  Art-Chips mit Anzahl als Schnellfilter, „gleiche Datei wie …“ für doppelt abgelegte Dateien (SHA-256 im RAM; „Alle“
+  wählt davon nur eine), „Treffer im Text“, wenn das Wort nur im erkannten Text steht.
+- **Vorschau-Dialog (38 g):** Klick ins linke oder rechte Drittel blättert (Pfeil beim Überfahren), Wischen und
+  Pfeiltasten auch; nach der letzten Seite das nächste Dokument. Darunter Titel, Datum, „Seite i von n“ und
+  „Dokument j von m“; „Zum Versand“ (Leertaste), Klick in die Mitte vergrößert, Mausrad zoomt, Vollbild.
+- **Personen der Sitzung (38 h)** als Leiste unter der gewählten Person; ein Klick wechselt sofort.
+- **Tastatur (38 k):** `/` in die Suche der Dokumente, Pfeiltasten durch die Kacheln, Enter Vorschau, Leertaste Versand.
+- **Zeitachse (J127 (39)–(41)):** Umschalter „Kacheln · Liste · Zeitachse“; Zeitachse mit senkrechter Linie, Punkt in
+  der Farbe der Art und Tag links; Zwischenzeilen je Jahr und Monat in allen Ansichten; Sprungleiste der Jahre am
+  rechten Rand (Monate klappen beim Überfahren auf, springt auch auf die andere Hunderterseite; auf dem Handy eine
+  Zeile über der Liste). Zwischenspeicher der Seite damit `?v=archiv-7`.
+- **Behoben vor dem Merge:** fehlendes Blättern (Liste blieb leer), Vorschaubilder blieben bei „wird geladen …“,
+  versteckte Leisten erschienen leer, weiße Schrift auf Chips und Personenleiste.
 
 ## 0.10.109 (2026-12-08)
 
