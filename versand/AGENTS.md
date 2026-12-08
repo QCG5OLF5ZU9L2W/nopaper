@@ -160,3 +160,8 @@ Zusammensetzung in `/johm/admin` einstellbar. Es ersetzt den 8-stelligen SMS-Cod
 mit; Gokapi selbst braucht dafür keine Einstellung. (c) Vorläufig zeigt johm Link und Passwort der MFA an; der Weg per
 SMS ist offen. (d) Damit ändern sich Abschnitt 3 Schritt 3 und 4: johm liefert über `POST /api/files/add` (Abschnitt 5)
 und verschickt vorerst keine SMS. Abschnitt 4 Punkt 10 ist mit J130 beantwortet.
+
+**Berichtigung 2026-12-08, 10:55 zum Nachtrag 10:46 (a)** (Verantwortlicher: „so nicht, dass ist der SMS-Code derzeit
+nur mit einem anderen transportweg.“): Das Passwort ersetzt den SMS-Code nicht, **es ist der SMS-Code** (V3 (2)), mit
+12 Zeichen statt der vorgeschlagenen 8 Ziffern (Abschnitt 4 Punkt 1). Vorläufig erreicht er die Patientin über die
+Anzeige in johm und die MFA, später per SMS.
