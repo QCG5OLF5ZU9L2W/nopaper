@@ -303,3 +303,16 @@ Praxisnetz). (5) **Voraussetzung:** Die OPNsense lässt von der VM ausgehend HTT
 Lauf), abschaltbar mit `AKTUALISIEREN=0`; Uhrzeit des Neustarts mit `NEUSTART_UM` (Vorgabe `03:30`). Tests: erzeugte
 Dateien für `unattended-upgrades` und die Zeitgeber, Vergleich der Fassungen (gleich, neuer, älter, keine Antwort),
 Hinweis nur bei neuerer Fassung, ohne Netz kein Fehler.
+
+**Umsetzung V16 in Installer 0.3.0** (Freigabe vom 2026-12-08: „bau mal“; PR #213 war ungemergt geschlossen, Doku und
+Bau kommen deshalb zusammen). Dateien: `/etc/apt/apt.conf.d/20auto-upgrades` (täglich Listen und Updates),
+`52versanddienst-unattended-upgrades` (leert mit `#clear` die Quellen aus `50unattended-upgrades` von Ubuntu und setzt
+nur `${distro_id}:${distro_codename}`, `-security`, `-updates`; Neustart `Automatic-Reboot` um `NEUSTART_UM`, auch wenn
+jemand angemeldet ist; alte Kernel und Abhängigkeiten entfernen; Konfigurationsdateien der Pakete bleiben wie sie sind),
+`/usr/local/sbin/versanddienst-pruefen` mit `versanddienst-pruefen.service`/`.timer` (täglich 07:15, bis 30 min
+später, nachgeholt nach Ausfall; nur Lesezugriff außer `/var/lib/versanddienst`), Hinweis bei der Anmeldung
+`/etc/update-motd.d/90-versanddienst` (neuere Gokapi-Fassung, Neustart ausstehend, letzte Zeile des Protokolls von
+`unattended-upgrades`). Die eingespielte Fassung liest das Skript aus dem Verweis `/opt/versanddienst/gokapi`, die neueste
+aus `releases/latest` von GitHub (`tag_name`); verglichen wird mit `sort -V`. Der Prüfzeitgeber läuft nach den
+Ubuntu-Updates des Morgens. Tests in `tests/test_install.py` (Klasse `Aktualisierung`, zwei neue Läufe in `Ablauf`); nur
+offline geprüft, nicht auf der VM.
