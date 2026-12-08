@@ -341,6 +341,7 @@ class Ablauf(unittest.TestCase):
                       FUSS_NAME="", IMPRESSUM_URL="", FARBE="")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(lies(konf), vorher)
+        self.assertEqual(json.loads(vorher)["PublicName"], "Praxis Muster & Partner")   # Name aus der Fusszeile
         # Aussehen aus aussehen.json, ohne zu fragen; Link des Namens = Website aus dem ersten Lauf
         self.assertEqual(lies(os.path.join(custom, "public.js")), js_vorher)
         self.assertIn('"url": "https://www.example.org/"', js_vorher)
@@ -444,6 +445,19 @@ class Aussehen(unittest.TestCase):
         r = self.schreiben(FAVICON_DATEI=gut)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(os.path.exists(os.path.join(self.custom, "favicon.png")))
+
+    def test_seitentitel(self):
+        konf = os.path.join(self.tmp.name, "config.json")
+        schreibe(konf, json.dumps({"PublicName": "Alter Name", "Port": ":53842", "Authentication": {"Method": 0}}))
+        os.chmod(konf, 0o600)
+        r = bash(f'setze_seitentitel "{konf}"', self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        neu = json.loads(lies(konf))
+        self.assertEqual(neu, {"PublicName": self.env["FUSS_NAME"], "Port": ":53842", "Authentication": {"Method": 0}})
+        self.assertEqual(stat.S_IMODE(os.stat(konf).st_mode), 0o600)
+        vorher = os.stat(konf).st_mtime_ns
+        bash(f'setze_seitentitel "{konf}"', self.env)                       # gleicher Name: Datei unberuehrt
+        self.assertEqual(os.stat(konf).st_mtime_ns, vorher)
 
     def test_gemerkte_werte(self):
         self.schreiben()
