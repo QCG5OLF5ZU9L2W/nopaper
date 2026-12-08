@@ -2,6 +2,15 @@
 
 Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `AGENTS.md`.
 
+## 0.1.1 (2026-12-08)
+
+- **Name der Release-Datei** berichtigt: `gokapi-<Fassung>_linux-<Architektur>.zip` (z. B.
+  `gokapi-2.2.4_linux-amd64.zip`) statt `gokapi-linux_<Architektur>.zip`. Beim ersten echten Lauf fand der Installer
+  deshalb keine Prüfsumme und brach ab, bevor er etwas installierte. GitHub nennt für alle Dateien von 2.2.4 eine
+  SHA-256.
+- Das Programm im Archiv wird am Inhalt (ELF) erkannt, nicht am Namen; auch in einem Unterordner.
+- Tests: 25.
+
 ## 0.1.0 (2026-12-08)
 
 - **Installer für Ubuntu 26.04 LTS** (`install.sh`): Gokapi 2.2.4 von GitHub mit Prüfung der SHA-256, eigener

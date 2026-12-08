@@ -177,3 +177,12 @@ werden einmal täglich gelöscht; eine Mail mit gültigem Code sendet johm nur n
 
 **Nachtrag 2026-12-08, 11:06** (`johm/AGENTS.md` J130 (16)): Abgelaufene Zeilen löscht MariaDB selbst einmal täglich
 über ein Ereignis; johm bekommt auf die Tabelle nur Einfügen und Lesen.
+
+**Berichtigung 2026-12-08, 11:10 zum Nachtrag 08:30 (b):** Zur Abholseite gehört auch `/index`: `/` leitet auf
+`/index` weiter, erst dort geht es zur Website der Praxis (`RedirectUrl`). Ohne `/index` in der Freigabe ergäbe die
+Startseite 403. `versand/BETRIEB.md` ist ergänzt.
+
+**Berichtigung 2026-12-08, 11:15 zur Umsetzung 0.1.0 – Installer 0.1.1:** Die Release-Dateien von 2.2.4 heißen
+`gokapi-<Fassung>_linux-<Architektur>.zip` (gesehen in der Release-Liste von GitHub, alle mit SHA-256), nicht
+`gokapi-linux_<Architektur>.zip`. Der erste echte Lauf brach deshalb ab, bevor er etwas installierte. Das Programm im
+Archiv wird jetzt am Inhalt (ELF) erkannt. Tests: 25.
