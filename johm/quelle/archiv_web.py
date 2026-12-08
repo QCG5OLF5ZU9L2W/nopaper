@@ -558,7 +558,7 @@ async def versenden(req):
     for k in ks:
         gefunden = _datei_der_person(s, pid, k)
         if not gefunden:
-            raise archiv.Fehler(400, "Die Auswahl passt nicht zur Liste dieser Person. Bitte die Seite neu laden.",
+            raise archiv.Fehler(400, "Die Auswahl stammt aus einer älteren Liste (etwa vor einem Neustart oder Mitternacht). Bitte „Auswahl leeren“ und die Dokumente neu wählen.",
                                 "AUSWAHL_FREMD")
         teile.append((k, *gefunden))
     dateien = []

@@ -219,6 +219,9 @@ async function laden() {
   catch (e) { if (nr === S.ladeNr) { S.docs = []; zeigeDocs(); fehlerZeigen(e.message, e.code); } return; }
   if (nr !== S.ladeNr) return;
   S.docs = (d.dokumente || []).map((x) => ({ ...x, schluessel: schluessel(x) }));
+  // J130: Die Auswahl übersteht ein Neuladen (Filter, neue Sitzung nach Neustart oder Frist); sie bekommt die
+  // Kennungen der aktuellen Liste, weil der Archiv-Dienst bei jeder Abfrage neue vergibt.
+  for (const x of S.docs) if (S.sel.has(x.schluessel)) S.sel.set(x.schluessel, x);
   S.seite = 0;
   S.karten = new Map();
   S.chipArten = new Set();
@@ -746,7 +749,8 @@ function versandOeffnen() {
 }
 
 async function versandLos() {
-  const ks = [...S.sel.values()].flatMap((d) => d.dateien.map((f) => f.kennung));
+  const aktuell = new Map(S.docs.map((x) => [x.schluessel, x]));
+  const ks = [...S.sel.values()].flatMap((d) => (aktuell.get(d.schluessel) || d).dateien.map((f) => f.kennung));
   $("vd-los").disabled = true; $("vd-status").textContent = "Paket wird gepackt und hochgeladen …";
   try {
     const r = await rufen("versenden", { patient: S.person.pid, dateien: ks, gesehen: $("vd-gesehen").checked });

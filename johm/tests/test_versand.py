@@ -402,5 +402,17 @@ class Versenden(unittest.TestCase):
         self.assertLess(routen.index("/johm/archiv/api/paket"), routen.index("/johm/archiv/{name:.*}"))
 
 
+class AuswahlNachNeuladen(unittest.TestCase):
+    """Anlass 0.10.115: Nach einem Neustart holte die Seite still eine neue Sitzung und eine neue Liste mit neuen
+    Kennungen; die Auswahl schickte die alten („Die Auswahl passt nicht zur Liste dieser Person“)."""
+
+    def test_auswahl_bekommt_die_kennungen_der_aktuellen_liste(self):
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        laden = js.index("S.docs = (d.dokumente || []).map(")
+        self.assertIn("if (S.sel.has(x.schluessel)) S.sel.set(x.schluessel, x);", js[laden:laden + 600])
+        los = js[js.index("async function versandLos"):]
+        self.assertIn("aktuell.get(d.schluessel) || d", los[:600])
+
+
 if __name__ == "__main__":
     unittest.main()
