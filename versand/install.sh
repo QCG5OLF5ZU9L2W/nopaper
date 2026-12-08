@@ -27,9 +27,12 @@
 #   FARBE=#336699                                  Farbe der Praxis fuer den Verlauf zur Mitte
 #   FAVICON_DATEI=/root/favicon.png                optional: PNG 512 x 512
 #   AUSSEHEN_NEU=1                                 gemerkte Werte verwerfen und neu fragen
+# Taegliche Aktualisierung (V16):
+#   AKTUALISIEREN=1                                0 = nichts einrichten bzw. eigene Dateien wieder entfernen
+#   NEUSTART_UM=03:30                              Neustart nach Updates, nur wenn noetig
 set -euo pipefail
 
-VERSION_INSTALLER=0.2.1
+VERSION_INSTALLER=0.3.0
 GOKAPI_FASSUNG="${GOKAPI_FASSUNG:-2.2.4}"
 GOKAPI_SHA256="${GOKAPI_SHA256:-}"
 PORT="${PORT:-53842}"
@@ -49,6 +52,8 @@ FARBE="${FARBE:-}"
 FAVICON_DATEI="${FAVICON_DATEI:-}"
 AUSSEHEN_NEU="${AUSSEHEN_NEU:-0}"
 LATO_DIR="${VERSAND_LATO_DIR:-/usr/share/fonts/truetype/lato}"
+AKTUALISIEREN="${AKTUALISIEREN:-1}"
+NEUSTART_UM="${NEUSTART_UM:-03:30}"
 
 # Pfade (fuer Tests ueber VERSAND_WURZEL in ein Verzeichnis umlenkbar)
 WURZEL="${VERSAND_WURZEL:-}"
@@ -57,6 +62,10 @@ PROG="$WURZEL/opt/versanddienst"
 DATEN="$WURZEL/var/lib/versanddienst"
 UNIT="$WURZEL/etc/systemd/system/versanddienst.service"
 BENUTZER=versanddienst
+APT_KONF="$WURZEL/etc/apt/apt.conf.d"
+PRUEFEN="$WURZEL/usr/local/sbin/versanddienst-pruefen"
+PRUEF_UNIT="$WURZEL/etc/systemd/system/versanddienst-pruefen"   # .service und .timer
+MOTD="$WURZEL/etc/update-motd.d/90-versanddienst"
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf 'FEHLER: %s\n' "$*" >&2; exit 1; }
@@ -456,6 +465,155 @@ WantedBy=multi-user.target
 EOF
 }
 
+# --- Taegliche Aktualisierung (V16) ----------------------------------------------------------------
+
+pruefe_uhrzeit() { [[ "$1" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "NEUSTART_UM muss die Form HH:MM haben: $1"; }
+
+schreibe_apt_aktualisierung() {  # $1 Verzeichnis apt.conf.d – Ubuntu-Pakete taeglich, Neustart nur wenn noetig
+  install -d -m 0755 "$1"
+  cat > "$1/20auto-upgrades" <<APTEOF
+// Versanddienst V16 – vom Installer $VERSION_INSTALLER geschrieben, wird bei jedem Lauf ersetzt
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+APTEOF
+  cat > "$1/52versanddienst-unattended-upgrades" <<APTEOF
+// Versanddienst V16 – vom Installer $VERSION_INSTALLER geschrieben, wird bei jedem Lauf ersetzt.
+// Ergaenzt 50unattended-upgrades von Ubuntu: nur die Quellen der eigenen Fassung, Neustart nachts nur wenn noetig.
+#clear Unattended-Upgrade::Allowed-Origins;
+Unattended-Upgrade::Allowed-Origins {
+        "\${distro_id}:\${distro_codename}";
+        "\${distro_id}:\${distro_codename}-security";
+        "\${distro_id}:\${distro_codename}-updates";
+};
+Unattended-Upgrade::DevRelease "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "$NEUSTART_UM";
+Unattended-Upgrade::SyslogEnable "true";
+Dpkg::Options {
+        "--force-confdef";
+        "--force-confold";
+};
+APTEOF
+  chmod 0644 "$1/20auto-upgrades" "$1/52versanddienst-unattended-upgrades"
+}
+
+schreibe_pruefen() {  # $1 Skript – vergleicht die eingespielte Gokapi-Fassung mit der neuesten bei GitHub, laedt nichts
+  install -d -m 0755 "$(dirname "$1")"
+  cat > "$1" <<'PRUEFEOF'
+#!/usr/bin/env bash
+# Versanddienst V16 (3): meldet eine neuere Gokapi-Fassung. Laedt nichts herunter und fuehrt nichts aus.
+# Vom Installer geschrieben, wird bei jedem Lauf ersetzt. Protokoll: journalctl -t versanddienst-pruefen
+set -uo pipefail
+PROG="${VERSAND_PROG:-/opt/versanddienst}"
+DATEN="${VERSAND_DATEN:-/var/lib/versanddienst}"
+API="${VERSAND_GITHUB_API:-https://api.github.com/repos/Forceu/Gokapi/releases/latest}"
+melde() { logger -t versanddienst-pruefen -p "user.$1" -- "$2"; }
+
+ziel="$(readlink "$PROG/gokapi" 2>/dev/null || true)"            # /opt/versanddienst/<Fassung>/gokapi
+ist="$(basename "$(dirname "$ziel")")"
+[[ "$ist" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { melde warning "eingespielte Gokapi-Fassung nicht erkennbar"; exit 0; }
+
+antwort="$(curl -fsS --max-time 30 --proto '=https,file' -H 'Accept: application/vnd.github+json' "$API" 2>/dev/null)" \
+  || { melde notice "GitHub nicht erreichbar – Gokapi $ist nicht geprueft"; exit 0; }
+neu="$(printf '%s' "$antwort" | python3 -c 'import json,sys
+try: print(str(json.load(sys.stdin).get("tag_name","")).lstrip("v"))
+except Exception: pass')"
+[[ "$neu" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { melde notice "keine Fassung in der Antwort von GitHub – Gokapi $ist nicht geprueft"; exit 0; }
+
+if [[ "$neu" != "$ist" && "$(printf '%s\n%s\n' "$ist" "$neu" | sort -V | tail -n1)" == "$neu" ]]; then
+  printf 'installiert=%s\nneu=%s\ngeprueft=%s\n' "$ist" "$neu" "$(date -Iseconds)" > "$DATEN/gokapi-neu.tmp"
+  mv -f "$DATEN/gokapi-neu.tmp" "$DATEN/gokapi-neu"
+  melde warning "Gokapi $neu ist neuer als die eingespielte $ist – einspielen: GOKAPI_FASSUNG=$neu sudo -E bash install.sh"
+else
+  rm -f "$DATEN/gokapi-neu"
+  melde info "Gokapi $ist ist aktuell (GitHub: $neu)"
+fi
+exit 0
+PRUEFEOF
+  chmod 0755 "$1"
+}
+
+schreibe_pruef_units() {  # $1 Pfad ohne Endung – .service (einmal) und .timer (taeglich)
+  cat > "$1.service" <<UNITEOF
+# Versanddienst V16 – vom Installer $VERSION_INSTALLER geschrieben, wird bei jedem Lauf ersetzt
+[Unit]
+Description=Versanddienst: neuere Gokapi-Fassung melden
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/versanddienst-pruefen
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=$DATEN_IM_DIENST
+UNITEOF
+  cat > "$1.timer" <<UNITEOF
+# Versanddienst V16 – vom Installer $VERSION_INSTALLER geschrieben, wird bei jedem Lauf ersetzt
+[Unit]
+Description=Versanddienst: taeglich nach neuer Gokapi-Fassung sehen
+
+[Timer]
+OnCalendar=*-*-* 07:15
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNITEOF
+  chmod 0644 "$1.service" "$1.timer"
+}
+
+schreibe_motd() {  # $1 Datei – Hinweise bei der Anmeldung per SSH
+  install -d -m 0755 "$(dirname "$1")"
+  cat > "$1" <<MOTDEOF
+#!/bin/sh
+# Versanddienst V16 – vom Installer $VERSION_INSTALLER geschrieben, wird bei jedem Lauf ersetzt
+D=$DATEN_IM_DIENST
+if [ -r "\$D/gokapi-neu" ]; then
+  ist=\$(sed -n 's/^installiert=//p' "\$D/gokapi-neu"); neu=\$(sed -n 's/^neu=//p' "\$D/gokapi-neu")
+  echo ""
+  echo "Versanddienst: Gokapi \$neu ist erschienen (eingespielt: \$ist). Erst Aenderungen lesen, dann:"
+  echo "  GOKAPI_FASSUNG=\$neu sudo -E bash install.sh     (Pruefsumme: versand/BETRIEB.md)"
+fi
+if [ -f /var/run/reboot-required ]; then
+  echo "Versanddienst: Neustart nach Updates noetig – erfolgt automatisch um $NEUSTART_UM."
+fi
+L=/var/log/unattended-upgrades/unattended-upgrades.log
+if [ -r "\$L" ]; then
+  z=\$(grep -E 'INFO (All upgrades installed|No packages found)|ERROR' "\$L" | tail -n 1 | cut -c1-160)
+  [ -n "\$z" ] && echo "Versanddienst: letzte Ubuntu-Aktualisierung: \$z"
+fi
+exit 0
+MOTDEOF
+  chmod 0755 "$1"
+}
+
+aktualisierung_einrichten() {
+  if [[ "$AKTUALISIEREN" != 1 ]]; then
+    log "Taegliche Aktualisierung aus (AKTUALISIEREN=0) – eigene Dateien werden entfernt"
+    systemctl disable --now versanddienst-pruefen.timer >/dev/null 2>&1 || true
+    rm -f -- "$APT_KONF/52versanddienst-unattended-upgrades" "$PRUEFEN" "$PRUEF_UNIT.service" "$PRUEF_UNIT.timer" "$MOTD"
+    # 20auto-upgrades gehoert Ubuntu (Paket unattended-upgrades) und bleibt
+    return
+  fi
+  log "Taegliche Aktualisierung (V16): Ubuntu-Pakete, Neustart um $NEUSTART_UM wenn noetig, Gokapi nur melden"
+  schreibe_apt_aktualisierung "$APT_KONF"
+  schreibe_pruefen "$PRUEFEN"
+  schreibe_pruef_units "$PRUEF_UNIT"
+  schreibe_motd "$MOTD"
+  systemctl daemon-reload
+  systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
+  systemctl enable --now versanddienst-pruefen.timer >/dev/null 2>&1
+}
+
 # --- Ablauf ----------------------------------------------------------------------------------------
 
 passwort_abfragen() {
@@ -515,10 +673,11 @@ main() {
   pruefe_ip "$PROXY_IP"
   aussehen_werte
   [[ "$PORT" =~ ^[0-9]+$ ]] || die "PORT ist keine Zahl"
+  pruefe_uhrzeit "$NEUSTART_UM"
 
   log "Pakete"
   apt-get update -qq
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl unzip python3 fonts-lato >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl unzip python3 fonts-lato unattended-upgrades >/dev/null
 
   log "Gokapi $GOKAPI_FASSUNG ($arch)"
   datei="$(release_datei "$GOKAPI_FASSUNG" "$arch")"
@@ -556,6 +715,7 @@ main() {
   systemctl enable versanddienst.service >/dev/null 2>&1
   systemctl restart versanddienst.service
   firewall
+  aktualisierung_einrichten
 
   sleep 2
   if systemctl is-active --quiet versanddienst.service; then

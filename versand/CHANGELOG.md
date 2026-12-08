@@ -2,6 +2,20 @@
 
 Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `AGENTS.md`.
 
+## 0.3.0 (2026-12-08)
+
+- **Tägliche Aktualisierung (V16):** Der Installer richtet `unattended-upgrades` ein (Ubuntu-Pakete aus `-security`
+  und `-updates` täglich, Neustart um 03:30 nur wenn nötig, `NEUSTART_UM`), dazu `versanddienst-pruefen` mit
+  täglichem Zeitgeber: meldet eine neuere Gokapi-Fassung im Protokoll und bei der Anmeldung per SSH, lädt nichts.
+  `AKTUALISIEREN=0` schaltet ab und entfernt die eigenen Dateien. Paket `unattended-upgrades` wird mit installiert.
+- Tests: Dateien für apt, Vergleich der Fassungen (neuer, gleich, älter, 2.2.10 > 2.2.4, ohne Netz, unsinnige Antwort),
+  Hinweis verschwindet nach dem Einspielen, Zeitgeber, Anmeldehinweis, Lauf mit und ohne V16, falsche Uhrzeit.
+
+## Entschieden, nicht gebaut
+
+- **Tägliche Aktualisierung der VM (V16, 2026-12-08):** Ubuntu-Pakete täglich über `unattended-upgrades`, Neustart
+  um 03:30 nur wenn nötig; neue Gokapi-Fassungen werden nur gemeldet (Protokoll und Anmeldung per SSH), nicht eingespielt.
+
 ## 0.2.1 (2026-12-08)
 
 - **Layout wie im Mockup** (Befund auf der VM: „das mockup hatte ein anderes layout“): Gokapi setzt über die Karte einen

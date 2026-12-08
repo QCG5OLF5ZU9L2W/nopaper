@@ -107,6 +107,27 @@ Das neue Aussehen gilt nur auf den öffentlichen Seiten (`public.js` setzt die K
 Die Schrift liegt unter `/custom/Lato-*.ttf` derselben Adresse; Caddy muss `/custom/*` durchlassen (bei „alles offen außer
 `/api/*` und `/login`“ der Fall).
 
+## 4a. Tägliche Aktualisierung (V16, ab Installer 0.3.0)
+
+- **Ubuntu:** `unattended-upgrades` spielt täglich alle Pakete aus `…-security` und `…-updates` der eigenen Fassung ein
+  (`/etc/apt/apt.conf.d/20auto-upgrades`, `52versanddienst-unattended-upgrades`; Zeitgeber `apt-daily` und
+  `apt-daily-upgrade` von Ubuntu). Keine fremden Quellen, kein Wechsel der Ubuntu-Fassung, alte Kernel werden entfernt.
+- **Neustart:** nur wenn ein Update ihn verlangt (`/var/run/reboot-required`), um **03:30** (`NEUSTART_UM=HH:MM`).
+  Die Abholseite ist dann ein bis zwei Minuten weg; Gokapi startet als Dienst wieder, Pakete bleiben.
+- **Gokapi:** `versanddienst-pruefen.timer` fragt täglich gegen 07:15 bei GitHub die neueste Fassung ab und meldet eine
+  neuere – im Protokoll und bei der Anmeldung per SSH, mit dem Befehl zum Einspielen. Es wird nichts heruntergeladen.
+  Einspielen von Hand: Änderungen von Gokapi lesen, dann `GOKAPI_FASSUNG=<neu> sudo -E bash install.sh` (Prüfsumme wie
+  in Abschnitt 1).
+- **Nachsehen:**
+  - `journalctl -t versanddienst-pruefen -n 20` – Ergebnis des Vergleichs mit GitHub
+  - `less /var/log/unattended-upgrades/unattended-upgrades.log` – was Ubuntu eingespielt hat
+  - `systemctl list-timers 'apt-daily*' versanddienst-pruefen.timer` – wann es das nächste Mal läuft
+  - `sudo unattended-upgrade --dry-run --debug` – Probelauf ohne Änderung
+- **Voraussetzung OPNsense:** ausgehend HTTPS von der VM zu den Spiegeln von Ubuntu (`archive.ubuntu.com`,
+  `security.ubuntu.com` bzw. der eingetragene Spiegel) und zu `api.github.com`; ins Praxisnetz weiterhin nichts (V2).
+- **Abschalten:** `AKTUALISIEREN=0 sudo -E bash install.sh` entfernt die eigenen Dateien und den Zeitgeber;
+  `20auto-upgrades` gehört dem Ubuntu-Paket und bleibt.
+
 ## 5. Grenzen (bewusst)
 
 - Sperre nach Fehlversuchen nur je IP-Adresse, Löschen nach Abruf oder Ablauf spätestens nach einer Stunde

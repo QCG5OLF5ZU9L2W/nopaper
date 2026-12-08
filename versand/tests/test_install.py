@@ -350,6 +350,29 @@ class Ablauf(unittest.TestCase):
         self.assertNotIn("runuser", proto)
         self.assertIn("ufw allow from 192.0.2.1", proto)
 
+    def test_aktualisierung_im_lauf(self):
+        r = self.lauf()
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        for p in ("etc/apt/apt.conf.d/20auto-upgrades", "etc/apt/apt.conf.d/52versanddienst-unattended-upgrades",
+                  "usr/local/sbin/versanddienst-pruefen", "etc/systemd/system/versanddienst-pruefen.service",
+                  "etc/systemd/system/versanddienst-pruefen.timer", "etc/update-motd.d/90-versanddienst"):
+            self.assertTrue(os.path.exists(os.path.join(self.w, p)), p)
+        self.assertIn("systemctl enable --now versanddienst-pruefen.timer", lies(self.proto))
+        # abschalten: eigene Dateien weg, Zeitgeber aus, 20auto-upgrades bleibt
+        os.unlink(self.proto)
+        r = self.lauf(AKTUALISIEREN="0", OEFFENTLICHE_URL="", PRAXISNAME="", WEITERLEITUNG="", PROXY_IP="",
+                      FUSS_NAME="", IMPRESSUM_URL="", FARBE="")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        for p in ("etc/apt/apt.conf.d/52versanddienst-unattended-upgrades", "usr/local/sbin/versanddienst-pruefen",
+                  "etc/systemd/system/versanddienst-pruefen.timer", "etc/update-motd.d/90-versanddienst"):
+            self.assertFalse(os.path.exists(os.path.join(self.w, p)), p)
+        self.assertIn("systemctl disable --now versanddienst-pruefen.timer", lies(self.proto))
+
+    def test_falsche_uhrzeit_bricht_vor_aenderungen_ab(self):
+        r = self.lauf(NEUSTART_UM="3 Uhr")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(list(self.alle_dateien()), [])
+
     def test_firewall_aus(self):
         r = self.lauf(FIREWALL="0")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -360,6 +383,148 @@ class Ablauf(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(list(self.alle_dateien()), [])
 
+
+
+
+class Aktualisierung(unittest.TestCase):
+    """V16: Ubuntu-Pakete taeglich, Neustart nur wenn noetig, Gokapi nur melden."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.t = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_uhrzeit(self):
+        for gut in ("03:30", "00:00", "23:59"):
+            self.assertEqual(bash(f"pruefe_uhrzeit {gut}").returncode, 0, gut)
+        for schlecht in ("3:30", "24:00", "03:60", "nachts", ""):
+            self.assertNotEqual(bash(f"pruefe_uhrzeit '{schlecht}'").returncode, 0, schlecht)
+
+    def test_apt_dateien(self):
+        r = bash(f'NEUSTART_UM=04:10; schreibe_apt_aktualisierung "{self.t}/apt"')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        auto = lies(os.path.join(self.t, "apt/20auto-upgrades"))
+        self.assertIn('APT::Periodic::Unattended-Upgrade "1";', auto)
+        self.assertIn('APT::Periodic::Update-Package-Lists "1";', auto)
+        uu = lies(os.path.join(self.t, "apt/52versanddienst-unattended-upgrades"))
+        self.assertIn("#clear Unattended-Upgrade::Allowed-Origins;", uu)
+        for q in ('"${distro_id}:${distro_codename}";', '"${distro_id}:${distro_codename}-security";',
+                  '"${distro_id}:${distro_codename}-updates";'):
+            self.assertIn(q, uu)                                   # wird von unattended-upgrades ersetzt, nicht von bash
+        self.assertNotIn("proposed", uu)
+        self.assertNotIn("backports", uu)
+        self.assertIn('Unattended-Upgrade::Automatic-Reboot "true";', uu)
+        self.assertIn('Unattended-Upgrade::Automatic-Reboot-Time "04:10";', uu)
+        self.assertIn('Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";', uu)
+
+    def test_apt_syntax(self):
+        if subprocess.run(["which", "apt-config"], capture_output=True).returncode:
+            self.skipTest("apt-config fehlt")
+        bash(f'schreibe_apt_aktualisierung "{self.t}/apt"')
+        for n in ("20auto-upgrades", "52versanddienst-unattended-upgrades"):
+            r = subprocess.run(["apt-config", "-c", os.path.join(self.t, "apt", n), "dump"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, n + r.stderr)
+        r = subprocess.run(["apt-config", "-c", os.path.join(self.t, "apt/52versanddienst-unattended-upgrades"), "dump",
+                            "Unattended-Upgrade::Automatic-Reboot-Time"], capture_output=True, text=True)
+        self.assertIn('"03:30"', r.stdout)
+
+    def pruefen(self, antwort=None, fassung="2.2.4"):
+        prog, daten, binr = (os.path.join(self.t, n) for n in ("opt", "daten", "bin"))
+        for o in (os.path.join(prog, fassung), daten, binr):
+            os.makedirs(o, exist_ok=True)
+        schreibe(os.path.join(prog, fassung, "gokapi"), "x")
+        if not os.path.islink(os.path.join(prog, "gokapi")):
+            os.symlink(os.path.join(prog, fassung, "gokapi"), os.path.join(prog, "gokapi"))
+        self.log = os.path.join(self.t, "log")
+        schreibe(os.path.join(binr, "logger"), f'#!/bin/sh\necho "$@" >> "{self.log}"\n')
+        os.chmod(os.path.join(binr, "logger"), 0o755)
+        skript = os.path.join(self.t, "versanddienst-pruefen")
+        bash(f'schreibe_pruefen "{skript}"')
+        api = os.path.join(self.t, "latest.json")
+        if antwort is not None:
+            schreibe(api, antwort)
+        env = dict(os.environ, VERSAND_PROG=prog, VERSAND_DATEN=daten, VERSAND_GITHUB_API="file://" + api,
+                   PATH=binr + os.pathsep + os.environ["PATH"])
+        r = subprocess.run([skript], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return os.path.join(daten, "gokapi-neu"), (lies(self.log) if os.path.exists(self.log) else "")
+
+    def test_neuere_fassung_wird_gemeldet(self):
+        datei, log = self.pruefen(json.dumps({"tag_name": "v2.3.0"}))
+        inhalt = lies(datei)
+        self.assertIn("installiert=2.2.4", inhalt)
+        self.assertIn("neu=2.3.0", inhalt)
+        self.assertIn("GOKAPI_FASSUNG=2.3.0", log)
+        self.assertIn("user.warning", log)
+
+    def test_gleiche_fassung(self):
+        datei, log = self.pruefen(json.dumps({"tag_name": "v2.2.4"}))
+        self.assertFalse(os.path.exists(datei))
+        self.assertIn("aktuell", log)
+
+    def test_aeltere_fassung_bei_github(self):
+        datei, _ = self.pruefen(json.dumps({"tag_name": "v2.2.10"}), fassung="2.10.0")
+        self.assertFalse(os.path.exists(datei))
+
+    def test_zweistellige_teile_richtig_verglichen(self):
+        datei, _ = self.pruefen(json.dumps({"tag_name": "v2.2.10"}))
+        self.assertIn("neu=2.2.10", lies(datei))
+
+    def test_hinweis_verschwindet_nach_dem_einspielen(self):
+        datei, _ = self.pruefen(json.dumps({"tag_name": "v2.3.0"}))
+        self.assertTrue(os.path.exists(datei))
+        datei, _ = self.pruefen(json.dumps({"tag_name": "v2.2.4"}))
+        self.assertFalse(os.path.exists(datei))
+
+    def test_ohne_netz_kein_fehler(self):
+        datei, log = self.pruefen(None)                       # Datei fehlt: wie keine Verbindung
+        self.assertFalse(os.path.exists(datei))
+        self.assertIn("GitHub nicht erreichbar", log)
+
+    def test_unsinnige_antwort(self):
+        datei, log = self.pruefen("<html>rate limit</html>")
+        self.assertFalse(os.path.exists(datei))
+        self.assertIn("keine Fassung", log)
+
+    def test_laedt_nichts_und_fuehrt_nichts_aus(self):
+        bash(f'schreibe_pruefen "{self.t}/p"')
+        text = lies(os.path.join(self.t, "p"))
+        self.assertNotIn("install.sh\" ", text)
+        self.assertNotIn("bash install", text.replace("sudo -E bash install.sh", ""))
+        self.assertNotIn("releases/download", text)
+        self.assertEqual(text.count("curl "), 1)
+
+    def test_units(self):
+        r = bash(f'DATEN_IM_DIENST=/var/lib/versanddienst; schreibe_pruef_units "{self.t}/versanddienst-pruefen"')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        timer = lies(os.path.join(self.t, "versanddienst-pruefen.timer"))
+        self.assertIn("OnCalendar=*-*-* 07:15", timer)
+        self.assertIn("Persistent=true", timer)
+        dienst = lies(os.path.join(self.t, "versanddienst-pruefen.service"))
+        self.assertIn("ReadWritePaths=/var/lib/versanddienst", dienst)
+        self.assertIn("ProtectSystem=strict", dienst)
+        if subprocess.run(["which", "systemd-analyze"], capture_output=True).returncode == 0:
+            for n in ("versanddienst-pruefen.service", "versanddienst-pruefen.timer"):
+                r = subprocess.run(["systemd-analyze", "verify", "--man=no", os.path.join(self.t, n)],
+                                   capture_output=True, text=True)
+                fehler = [z for z in r.stderr.splitlines() if "versanddienst-pruefen" in z and "not executable" not in z
+                          and "not found" not in z.lower()]
+                self.assertEqual(fehler, [], r.stderr)
+
+    def test_motd(self):
+        daten = os.path.join(self.t, "daten")
+        os.makedirs(daten)
+        motd = os.path.join(self.t, "90-versanddienst")
+        bash(f'DATEN_IM_DIENST="{daten}"; NEUSTART_UM=03:30; schreibe_motd "{motd}"')
+        self.assertEqual(subprocess.run(["sh", motd], capture_output=True, text=True).returncode, 0)
+        ohne = subprocess.run(["sh", motd], capture_output=True, text=True).stdout
+        self.assertNotIn("Gokapi", ohne)
+        schreibe(os.path.join(daten, "gokapi-neu"), "installiert=2.2.4\nneu=2.3.0\ngeprueft=2026-12-08T19:00:00+01:00\n")
+        mit = subprocess.run(["sh", motd], capture_output=True, text=True).stdout
+        self.assertIn("Gokapi 2.3.0 ist erschienen (eingespielt: 2.2.4)", mit)
+        self.assertIn("GOKAPI_FASSUNG=2.3.0 sudo -E bash install.sh", mit)
 
 
 class Aussehen(unittest.TestCase):
