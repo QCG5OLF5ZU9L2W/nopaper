@@ -221,3 +221,10 @@ Link geht nur auf `https://`-Adressen und öffnet sich ohne Weitergabe der Abhol
 **Offen (Vorschlag):** ob „Powered by Gokapi“ ganz entfällt oder klein dahinter stehen bleibt („Praxis … · Impressum und
 Datenschutz · mit Gokapi“). Vorschlag: stehen lassen – Gokapi steht unter der AGPL-3.0, der Link führt zum Quellcode des
 unveränderten Programms und nennt fair, womit die Seite läuft.
+
+**Nachtrag 2026-12-08, 13:46 – Hintergrund als Farbverlauf** (Verantwortlicher: „als farbverlauf bitte:“ mit einem Bild in der
+Farbe der Praxis; **entschieden, nicht gebaut**). (V13) Der Hintergrund der öffentlichen Seiten wird ein **Farbverlauf aus
+der Farbe der Praxis** statt des dunklen Verlaufs von Gokapi, über `custom/custom.css`. Die Farbe fragt der Installer ab
+wie die Werte aus V12 (Wert im privaten Repository). Vorschlag, zu bestätigen: schräger Verlauf von der Farbe der Praxis
+oben links zu einer sehr hellen Fassung derselben Farbe unten rechts; weil der Hintergrund damit hell wird, stellt
+`custom.css` Texte, Eingabefeld und Knopf auf dunkle Schrift um (Kontrast nach WCAG AA, mindestens 4,5 : 1).
