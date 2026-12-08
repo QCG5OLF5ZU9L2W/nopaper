@@ -656,8 +656,8 @@ class LetzteFormateUndHintergrund(unittest.TestCase):
         self.assertEqual(archiv.art_erkennen(d), "docx")
         self.assertEqual(archiv.volltext(d, "application/octet-stream"), "befund & bericht hpv negativ")
         with contextlib.redirect_stdout(io.StringIO()) as aus:
-            self.assertIsNone(archiv.vorschau(d, ""))
-            self.assertIsNone(archiv.anzeige_pdf(d))
+            self.assertEqual(archiv.vorschau(d, "")[:8], b"\x89PNG\r\n\x1a\n")   # (35): Text als Vorschau
+            self.assertIsNone(archiv.anzeige_pdf(d))                         # PDF nur über LibreOffice
         self.assertEqual(aus.getvalue(), "")                                # kein „nicht lesbar“ für Word
 
     def test_abgeschnittene_jpeg(self):
@@ -889,6 +889,146 @@ class ZaehlerVorabHolen(unittest.TestCase):
         for pool in ("ocr", "bild"):
             if w.ZUSTAND[pool]:
                 w.ZUSTAND[pool].shutdown()
+
+
+def minimal_docx(text="CTG unauffällig, Basalfrequenz normal"):
+    import zipfile
+    puffer = io.BytesIO()
+    with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   '<Default Extension="xml" ContentType="application/xml"/>'
+                   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+        z.writestr("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                   f'<w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p><w:p><w:r><w:t>Zweite Zeile</w:t></w:r></w:p></w:body></w:document>')
+    return puffer.getvalue()
+
+
+class BueroUndMehrereDateien(unittest.TestCase):
+    """J127 (35)–(37)."""
+
+    def setUp(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow fehlt")
+
+    def ram_reste(self):
+        return sorted(n for n in os.listdir("/dev/shm") if n.startswith("johm-archiv-") and n != "johm-archiv-lo-profil")
+
+    def test_formate(self):
+        import zipfile
+        self.assertEqual(archiv.art_erkennen(minimal_docx()), "docx")
+        p = io.BytesIO()
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("xl/workbook.xml", "<workbook/>")
+        self.assertEqual(archiv.art_erkennen(p.getvalue()), "xlsx")
+        self.assertEqual(archiv.art_erkennen(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 100), "ole")
+        self.assertEqual(archiv.art_erkennen(b"{\\rtf1\\ansi Befund}"), "rtf")
+
+    def test_word_sofort_als_text(self):
+        d = minimal_docx()
+        self.assertEqual(archiv.vorschau(d, "")[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertIn("ctg unauffällig", archiv.volltext(d, ""))
+        self.assertEqual(archiv.docx_text(d).splitlines()[:2], ["CTG unauffällig, Basalfrequenz normal", "Zweite Zeile"])
+
+    def test_word_mit_libreoffice_nur_im_ram(self):
+        if not archiv.soffice():
+            self.skipTest("LibreOffice fehlt")
+        vorher = set(Path(tempfile.gettempdir()).iterdir())
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            pdf = archiv.buero_pdf(minimal_docx())
+        self.assertEqual(pdf[:5], b"%PDF-")
+        self.assertIn("ctg unauffällig", archiv.volltext(pdf, "application/pdf"))
+        self.assertEqual(self.ram_reste(), [])                               # RAM-Ordner gelöscht
+        self.assertEqual(set(Path(tempfile.gettempdir()).iterdir()) - vorher, set())
+        self.assertNotIn("CTG", aus.getvalue())
+
+    def test_vorberechnen_word_ersetzt_text_durch_pdf(self):
+        if not archiv.soffice():
+            self.skipTest("LibreOffice fehlt")
+        S = archiv.Sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+            archiv.vorberechnen(S, s, "k", minimal_docx(), (360,), False)
+            text_vorschau = s.vorschauen[("k", 360)]
+            archiv.vorberechnen(S, s, "k", minimal_docx(), (1100,), True)
+        self.assertEqual(s.anzeigen["k"][:5], b"%PDF-")
+        self.assertNotEqual(s.vorschauen[("k", 360)], text_vorschau)          # ersetzt durch die PDF-Seite
+        self.assertNotIn("k", s.unlesbar)
+
+    def test_ram_ordner_auch_bei_fehler_weg(self):
+        with self.assertRaises(RuntimeError):
+            with archiv.ram_ordner() as o:
+                open(os.path.join(o, "x"), "wb").write(b"geheim")
+                raise RuntimeError
+        self.assertEqual(self.ram_reste(), [])
+
+    def test_mehrere_dateien_eine_pdf_und_zip(self):
+        import zipfile
+        a = archiv._g4_pdf(fax_tiff(1))
+        b = archiv.anzeige_pdf(dicom_datei())
+        alle = archiv.pdf_zusammen([a, b])
+        self.assertEqual(archiv.pdf_seiten(alle), 2)
+        self.assertEqual(self.ram_reste(), [])
+        originale = [("image/tiff", fax_tiff(1)), ("image/tiff", dicom_datei()), ("application/pdf", a)]
+        paket = archiv.zip_originale(originale)
+        with zipfile.ZipFile(io.BytesIO(paket)) as z:
+            self.assertEqual(z.namelist(), ["dokument-1.tiff", "dokument-2.tiff", "dokument-3.pdf"])
+            for (typ, daten), name in zip(originale, z.namelist()):
+                self.assertEqual(z.read(name), daten)                      # Byte für Byte unverändert
+
+    def test_vorschau_seite_n(self):
+        from PIL import Image
+        seiten = [Image.new("L", (300, 400), v) for v in (30, 120, 220)]
+        p = io.BytesIO()
+        seiten[0].save(p, "TIFF", save_all=True, append_images=seiten[1:])
+        d = p.getvalue()
+        for n, v in ((1, 30), (2, 120), (3, 220)):
+            with Image.open(io.BytesIO(archiv.vorschau(d, "image/tiff", 200, n))) as b:
+                self.assertEqual(b.getpixel((5, 5)), v)
+        self.assertIsNone(archiv.vorschau(d, "image/tiff", 200, 4))
+
+    def test_archiv_fehler_einmal(self):
+        import asyncio
+        w = archiv_web_laden()
+        w.ZUSTAND.update({"sitzungen": archiv.Sitzungen()})
+        S = w.sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+        aufrufe = []
+
+        def holen(k):
+            aufrufe.append(k)
+            raise archiv.Fehler(422, "Im Praxisarchiv nicht lesbar.", "DATEI_NICHT_LESBAR")
+        alt = w._ganz_holen
+        w._ganz_holen = holen
+        self.addCleanup(lambda: setattr(w, "_ganz_holen", alt))
+        for _ in range(3):
+            with self.assertRaises(archiv.Fehler) as f:
+                asyncio.run(w.holen(s, "AbCdEfGhIjKlMnOp"))
+            self.assertEqual(f.exception.text, "Im Praxisarchiv nicht lesbar.")
+        self.assertEqual(len(aufrufe), 1)
+        self.assertIn("AbCdEfGhIjKlMnOp", s.archiv_fehler)
+
+    def test_dienstmeldung_nicht_lesbar(self):
+        EINST.clear()
+        EINST["archiv"] = {"adresse": "https://archiv.example.org"}
+        tmp = Path(tempfile.mkdtemp(prefix="archiv-test-"))
+        (tmp / "archiv-johm").write_text("t")
+        os.environ["CREDENTIALS_DIRECTORY"] = str(tmp)
+
+        class Oeffner:
+            def open(self, req, timeout=0):
+                raise HTTPError(req.full_url, 502, "x", {}, io.BytesIO(b'{"code": "DATEI_NICHT_LESBAR"}'))
+        alt = archiv._oeffner
+        archiv._oeffner = lambda cfg: Oeffner()
+        self.addCleanup(lambda: setattr(archiv, "_oeffner", alt))
+        with self.assertRaises(archiv.Fehler) as f:
+            archiv.datei_oeffnen("AbCdEfGhIjKlMnOp")
+        self.assertEqual((f.exception.status, f.exception.code, f.exception.text), (422, "DATEI_NICHT_LESBAR", "Im Praxisarchiv nicht lesbar."))
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):
