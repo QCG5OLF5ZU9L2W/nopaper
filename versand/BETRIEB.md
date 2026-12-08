@@ -1,0 +1,104 @@
+# Versanddienst – Betrieb
+
+Gokapi 2.2.4 auf einer eigenen VM (Ubuntu 26.04 LTS) in der DMZ, davor Caddy auf der OPNsense.
+Entscheidungen: `versand/AGENTS.md` (V1–V10, Abschnitt 5 und Nachträge).
+
+## 1. Installation auf der VM
+
+```
+sudo bash install.sh
+```
+
+Der Installer fragt beim ersten Lauf: öffentliche Adresse der Abholseite, Name der Praxis, Website der Praxis, die
+IP-Adresse, mit der die OPNsense die VM erreicht, und das Passwort des Administrators (verdeckt, mindestens
+12 Zeichen). Alles außer dem Passwort lässt sich vorab als Umgebungsvariable setzen (Kopf von `install.sh`).
+
+Was er tut:
+
+- Gokapi 2.2.4 von GitHub laden, SHA-256 prüfen (Angabe von GitHub oder `GOKAPI_SHA256`), nach
+  `/opt/versanddienst/2.2.4/gokapi`, Verweis `/opt/versanddienst/gokapi`.
+- Systembenutzer `versanddienst`, Daten in `/var/lib/versanddienst/{config,data}` (0700), Aussehen in
+  `/var/lib/versanddienst/custom` (Abschnitt 4).
+- `config.json` selbst schreiben (der Einrichtungs-Assistent von Gokapi ist beim ersten Start ohne Anmeldung offen
+  und wird so nie gestartet): Verschlüsselung keine, `SaveIp` aus, kein Dateiname in der URL, TLS aus (macht die
+  OPNsense).
+- Konto des Administrators mit `--deployment-password` anlegen.
+- Dienst `versanddienst.service` mit Härtung, Netzsperre (nur `localhost` und die OPNsense), ohne Auslagerung und
+  Speicherabbilder.
+- ufw: eingehend nur SSH (`SSH_VON`, sonst von überall) und der Port von Gokapi (Standard 53842) nur von der OPNsense.
+  `FIREWALL=0` lässt ufw in Ruhe.
+
+Ein zweiter Lauf aktualisiert Programm, Umgebung und Dienst; Konfiguration, Konto und Pakete bleiben. Andere Fassung:
+`GOKAPI_FASSUNG=… GOKAPI_SHA256=… sudo -E bash install.sh`. Neues Passwort: `PASSWORT_NEU=1`.
+
+## 2. Caddy auf der OPNsense
+
+Ziel: `https://<öffentliche Adresse>` → `http://<VM>:53842`. Aus dem Internet nur die Abholseite, die API nur von
+`llm`, alles andere gesperrt. Gokapi liest die echte Adresse der Patientin aus `X-Forwarded-For` (die OPNsense steht
+in `GOKAPI_TRUSTED_PROXIES`), damit die Bremse gegen Raten je Person wirkt und nicht für alle zusammen.
+
+Pfadregeln (in der Oberfläche von os-caddy als Handler je Pfad, für `/api/*` mit einer Zugriffsliste nur für `llm`):
+
+| Pfad | Zugriff |
+|---|---|
+| `/`, `/d`, `/d/*`, `/dh/*`, `/downloadFile`, `/error`, `/error-*` | alle |
+| `/assets/*`, `/css/*`, `/js/*`, `/custom/*`, `/serviceworker/*`, `/main.wasm` | alle |
+| `/favicon*`, `/site.webmanifest`, `/robots.txt` | alle |
+| `/api/*` | nur `llm` |
+| alles andere (`/admin`, `/login`, `/logout`, `/apiKeys`, `/users`, `/logs`, `/apidocumentation/*`, `/forgotpw`, `/publicUpload`, `/uploadChunk`, `/filerequests`, …) | gesperrt (403) |
+
+Gleichwertig als Caddyfile (zum Vergleich mit der Oberfläche):
+
+```
+abholung.example.org {
+    @oeffentlich path / /d /d/* /dh/* /downloadFile /error /error-* /assets/* /css/* /js/* /custom/* /serviceworker/* /main.wasm /favicon* /site.webmanifest /robots.txt
+    @api_llm {
+        path /api/*
+        remote_ip 192.0.2.50
+    }
+    handle @oeffentlich {
+        reverse_proxy 198.51.100.10:53842
+    }
+    handle @api_llm {
+        reverse_proxy 198.51.100.10:53842
+    }
+    handle {
+        respond 403
+    }
+}
+```
+
+`192.0.2.50` steht für `llm`, `198.51.100.10` für die VM.
+
+## 3. Verwaltung
+
+Nur über einen Tunnel auf die VM:
+
+```
+ssh -L 53842:127.0.0.1:53842 <VM>
+```
+
+Dann `http://127.0.0.1:53842/admin`. Einmalig: unter „API“ einen Schlüssel **nur mit „Upload“** für johm anlegen.
+Der Schlüssel kommt auf `llm` als Credential für johm (wie das Token des Archiv-Dienstes), nie in Konfiguration oder
+Protokoll.
+
+## 4. Aussehen
+
+Dateien nach `/var/lib/versanddienst/custom/` (root, lesbar für den Dienst), danach
+`systemctl restart versanddienst`:
+
+- `custom.css` – Farben, Schrift, Logo
+- `public.js` – Texte der Abholseite auf Deutsch
+- `favicon.png` – 512 × 512
+
+Nach jeder Änderung die Zahl in `custom/version.txt` erhöhen, damit Browser die neue Fassung laden.
+
+## 5. Grenzen (bewusst)
+
+- Sperre nach Fehlversuchen nur je IP-Adresse, Löschen nach Abruf oder Ablauf spätestens nach einer Stunde
+  (V6/V7 gelockert).
+- Dateien liegen unverschlüsselt auf der VM; Passwörter der Dateien in 2.2.4 als gesalzenes SHA-1. Schutz über die
+  Verschlüsselung der VM bzw. ihres Wirts – offen.
+- Kein TOTP bis zum Beitrag an Gokapi.
+- Keine Sicherung der VM-Daten (V7): Pakete sind kurzlebig; neu aufsetzen = Installer erneut laufen lassen und den
+  API-Schlüssel für johm neu anlegen.
