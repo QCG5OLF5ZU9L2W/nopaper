@@ -20,6 +20,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Daten im Arbeitsspeicher, solange die Seite offen ist** (J127 (22)–(27), 2026-12-07): alle Dateien, Vorschauen und Volltext der in der Sitzung gewählten Personen nur im RAM auf llm, vorab parallel geholt; beim Verlassen der Seite (Abmeldung, 2 Minuten ohne Lebenszeichen, Mitternacht, Neustart) alles verworfen.
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
+- **Archiv: Zeitachse** (J127 (39)–(41), 2026-12-08): dritte Ansicht mit senkrechter Zeitachse, Gruppen nach Jahr und Monat in allen Ansichten, seitliche Sprungleiste der Jahre (beim Überfahren Monate), springt auch über die Hunderterseiten.
 
 ## 0.10.110 (2026-12-08)
 
