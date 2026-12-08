@@ -192,3 +192,7 @@ geschriebene `config.json` an, `--deployment-password` legt das Konto an. Der Di
 `ProcSubset=pid` verbirgt `/proc/stat`, Gokapi liest dort die CPU-Last und prüft das leere Ergebnis nicht. Die
 Einstellung entfällt (Abweichung von Nachtrag 08:30 (g) „Härtung wie nopaper“ nur in diesem Punkt). Der fehlende
 Schutz gegen ein leeres Ergebnis ist ein Fehler in Gokapi und kann dort gemeldet werden.
+
+**Nachtrag 2026-12-08, 11:29** (`johm/AGENTS.md` J130 (17)–(19)): Der Code steht im Klartext im Spiegel; die MFA kann
+Link und Code eines gültigen Pakets erneut anzeigen. Folge: Lesezugriff auf die Tabelle (auch über Sicherungen) bedeutet
+bis zum Fristablauf Zugriff auf die Dokumente; Rechte nur für johm, TLS zur Datenbank für diesen Benutzer.
