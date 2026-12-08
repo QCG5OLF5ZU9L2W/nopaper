@@ -385,3 +385,11 @@ Sitzung (Konto `anruf-vorrat`), die das Aufräumen bis zur Frist von 180 Sekunde
 „Archiv: vorrat n · B“ und „Archiv: vorrat übernommen n · B“, ohne Namen. (f) Diagnosen lesbar (4) macht der Dienst
 (`archiv_kartei.lesbar`), für Anzeige und Chat gleich; Einträge mit derselben Diagnose in alter Schreibweise zählen zusammen.
 Geprüft mit erfundenen Daten (Playwright 2560 und 420 px, 242 Einträge, 16 Dokumente); mit echten Daten nicht.
+
+**Nachtrag 2026-12-08, 19:56 (J138 (2) geändert):** Rückmeldung des Verantwortlichen nach dem Einsatz von 0.10.124: „die
+zeitachse ist aber nicht so schön wie gewünscht“; auf die Rückfrage zur Zeitleiste neben den Kacheln Antwort „Ganz wie
+Memories“. Damit gilt für Kacheln, Liste und Zeitachse statt (2): dieselbe schmale Jahresleiste wie in der Akte (3), (5) – ohne
+Kasten, über die Höhe des Fensters und beim Scrollen stehend, Jahre neueste oben, jedes so hoch, wie es Dokumente hat, Punkte für
+die Menge; das Jahr, das gerade zu sehen ist, ist markiert. Klick auf ein Jahr springt dorthin (auch auf eine andere
+Hunderterseite); beim Überfahren erscheinen daneben die Quartale mit Anzahl, Klick springt zum ersten Dokument des Quartals.
+Die Dreiecke und das Filtern nach Zeitraum entfallen; eingrenzen geht weiter mit „von“ und „bis“.
