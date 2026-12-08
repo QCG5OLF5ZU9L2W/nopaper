@@ -196,3 +196,8 @@ Schutz gegen ein leeres Ergebnis ist ein Fehler in Gokapi und kann dort gemeldet
 **Nachtrag 2026-12-08, 11:29** (`johm/AGENTS.md` J130 (17)–(19)): Der Code steht im Klartext im Spiegel; die MFA kann
 Link und Code eines gültigen Pakets erneut anzeigen. Folge: Lesezugriff auf die Tabelle (auch über Sicherungen) bedeutet
 bis zum Fristablauf Zugriff auf die Dokumente; Rechte nur für johm, TLS zur Datenbank für diesen Benutzer.
+
+**Nachtrag 2026-12-08, 11:40 zu V2 und Nachtrag 08:30 (b):** `llm` steht bewusst nicht im Netz der VM und kommt bei
+der OPNsense von außen an. Die Freigabe von `/api/*` richtet sich deshalb nach der öffentlichen, festen Adresse des
+Anschlusses von `llm` (Adresse nur in der Konfiguration der OPNsense, nicht in diesem Repository). Durch die Sperre
+kommen damit alle Rechner hinter diesem Anschluss; hochladen kann nur, wer den API-Schlüssel hat.
