@@ -281,3 +281,25 @@ Gokapi 2.2.4.
 Browser-Tab und in der Vorschau von Links zeigten noch den Namen vom ersten Lauf). Gokapi nimmt Seitentitel, `og:title` und
 Kopf aus `PublicName` in `config.json`, das der Installer bisher nur beim ersten Lauf schrieb. Ab 0.2.1 setzt jeder Lauf
 `PublicName` auf den Namen der Fußzeile (V11) – eine Quelle für den Namen; sonst bleibt `config.json` unverändert.
+
+**Nachtrag 2026-12-08, 17:58 – tägliche Aktualisierung der VM** (Vorgabe des Verantwortlichen: „für die neue maschine
+brauchen wir noch ein script, dass die täglich aktualisiert.“; Antworten auf die Rückfrage: „Ubuntu-Pakete, Gokapi
+melden“ und „Nachts automatisch“ neu starten; **entschieden, nicht gebaut**; beantwortet Abschnitt 4 Punkt 7 für die
+Updates). (V16) **Ubuntu aktualisiert sich selbst, Gokapi wird nur gemeldet.** (1) **Ubuntu-Pakete:** täglich alle
+Pakete aus den Quellen von Ubuntu (`…-security` und `…-updates` der eigenen Fassung), über `unattended-upgrades` mit
+den Zeitgebern von Ubuntu (`apt-daily`, `apt-daily-upgrade`); keine fremden Quellen, kein Wechsel der Ubuntu-Fassung;
+nicht mehr gebrauchte Kernel und Abhängigkeiten werden entfernt. (2) **Neustart nachts, nur wenn nötig:** Verlangt ein
+Update einen Neustart (`/var/run/reboot-required`, z. B. neuer Kernel), startet die VM um **03:30 Uhr** neu; die
+Abholseite ist dann ein bis zwei Minuten nicht erreichbar. Gokapi startet als Dienst von selbst wieder; Pakete und
+Konfiguration liegen auf der Platte und bleiben. (3) **Gokapi wird nicht automatisch ersetzt:** Ein eigener täglicher
+Zeitgeber fragt bei GitHub die neueste Fassung von Gokapi ab und vergleicht sie mit der eingespielten. Ist sie neuer,
+steht das im Protokoll (`journalctl -t versanddienst-pruefen`) und in einer Datei unter `/var/lib/versanddienst/`, und
+die Anmeldung per SSH zeigt den Hinweis mit beiden Fassungen und dem Befehl zum Einspielen (`GOKAPI_FASSUNG=… sudo -E bash
+install.sh`, Prüfsumme nach BETRIEB.md). Es wird nichts heruntergeladen oder ausgeführt. Fehlt die Verbindung zu GitHub,
+steht nur das im Protokoll. (4) **Sichtbar:** Auch das Ergebnis der Ubuntu-Updates (eingespielt, Neustart nötig, Fehler)
+steht im Protokoll und kurz in der Anmeldung per SSH; Mails verschickt die VM nicht (V2, V10: keine Verbindung ins
+Praxisnetz). (5) **Voraussetzung:** Die OPNsense lässt von der VM ausgehend HTTPS zu den Spiegeln von Ubuntu und zu
+`api.github.com` zu; ins Praxisnetz weiter nichts (V2). (6) **Einrichtung** durch `install.sh` (erster und jeder weitere
+Lauf), abschaltbar mit `AKTUALISIEREN=0`; Uhrzeit des Neustarts mit `NEUSTART_UM` (Vorgabe `03:30`). Tests: erzeugte
+Dateien für `unattended-upgrades` und die Zeitgeber, Vergleich der Fassungen (gleich, neuer, älter, keine Antwort),
+Hinweis nur bei neuerer Fassung, ohne Netz kein Fehler.

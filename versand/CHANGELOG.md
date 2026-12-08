@@ -2,6 +2,11 @@
 
 Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `AGENTS.md`.
 
+## Entschieden, nicht gebaut
+
+- **Tägliche Aktualisierung der VM (V16, 2026-12-08):** Ubuntu-Pakete täglich über `unattended-upgrades`, Neustart
+  um 03:30 nur wenn nötig; neue Gokapi-Fassungen werden nur gemeldet (Protokoll und Anmeldung per SSH), nicht eingespielt.
+
 ## 0.2.1 (2026-12-08)
 
 - **Layout wie im Mockup** (Befund auf der VM: „das mockup hatte ein anderes layout“): Gokapi setzt über die Karte einen
