@@ -1182,7 +1182,8 @@ class BedienungUndRuhe(unittest.TestCase):
         self.assertIn('$("selleeren").hidden = !S.sel.size;', js)
         rahmen = html[html.index('class="liste-rahmen"'):]
         self.assertLess(rahmen.index('id="docs"'), rahmen.index('id="sprung"'))   # Leiste rechts neben der Liste
-        self.assertNotIn("position:fixed", css)
+        sprung = css[css.index(".sprung{"):]
+        self.assertNotIn("position:fixed", sprung[:sprung.index("}")])            # die Leiste nicht am Fensterrand
         self.assertIn(".sprung{position:sticky", css)
 
 
@@ -1322,6 +1323,23 @@ class DienstNichtErreichbar(unittest.TestCase):
         self.assertIn("e.code = (d && d.code)", js)
         self.assertIn("fehlerZeigen(e.message, e.code)", js)
         self.assertEqual(js.count(archiv.NICHT_ERREICHBAR), 1)       # derselbe Satz wie im Dienst
+
+
+class VergroesserungBeimUeberfahren(unittest.TestCase):
+    """J127 (47)."""
+
+    def test_nur_maus_verzoegert_ohne_klicks(self):
+        html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        css = (ROOT / "quelle" / "archiv.css").read_text(encoding="utf-8")
+        self.assertIn('id="lupe" class="schwebelupe"', html)
+        self.assertIn('e.pointerType !== "mouse"', js)                       # nicht auf Touch
+        self.assertIn("setTimeout(() => lupeZeigen(img, k), 500)", js)
+        self.assertIn('window.addEventListener("scroll", lupeWeg', js)
+        self.assertIn('e.key === "Escape") lupeWeg()', js)
+        self.assertIn("pointer-events:none", css[css.index(".schwebelupe{"):])
+        lupe = css[css.index(".lupe{"):]
+        self.assertNotIn("position:fixed", lupe[:lupe.index("}")])               # Suchfeld-Symbol „lupe“ bleibt unberührt
 
 
 class Seite(unittest.TestCase):

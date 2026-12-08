@@ -504,6 +504,7 @@ function kachel(d, neuLaden) {
                             "data-src": mitSitzung(API + "vorschau/" + erste.kennung + (neuLaden ? "?v=" + S.stempel : "")) });
     const buero = BUERO.includes(erste.endung);
     img.addEventListener("load", () => { img.hidden = false; halter.remove(); karte.fertig = true; });
+    lupeAnbinden(img, erste.kennung);       // (47)
     img.addEventListener("error", () => { img.remove(); halter.classList.remove("laedt");
       halter.textContent = S.archivFehler.has(erste.kennung) ? "Im Praxisarchiv nicht lesbar"
         : erste.endung + (buero ? " – „Herunterladen“ öffnet die Datei" : " – keine Vorschau"); });
@@ -584,6 +585,7 @@ function gross(d, ende) {
   const liste = sichtbar();
   const seiten = seitenVon(d);
   S.gross = { d, liste, seiten, i: ende ? seiten.length - 1 : 0, zoom: 1 };
+  lupeWeg();
   if (!$("gross").open) $("gross").showModal();
   grossZeigen();
 }
@@ -637,6 +639,47 @@ function zoomSetzen() {
 function grossWahl() {
   const g = S.gross;
   if (g) { umschalten(g.d); grossZeigen(); }
+}
+
+// ------------------------------------------------------------ Vergrößerung beim Überfahren (J127 (47))
+
+let lupeTakt = null, lupeFuer = null;
+function lupeAnbinden(img, k) {
+  img.addEventListener("pointerenter", (e) => {
+    if (e.pointerType !== "mouse" || $("gross").open) return;   // nur mit Maus, nicht über dem Dialog
+    clearTimeout(lupeTakt);
+    lupeTakt = setTimeout(() => lupeZeigen(img, k), 500);
+  });
+  img.addEventListener("pointerleave", lupeWeg);
+}
+
+function lupeZeigen(img, k) {
+  if (!img.isConnected || S.archivFehler.has(k)) return;
+  const box = $("lupe"), bild = $("lupe-bild"), hinweis = $("lupe-hinweis");
+  const r = img.getBoundingClientRect();
+  const h = Math.round(window.innerHeight * 0.6), w = Math.round(h * 0.72);
+  // rechts neben das Bild, sonst links; immer ganz im Fenster
+  let x = r.right + 12;
+  if (x + w > window.innerWidth - 8) x = r.left - 12 - w;
+  x = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+  const y = Math.max(8, Math.min(r.top + r.height / 2 - h / 2, window.innerHeight - h - 8));
+  box.style.left = x + "px"; box.style.top = y + "px"; box.style.width = w + "px"; box.style.height = h + "px";
+  lupeFuer = k;
+  bild.hidden = true;
+  hinweis.textContent = "Vorschau wird erstellt …";
+  bild.onload = () => { if (lupeFuer === k) { bild.hidden = false; hinweis.textContent = ""; } };
+  bild.onerror = () => { if (lupeFuer === k) lupeWeg(); };    // ohne Vorschau: nichts zeigen
+  bild.src = mitSitzung(API + "vorschau/" + k + "?gross=1");
+  box.hidden = false;
+}
+
+function lupeWeg() {
+  clearTimeout(lupeTakt);
+  lupeFuer = null;
+  const box = $("lupe");
+  if (box.hidden) return;
+  box.hidden = true;
+  $("lupe-bild").removeAttribute("src");
 }
 
 // ------------------------------------------------------------ Tastatur auf der Seite (J127 (38 k))
@@ -704,6 +747,9 @@ document.addEventListener("DOMContentLoaded", () => {
   $("selleeren").addEventListener("click", auswahlLeeren);   // (44): dasselbe, oben im Kasten
   for (const b of document.querySelectorAll("#ansicht button")) b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht));
   let markTakt = 0;
+  window.addEventListener("scroll", lupeWeg, { passive: true });          // (47)
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") lupeWeg(); });
+  $("gross").addEventListener("toggle", lupeWeg);
   window.addEventListener("scroll", () => {
     if (markTakt) return;
     markTakt = requestAnimationFrame(() => { markTakt = 0; sprungMarkieren(); });

@@ -29,6 +29,14 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Ablage nach „Erledigt“ trotz Angaben zur Person** (J129, 2026-12-08): Geburtsdatum, Anschrift, Versichertennummer, Telefon, Mailadresse und Name der Patientin in einer Antwort zählen nicht als weiteres Anliegen (ergänzt J39); Fragezeichen, Wörter für weitere Anliegen und jedes andere Wort lassen die Mail weiter liegen.
 - **Archiv: Vergrößerung beim Überfahren des Vorschaubilds** (J127 (47), 2026-12-08): wie paperless nach etwa einer halben Sekunde die erste Seite groß daneben, nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc.
 
+## 0.10.113 (2026-12-08)
+
+Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Seite: `?v=archiv-12`.
+
+- **Vergrößerung beim Überfahren (J127 (47)):** wie paperless erscheint nach einer halben Sekunde über dem
+  Vorschaubild die erste Seite groß daneben; nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc, fängt
+  keine Klicks ab.
+
 ## 0.10.112 (2026-12-08)
 
 J128 und J129 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher der Seite: `?v=runden-4`.
