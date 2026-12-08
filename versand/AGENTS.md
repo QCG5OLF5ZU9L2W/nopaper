@@ -231,3 +231,10 @@ oben links zu einer sehr hellen Fassung derselben Farbe unten rechts; weil der H
 
 **Nachtrag 2026-12-08, 13:48** (Verantwortlicher: „Klein und fair ist ok.“): Zu V11 Offen – „Powered by Gokapi“ bleibt **klein
 hinter** Name der Praxis und „Impressum und Datenschutz“, mit Link auf Gokapi. Zu V13: Entwurf als Mockup angefragt.
+
+**Nachtrag 2026-12-08, 13:52 – Favicon** (Verantwortlicher: „das Flavicon müssten wir aucn noch anpassen“; **entschieden, nicht
+gebaut**). (V14) Die öffentlichen Seiten bekommen ein eigenes Favicon (Symbol im Browser-Tab und auf dem Startbildschirm des
+Handys) statt des Gokapi-Symbols: Gokapi nimmt dafür `custom/favicon.png`, 512 × 512 PNG (BETRIEB.md Abschnitt 4). Das Bild
+ist praxisbezogen und kommt nicht ins öffentliche Repository; der Installer übernimmt es aus einer angegebenen Datei auf der VM
+und prüft Format und Größe (PNG, 512 × 512). **Offen:** Vorlage – Logo der Praxis oder ein schlichtes Symbol in der Farbe der
+Praxis (V13).
