@@ -171,3 +171,6 @@ Anzeige in johm und die MFA, später per SMS.
 Mail. Code und Link stehen je Paket für die Dauer der Gültigkeit in einer eigenen Tabelle des Spiegels (mehrere Pakete
 je Person gleichzeitig möglich); johm verhindert jede Mail, die einen gültigen Code enthält. Der Versanddienst selbst
 ändert sich dadurch nicht; Abschnitt 4 Punkt 2 (TOTP im Spiegel) würde dieselbe Art von Tabelle nutzen.
+
+**Nachtrag 2026-12-08, 11:02** (`johm/AGENTS.md` J130 (13)–(15)): Fristablauf je Paket im Spiegel; abgelaufene Zeilen
+werden einmal täglich gelöscht; eine Mail mit gültigem Code sendet johm nur nach Warnung und der Eingabe „JA!“.
