@@ -370,6 +370,14 @@ def sure_person(sender, text=""):
                         out["phone"] = bool(cur.fetchall())
                 except Exception as error:
                     print(f"Stamm: Telefon nicht lesbar: {type(error).__name__}", flush=True)
+                # J137: the name prefix ("von") belongs to the last name in the calendar; without the column, none.
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT namensvorsatz FROM patient WHERE patid_ext = %s LIMIT 1", (rows[0][6],))
+                        got = cur.fetchall()
+                        out["prefix"] = str((got[0][0] if got else "") or "").strip()
+                except Exception as error:
+                    print(f"Stamm: Namensvorsatz nicht lesbar: {type(error).__name__}", flush=True)
         finally:
             conn.close()
     except Exception as error:
@@ -385,6 +393,17 @@ def sure_person(sender, text=""):
 def names_for(sender, text=""):
     """J120: first and last name of the sure person (sure_person), to look for her appointment in the calendar."""
     return list(sure_person(sender, text).get("names") or [])
+
+
+def calendar_name(sender, text=""):
+    """J137 (2): "Nachname, Vorname" of the person the file is sure about, with the name prefix in front of the last
+    name; "" when the mirror is not set up, cannot be read or is not sure. Never logged."""
+    person = sure_person(sender, text)
+    names = person.get("names") or []
+    if len(names) != 2 or not names[1]:
+        return ""
+    last = " ".join(x for x in (person.get("prefix", ""), names[1]) if x)
+    return last + (", " + names[0] if names[0] else "")
 
 
 def phone_on_file(sender, text=""):

@@ -318,6 +318,52 @@ def mail_trail(item,revision):
     print(f"Verlauf: {len(result)} Mails · {int((time.monotonic()-began)*1000)} ms",flush=True)
     return result
 
+def recent_texts(c,folder,addr,ctx,days=4,limit=10):
+    """J134 (3): the own text of mails from and to the sender's address in the last days before the open mail came in,
+    from every folder as in J106, newest first, without the open mail. Read only; nothing is kept."""
+    import datetime as dt
+    from email.utils import getaddresses,parsedate_to_datetime
+    zone=dt.datetime.now().astimezone().tzinfo
+    arrived=appointments.reference_time(ctx,zone,int(time.time())) or int(time.time())
+    first=arrived-days*86400
+    found={}
+    for name in trail_folders(c,folder):
+        try:c.select_folder(name,readonly=True)
+        except Exception:continue
+        since=dt.date.fromtimestamp(first)
+        uids=sorted(c.search(["UNDELETED","SINCE",since,"OR","OR","FROM",addr,"TO",addr,"CC",addr]),reverse=True)[:limit*2]
+        for uid in uids:
+            try:msg,_=fetch_message(c,uid)
+            except Exception:continue
+            people={a.casefold() for _,a in getaddresses([str(msg.get(h,"")) for h in ("From","To","Cc")])}
+            mid=str(msg.get("Message-ID","")).strip()
+            if addr not in people or (mid and mid==ctx.get("mid")):continue
+            try:at=int(parsedate_to_datetime(str(msg.get("Date",""))).timestamp())
+            except (TypeError,ValueError,IndexError):continue
+            if not first<=at<=arrived+60:continue
+            try:text=appointments.own_text(mailbody(msg))
+            except (LookupError,ValueError,TypeError):continue
+            if text.strip():found[mid or f"{name}/{uid}"]=(at,text[:3000])
+    return [t for _,t in sorted(found.values(),key=lambda x:-x[0])[:limit]]
+
+def double_reason(item,revision,extras):
+    """J134: a reason for the calendar entry of a double appointment, from the open mail and the last four days."""
+    began=time.monotonic()
+    with mailbox() as (c,cfg,folder):
+        ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
+        if ctx["revision"]!=revision:raise Conflict("Mail inzwischen geändert.")
+        from email.utils import parseaddr
+        addr=parseaddr(ctx["sender"])[1].casefold()
+        history=recent_texts(c,folder,addr,ctx) if "@" in addr else []
+    names=[parseaddr(ctx["sender"])[0]]
+    try:names+=stamm.names_for(ctx["sender"],ctx.get("original",""))
+    except Exception:pass
+    extras=[x for x in (extras or []) if isinstance(x,dict)][:6]
+    result=appointments.double_reason(ctx.get("original",""),history,extras,names)
+    # Count and time only.
+    print(f"Doppeltermin-Grund: Verlauf {len(history)} Mails · {int((time.monotonic()-began)*1000)} ms",flush=True)
+    return result
+
 def received_at(when):
     import datetime as dt
     from zoneinfo import ZoneInfo
@@ -599,7 +645,7 @@ async def _route(req,action):
                             "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(lambda:lights(list_mail()))
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
-    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book","history","history-mail","round-extra") and req.method=="POST":
+    elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book","history","history-mail","round-extra","double-reason") and req.method=="POST":
         p=await req.json()
         item=p["id"]
         if action=="open":
@@ -679,6 +725,9 @@ async def _route(req,action):
             async with write_lock():
                 value=await asyncio.to_thread(allowed)
         elif action=="chat":value=await asyncio.to_thread(discuss,item,p)
+        elif action=="double-reason":
+            if not appointments.enabled():raise web.HTTPForbidden()
+            value=await asyncio.to_thread(double_reason,item,p.get("revision"),p.get("extras"))
         elif action=="history":value=await asyncio.to_thread(mail_trail,item,p.get("revision"))
         elif action=="history-mail":value=await asyncio.to_thread(trail_mail,item,p.get("revision"),p.get("ref"))
         elif action=="forward":
