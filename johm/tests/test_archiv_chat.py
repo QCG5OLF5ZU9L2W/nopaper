@@ -482,5 +482,67 @@ class KarteiRoute(Route):
         for pfad in ("kartei", "kartei_eintrag"):
             self.assertLess(routen.index("/johm/archiv/api/" + pfad), routen.index("/johm/archiv/{name:.*}"))
 
+
+class Akte(unittest.TestCase):
+    """J135: Ansicht „Akte“ – Bereiche, Diagnosen, Archivverweise."""
+
+    def kartei(self):
+        return {"eintraege": [{"k": i, "eintrag": z[0], "datum": z[1], "art": z[2], "art_text": z[3], "arzt": z[4],
+                               "text": z[5]} for i, z in enumerate(zeilen_kartei(), 1)], "stand": STAND, "fehlt": ""}
+
+    def test_bereiche_aus_einstellung_und_sonstiges(self):
+        wahl = {"diagnosen": (), "knapp": (), "archiv": ("PA",),
+                "bereiche": [{"name": "Diagnosen", "arten": ("D",)}, {"name": "Befund", "arten": ("B",)},
+                             {"name": "Termine und Abrechnung", "arten": ("L", "TER")}]}
+        d = archiv_kartei.akte(self.kartei(), wahl)
+        self.assertEqual(d["bereiche"], ["Diagnosen", "Befund", "Termine und Abrechnung"])
+        self.assertEqual([e["bereich"] for e in d["eintraege"]],
+                         ["Diagnosen", "Befund", "Diagnosen", "Termine und Abrechnung", "Befund", "Diagnosen",
+                          "Termine und Abrechnung"])
+        self.assertEqual(d["eintraege"][1]["datum"], "2019-03-04")
+        self.assertEqual(len(d["diagnosen"]), 1)
+        self.assertEqual((d["diagnosen"][0]["erst"], d["diagnosen"][0]["zuletzt"], d["diagnosen"][0]["anzahl"]),
+                         ("2019-03-04", "2026-11-02", 3))
+        wahl["bereiche"] = wahl["bereiche"][:1]
+        d = archiv_kartei.akte(self.kartei(), wahl)
+        self.assertEqual(d["bereiche"], ["Diagnosen", "Sonstiges"])               # nie gar nicht
+        self.assertEqual(d["stand"], "07.12.2026 23:10")
+
+    def test_ohne_einstellung_und_archivverweis(self):
+        k = self.kartei()
+        k["eintraege"].append({"k": 8, "eintrag": 508, "datum": dt.datetime(2026, 11, 9), "art": "PA",
+                               "art_text": "Praxisarchiv", "arzt": "MF", "text": "Zytologie-Befund"})
+        d = archiv_kartei.akte(k, {"diagnosen": (), "knapp": (), "archiv": ("PA",), "bereiche": []})
+        self.assertEqual(d["bereiche"], ["Diagnosen", "Einträge"])
+        self.assertEqual([e["archiv"] for e in d["eintraege"]], [False] * 7 + [True])
+        self.assertIn("nur die Dokumente", archiv_kartei.akte({"fehlt": "TABELLE_FEHLT"}, {})["fehlt"])
+
+    def test_einstellung_liest_bereiche(self):
+        alt = archiv.appointments.settings
+        self.addCleanup(lambda: setattr(archiv.appointments, "settings", alt))
+        archiv.appointments.settings = lambda: {"archiv": {"kartei_bereiche": [
+            {"name": "Diagnosen", "arten": ["D", " DD "]}, {"name": "", "arten": ["X"]}, "kaputt"],
+            "kartei_archiv": ["PA", "PA0"]}}
+        w = archiv_kartei.einstellung()
+        self.assertEqual(w["bereiche"], [{"name": "Diagnosen", "arten": ("D", "DD")}])
+        self.assertEqual(w["archiv"], ("PA", "PA0"))
+
+
+class AkteRoute(KarteiRoute):
+    def test_akte_route_nur_gewaehlte_person(self):
+        d = self.rufen("akte", patient="99001").data
+        self.assertEqual(len(d["eintraege"]), 7)
+        self.assertEqual(d["eintraege"][4]["text"], "Mammae palpatorisch frei.")
+        with self.assertRaises(archiv.Fehler):
+            self.rufen("akte", patient="99417")
+        self.assertEqual(self.geladen, ["99001"])
+
+    def test_route_akte_angemeldet(self):
+        routen = []
+        app = types.SimpleNamespace(cleanup_ctx=[], router=types.SimpleNamespace(
+            add_get=lambda pfad, h: routen.append(pfad), add_post=lambda pfad, h: routen.append(pfad)))
+        self.w.attach(app)
+        self.assertLess(routen.index("/johm/archiv/api/akte"), routen.index("/johm/archiv/{name:.*}"))
+
 if __name__ == "__main__":
     unittest.main()
