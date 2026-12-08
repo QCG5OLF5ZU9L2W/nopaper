@@ -449,3 +449,6 @@ um: (a) **nach Anzahl** (Vorgabe, wie Memories: Lage nach der Zahl der Einträge
 gegenüber dem jüngsten Eintrag, logarithmisch gestaucht (Anteil = ln(1 + Alter/365 Tage) / ln(1 + größtes Alter/365 Tage)),
 damit die letzten Jahre breit stehen und weit zurückliegende eng. Die Wahl gilt für alle Zeitleisten der Seite, bis die Seite
 neu geladen wird; gespeichert wird nichts (J127: nichts im Browser), auch nicht in der Adresse.
+Umsetzung im selben Stand (0.10.127): Knopf „≡“/„◷“ unten rechts in der Leiste; die Jahreszahl steht abweichend von Memories am
+Anfang ihres Jahres statt am Ende des vorigen, weil die Memories-Lage am Bildschirm „2026“ doppelt und jedes Jahr eine Stufe zu
+tief zeigte.

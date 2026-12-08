@@ -54,6 +54,9 @@ J138 Nachtrag 20:11/20:12 und J132 Nachtrag 20:17 gebaut. Nur offline geprüft (
   Pfeile, Bild auf/ab, Pos1, Ende; mit Touch ein runder Griff. Ersetzt alle drei Jahresleisten (Kacheln/Liste/Zeitachse am
   Fenster, Akte-Zeitachse und Akte-Dokumente im Kasten); die Quartale beim Überfahren entfallen. Schwach sichtbar statt
   ausgeblendet. Nennung auch in `README.md`.
+- **Abstand umschaltbar** (J138 Nachtrag 20:25): Knopf unten in jeder Zeitleiste, „≡“ nach Anzahl (Vorgabe) oder „◷“ nach
+  Zeit (logarithmisch, jüngere Jahre breiter); gilt für alle Leisten der Seite bis zum Neuladen, nichts gespeichert. Die
+  Jahreszahl steht am Anfang ihres Jahres (Memories setzt sie an das Ende). Cache-Schlüssel jetzt `?v=archiv-24`.
 - **Chatantwort mit Markdown:** Absätze, Aufzählungen, nummerierte Listen, Überschriften, fett und Code werden dargestellt,
   Belege bleiben Knöpfe; nur Elemente, kein Markup aus dem Text. „Kopieren“ ohne Sternchen.
 
