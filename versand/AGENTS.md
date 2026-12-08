@@ -105,3 +105,14 @@ nicht an einer laufenden Instanz. **Nichts entschieden.**
 Löschen sind Änderungen am Go-Code nötig (eigener Zweig, bei jedem Update nachzuziehen, oder Beitrag an das Projekt);
 V9 und der Zugang zur API lassen sich ohne Code über Einstellungen, Dateinamen und Proxy lösen. Alternative bleibt ein
 eigener kleiner Dienst, der genau V1–V10 umsetzt.
+
+**Nachtrag 2026-12-08, 08:15** (Verantwortlicher zu den nötigen Änderungen an Gokapi: „wesentlich wäre nur totp.“):
+(a) Als Änderung am Code von Gokapi – und als möglicher Beitrag an das Projekt – gilt nur **TOTP** (V3 (3)): neuer
+optionaler Parameter beim Hochladen über die API (Geheimnis je Datei), zweites Feld auf der Passwortseite, Prüfung
+serverseitig, Test und Doku nach `CONTRIBUTING.md` des Projekts. Vor dem Bau eine Anfrage an den Betreuer
+(GitHub-Discussion oder Draft-PR), ob er das übernehmen würde. (b) **V6 und V7 ohne Änderung am Code – Vorschlag, zu
+bestätigen:** ein kleines Skript auf der VM, das jede Minute über die API (eigener Schlüssel nur mit Lesen und Löschen,
+nur von `localhost`) Dateien mit verbrauchtem Download löscht (das Löschen über die API stößt den Aufräumlauf sofort
+an) und fehlgeschlagene Passworteingaben je Kennung am Protokoll des Proxys zählt (falsches Passwort = Antwort 200 auf
+`POST /d`, richtiges = Weiterleitung) und die Datei bei der Höchstzahl löscht. Alternativ V6 und V7 lockern: Bremse je
+IP-Adresse plus 8-stelliger Code und TOTP genügen, Löschen spätestens nach einer Stunde.
