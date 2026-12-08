@@ -395,3 +395,8 @@ Hunderterseite); beim Überfahren erscheinen daneben die Quartale mit Anzahl, Kl
 Die Dreiecke und das Filtern nach Zeitraum entfallen; eingrenzen geht weiter mit „von“ und „bis“.
 Ergänzung 19:57: „memories hat auch ein "logarythmische" optik drin. das war schon nett“ – die Höhe eines Jahres in beiden
 Leisten wächst logarithmisch mit der Zahl der Einträge (1 + log2 n), damit volle Jahre die dünnen nicht wegdrängen.
+Ergänzung 20:00 zum Kasten der Dokumente in der Akte (5), mit Bildschirmfoto: „das verwirrt optisch. es sieht so aus, als
+wären die dokumente da zu ende.“ – Darum zeigen beide Kästen der Akte (Zeitachse und Dokumente), dass es weitergeht: Solange
+unten noch etwas kommt, blendet der untere Rand weich aus und darüber steht ein Knopf „▼ noch n Dokumente“ bzw. „▼ noch n
+Einträge“, der um eine Kastenhöhe weiterblättert; am Ende verschwinden beide. Die Scrollleiste des Kastens ist immer sichtbar,
+und der Kasten ist mit Rand und Schatten deutlich vom Rest der Seite abgesetzt.
