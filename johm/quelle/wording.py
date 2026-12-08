@@ -318,6 +318,12 @@ DRAFT_DE={"deadline":"Bitte bestätigen Sie Ihren Wunschtermin bis spätestens {
           "round_closed":"vielen Dank für Ihre Nachricht. Wir haben Ihnen bereits dreimal Termine angeboten. Die Termine aus unserer letzten Mail können noch frei sein; Sie können sie weiterhin über den Link in dieser Mail annehmen – gebucht wird, wenn der Platz noch frei ist. Gern nehmen wir Sie auch auf unsere Nachrückliste. Eine weitere Terminabstimmung per Mail ist leider nicht möglich.",
           # J123: complete reply to a prescription wish without the card read this quarter (statutory insurance only).
           "rezept":"vielen Dank für Ihre Nachricht. Für ein Kassenrezept, auch ein E-Rezept, muss Ihre Gesundheitskarte in jedem Quartal einmal bei uns in der Praxis eingelesen werden. Für dieses Quartal liegt sie uns noch nicht vor. Bitte kommen Sie dazu während unserer Sprechzeiten in die Praxis. Danach kümmern wir uns um Ihr Rezept."}
+# J131 (10): one text for the mail with the link and the printed pick-up sheet; never a placeholder for the code.
+DE["vs_subject"]="Ihre Dokumente aus der Praxis"
+DE["vs_text"]=("Guten Tag {name},\n\nwie besprochen haben wir Ihre Dokumente zum sicheren Abholen bereitgestellt. Bitte öffnen Sie den "
+               "folgenden Link und geben Sie dort Ihren persönlichen Code ein:\n\n{link}\n\nDie Dokumente können Sie {abrufe} abrufen, "
+               "längstens bis {bis}. Danach werden sie gelöscht. Bitte speichern Sie die Dateien nach dem Herunterladen auf Ihrem Gerät.\n\n"
+               "Bei Fragen erreichen Sie uns wie gewohnt.\n\nMit freundlichen Grüßen\nIhr Praxisteam")
 DEFAULT=dict(DE)
 DRAFT_DEFAULT=dict(DRAFT_DE)
 # Always added and never editable (J43, J56).
@@ -350,6 +356,8 @@ GROUPS=[
    ("extra_noted","Wunsch vermerkt"),("cancelled","Absage bestätigt"),("missing","Bitte um Telefon und SMS"),("name_ask","Bitte um Namen"),("lookup_line","Auskunft nächster Termin"),
    ("confirm_line","Zusage auf eine Mail der MFA"),("phone_known","Telefon schon bekannt"),("sms_ask","Frage nach SMS"),("phone_ok","Telefon eingetragen"),("phone_sms","SMS vorgemerkt"),
    ("sms_off","SMS abbestellt"),("staff_more","weitere Anliegen"),("change_hint","Hinweis Absage oder Verlegung"),("cx_link","Link: Termin absagen"),("mv_link","Link: anderer Termin")]),
+ ("Dokumente versenden (Link und Abholschein)","Mail mit dem Link und gedruckter Abholschein haben denselben Text (J131). Der Code steht nur auf dem Abholschein, nie in der Mail.",
+  [("vs_subject","Betreff der Mail"),("vs_text","Text")]),
  ("Nachtrag mit Absage- und Verlegungslink","Für Bestätigungen, die die Links noch nicht hatten.",
   [("fu_subject","Betreff"),("fu_intro","Text")]),
  ("Nachrückliste","Aufnahme, Zustimmung und Austragen.",
@@ -366,7 +374,7 @@ EDITABLE_TEXTS=tuple(key for _,_,items in GROUPS for key,_ in items)
 # Invented values for the preview, never real data.
 SAMPLE={"when":"Dienstag, 12. Januar 2027, um 15:30 Uhr","deadline":"Mittwoch, 9. Dezember, um 12:00 Uhr","name":"Erika Beispiel","clinic":"Dr. Muster",
         "what":"Brustultraschall","last":"678","old":"Montag, 25. Januar 2027, um 9:00 Uhr","until":"Freitag, 11. Dezember, um 12:00 Uhr",
-        "url":"https://praxis.example.org/datenschutz","purpose":"Vorsorge","reason":"Vormittags würde mir besser passen."}
+        "url":"https://praxis.example.org/datenschutz","purpose":"Vorsorge","reason":"Vormittags würde mir besser passen.","link":"https://abholung.example.org/d?id=AbCdEfGhIjKlMnOpQrStUvWxYz012345","bis":"15.12.2026, 11:00 Uhr","abrufe":"einmal"}
 
 def default_text(key):
     return DRAFT_DEFAULT[key[6:]] if key.startswith("draft_") else DEFAULT[key]

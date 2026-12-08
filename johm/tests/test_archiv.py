@@ -1133,7 +1133,7 @@ class BedienungUndRuhe(unittest.TestCase):
         ohne = re.sub(r'"(?:[^"\\]|\\.)*"|`[^`]*`|//[^\n]*', " ", js)
         aufrufe = set(re.findall(r"(?<![\w.$])([A-Za-z_]\w*)\s*\(", ohne))
         definiert = set(re.findall(r"function\s+(\w+)", ohne)) | set(re.findall(r"(?:const|let|var)\s+(\w+)\s*=", ohne))
-        bekannt = {"Error", "IntersectionObserver", "Map", "Set", "String", "catch", "clearTimeout", "encodeURIComponent",
+        bekannt = {"Error", "DOMParser", "IntersectionObserver", "Map", "Set", "String", "catch", "clearTimeout", "encodeURIComponent",
                    "fetch", "for", "if", "while", "switch", "return", "requestAnimationFrame", "setInterval", "setTimeout",
                    "Math", "Object", "JSON", "Number", "Array", "Date", "Promise"}
         self.assertEqual(aufrufe - definiert - bekannt, set())

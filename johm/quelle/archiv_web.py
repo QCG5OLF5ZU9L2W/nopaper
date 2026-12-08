@@ -108,6 +108,7 @@ async def guard(req, handler, identity, allowed, hosts):
             if not allowed(user):
                 raise web.HTTPForbidden(text="Dieses Konto darf das Archiv nicht öffnen.")
             req["konto"] = konto(user)
+            req["user"] = user                         # J131 (8): Postfächer dieses Kontos
         res = await handler(req)
     except web.HTTPException as e:
         res = web.Response(status=e.status, text=e.text)
@@ -642,6 +643,7 @@ async def versenden(req):
     await asyncio.to_thread(versand.vermerken, pid, hoch, code)
     versand.protokoll("versendet", len(namen), groesse, beginn)
     return web.json_response({"link": hoch["link"], "code": code, "dateien": len(namen), "fehlen": _fehlen(ergebnis),
+                              "griff": versand.griff(hoch["kennung"]),
                               "bis": hoch["ablauf"].replace(tzinfo=__import__("datetime").timezone.utc).isoformat()})
 
 
@@ -677,6 +679,72 @@ async def paket_zeigen(req):
     versand.protokoll("code erneut angezeigt")
     x = treffer[0]
     return web.json_response({"link": x["link"], "code": x["code"], "bis": _iso(x["bis"])})
+
+
+async def _gueltiges_paket(s, p):
+    """Person der Sitzung und ein gültiges Paket dieser Person über den Griff (J130 (18))."""
+    pid = str(p.get("patient", ""))
+    if pid not in s.personen or not archiv.PID.match(pid):
+        raise archiv.Fehler(400, "Person ungültig.", "PERSON_UNGUELTIG")
+    liste = await asyncio.to_thread(versand.pakete, pid)
+    treffer = [x for x in liste if x["griff"] == str(p.get("griff", ""))]
+    if len(treffer) != 1:
+        raise archiv.Fehler(404, "Dieses Paket ist nicht mehr gültig.", "PAKET_WEG")
+    return pid, treffer[0]
+
+
+def _erstes_postfach(req):
+    boxen = versand.postfaecher(req.get("user") or {})
+    if not boxen:
+        raise archiv.Fehler(403, "Für dieses Konto ist kein Postfach freigegeben; der Link kann nicht per Mail gehen.",
+                            "KEIN_POSTFACH")
+    return boxen[0]
+
+
+async def versand_mail_vorschlag(req):
+    """J131 (8), (9): Absender (erstes Postfach) und Mailadresse aus dem Spiegel als Vorschlag."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid, _x = await _gueltiges_paket(s, p)
+    info = await asyncio.to_thread(versand.person, pid)
+    try:
+        absender = _erstes_postfach(req)["config"]["sender"]
+    except archiv.Fehler:
+        absender = ""
+    return web.json_response({"an": info["email"], "kartei": info["email"], "absender": absender})
+
+
+async def versand_mail(req):
+    """J131 (1), (8), (10): Link per Mail an die eingegebene Adresse, aus dem ersten Postfach, ohne Code."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid, x = await _gueltiges_paket(s, p)
+    an = versand.adresse_pruefen(p.get("an"))
+    box = _erstes_postfach(req)
+    info = await asyncio.to_thread(versand.person, pid)
+    betreff, text = versand.texte(info["name"], x["link"], versand.ortszeit(x["bis"]), versand.regeln()["downloads"])
+    try:
+        absender, hinweis = await asyncio.to_thread(versand.mail_senden, box, an, betreff, text)
+    except versand.CodeInMail:
+        raise archiv.Fehler(409, "Die Vorlage enthält einen gültigen Abholcode; nicht gesendet. Bitte die Vorlage prüfen.",
+                            "CODE_IN_VORLAGE") from None
+    return web.json_response({"hinweis": f"Link an {an} gesendet (von {absender}).{hinweis}"})
+
+
+async def abholschein(req):
+    """J131 (3), (5), (10)–(12): Abholschein zum Drucken – Kopf, Text der Vorlage, Link, QR-Code und Code; nur in
+    dieser Antwort, nichts gespeichert."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid, x = await _gueltiges_paket(s, p)
+    info = await asyncio.to_thread(versand.person, pid)
+    r = versand.regeln()
+    bis = versand.ortszeit(x["bis"])
+    _betreff, text = versand.texte(info["name"], x["link"], bis, r["downloads"])
+    qr = await asyncio.to_thread(versand.qr_svg, x["link"])
+    versand.protokoll("abholschein erzeugt", 1 if qr else 0)
+    return web.json_response({"kopf": r["kopf"], "text": text, "link": x["link"], "code": x["code"], "bis": bis,
+                              "qr": qr})
 
 
 async def zeitgeber(app):
@@ -715,4 +783,7 @@ def attach(app):
     app.router.add_post(PREFIX + "/api/versand_pruefen", versand_pruefen)
     app.router.add_post(PREFIX + "/api/pakete", pakete)
     app.router.add_post(PREFIX + "/api/paket", paket_zeigen)
+    app.router.add_post(PREFIX + "/api/versand_mail_vorschlag", versand_mail_vorschlag)
+    app.router.add_post(PREFIX + "/api/versand_mail", versand_mail)
+    app.router.add_post(PREFIX + "/api/abholschein", abholschein)
     app.router.add_get(PREFIX + "/{name:.*}", seite)

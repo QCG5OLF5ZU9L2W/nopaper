@@ -30,7 +30,8 @@ LAENGE = 12                                     # J130 (2)
 # J130 (8): ohne leicht verwechselbare Zeichen (0/O/o, 1/l/I/i)
 ZEICHEN = {"ziffern": "23456789", "klein": "abcdefghjkmnpqrstuvwxyz", "gross": "ABCDEFGHJKLMNPQRSTUVWXYZ",
            "sonder": "#+=?!%&*"}
-VORGABE = {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"], "laenge": LAENGE}
+VORGABE = {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"], "laenge": LAENGE, "kopf": []}
+KOPF_ZEILEN, KOPF_ZEICHEN = 4, 120                # J131 (12): Kopf des Abholscheins
 LAENGE_MIN, LAENGE_MAX = 8, 32                   # J130 (30): Gokapi MIN_LENGTH_PASSWORD=8, Spiegel code VARCHAR(32)
 MAX_PAKET = 500 << 20
 ZIP_NAME = "Dokumente.zip"                      # neutraler Name (versand/AGENTS.md Abschnitt 5, V9)
@@ -86,6 +87,9 @@ def regeln(cfg=None):
     n = r.get("laenge")
     if type(n) is int and max(LAENGE_MIN, len(out["zeichen"])) <= n <= LAENGE_MAX:
         out["laenge"] = n
+    k = r.get("kopf")
+    if isinstance(k, list) and len(k) <= KOPF_ZEILEN and all(isinstance(x, str) and len(x) <= KOPF_ZEICHEN for x in k):
+        out["kopf"] = [x.strip() for x in k if x.strip()]
     return out
 
 
@@ -105,6 +109,9 @@ def regeln_pruefen(r):
         raise ValueError(f"Versand: Länge des Codes zwischen {LAENGE_MIN} und {LAENGE_MAX} Zeichen.")
     if n < len(z):
         raise ValueError("Versand: Der Code muss mindestens so lang sein wie die Zahl der gewählten Zeichenarten.")
+    k = r.get("kopf", [])
+    if not isinstance(k, list) or len(k) > KOPF_ZEILEN or not all(isinstance(x, str) and len(x) <= KOPF_ZEICHEN and "\n" not in x for x in k):
+        raise ValueError(f"Versand: Kopf des Abholscheins höchstens {KOPF_ZEILEN} Zeilen zu je {KOPF_ZEICHEN} Zeichen.")
     return True
 
 
@@ -414,3 +421,132 @@ def pruefen(texte, ja=None, codes=None):
     if enthaelt_code(texte, codes):
         protokoll("versand gesperrt")
         raise CodeInMail(WARNUNG)
+
+
+
+# ---------------------------------------------------------------- Link per Mail, Abholschein (J131)
+
+SQL_PERSON = ("SELECT titel, vorname, namensvorsatz, nachname, email FROM patient "
+              "WHERE patid_ext = %s AND geloescht = 0 LIMIT 1")
+ADRESSE = re.compile(r"[^@\s,;<>\"']{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}")
+
+
+def person(pid, verbindung=None):
+    """J131 (5), (9): Name für die Anrede („Titel Vorname Namensvorsatz Nachname“) und Mailadresse aus dem Spiegel."""
+    conn = verbindung or _verbindung()
+    try:
+        with conn.cursor() as q:
+            q.execute(SQL_PERSON, (pid,))
+            zeilen = q.fetchall()
+    except Exception as e:
+        protokoll("person", 0, code=type(e).__name__)
+        raise Fehler(503, "Kartei nicht lesbar.", "SPIEGEL_FEHLER") from None
+    finally:
+        if verbindung is None:
+            conn.close()
+    if not zeilen:
+        return {"name": "", "email": ""}
+    titel, vorname, vorsatz, nachname, mail = (str(x or "").strip() for x in zeilen[0])
+    return {"name": " ".join(x for x in (titel, vorname, vorsatz, nachname) if x), "email": mail}
+
+
+def ortszeit(utc):
+    """Fristablauf (UTC aus dem Spiegel) in deutscher Ortszeit, z. B. „15.12.2026, 11:00 Uhr“."""
+    from zoneinfo import ZoneInfo
+    if not isinstance(utc, dt.datetime):
+        return ""
+    return utc.replace(tzinfo=dt.timezone.utc).astimezone(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y, %H:%M Uhr")
+
+
+def abrufe(n):
+    return "einmal" if n == 1 else f"bis zu {n}-mal"
+
+
+def texte(name, link, bis, downloads):
+    """J131 (10): Betreff und Text aus der Vorlage (/johm/admin → Mailvorlagen) – derselbe Text für Mail und
+    Abholschein; ein Platzhalter für den Code existiert nicht."""
+    import wording
+    wording.refresh()
+    werte = {"name": name or "", "link": link, "bis": bis, "abrufe": abrufe(downloads)}
+    text = wording.DE["vs_text"].format(**werte)
+    if not name:                                     # ohne Namen: „Guten Tag ,“ vermeiden
+        text = re.sub(r"Guten Tag\s+,", "Guten Tag,", text)
+    return wording.DE["vs_subject"], text
+
+
+def qr_svg(link):
+    """J131 (3), (6): QR-Code als SVG mit python3-segno; "" wenn das Paket fehlt (dann ohne QR-Code)."""
+    try:
+        import segno
+    except ImportError:
+        return ""
+    puffer = io.BytesIO()
+    segno.make(link, error="m").save(puffer, kind="svg", scale=4, border=2, xmldecl=False, svgns=True, nl=False)
+    return puffer.getvalue().decode("ascii")
+
+
+def adresse_pruefen(an):
+    an = str(an or "").strip()
+    if len(an) > 254 or not ADRESSE.fullmatch(an):
+        raise Fehler(400, "Bitte genau eine gültige Mailadresse eingeben.", "ADRESSE_UNGUELTIG")
+    return an
+
+
+def postfaecher(user):
+    """J131 (8): die Postfächer, die dieses Konto bearbeiten darf, in der Reihenfolge der Startseite."""
+    import boxes
+    return [b for b in boxes.catalog().values() if boxes.allowed(user, b)]
+
+
+def mail_senden(box, an, betreff, text):
+    """J131 (1), (8): eine neue Mail aus dem Postfach `box` an genau eine Adresse, Kopie in dessen „Gesendet“.
+    Rückgabe der Absender; Fehler als Fehler mit Satz für die MFA."""
+    import json as _json
+    import smtplib
+    from contextlib import closing
+    from email import policy
+    from email.message import EmailMessage
+    from email.utils import formatdate, make_msgid
+    import boxes
+    import mail
+    import outbound
+    beginn = time.monotonic()
+    pruefen([betreff, text])                          # J130 (11): auch hier keine gültigen Codes
+    with boxes.use(box):
+        cfg = _json.loads(boxes.credential("config"))
+        kennwort = boxes.credential("password").rstrip("\r\n")
+    msg = EmailMessage(policy=policy.SMTP)
+    msg["From"], msg["To"], msg["Subject"] = cfg["sender"], an, betreff
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=cfg["sender"].rsplit("@", 1)[-1])
+    msg.set_content(text + "\n")
+    roh = msg.as_bytes()
+    try:
+        with closing(smtplib.SMTP(cfg.get("smtp_host") or cfg["host"], 587, timeout=60)) as smtp:
+            smtp.starttls(context=ssl.create_default_context())
+            smtp.login(cfg["username"], kennwort)
+            abgelehnt = smtp.sendmail(cfg["sender"], [an], roh)
+    except smtplib.SMTPAuthenticationError:
+        protokoll("mail", 0, beginn=beginn, code="SMTP_ANMELDUNG")
+        raise Fehler(502, "Mailcow hat die SMTP-Anmeldung abgelehnt.", "SMTP_ANMELDUNG") from None
+    except smtplib.SMTPRecipientsRefused:
+        protokoll("mail", 0, beginn=beginn, code="EMPFAENGER")
+        raise Fehler(400, "Mailcow hat die Adresse abgelehnt. Bitte prüfen.", "EMPFAENGER") from None
+    except (smtplib.SMTPException, OSError) as e:
+        protokoll("mail", 0, beginn=beginn, code=type(e).__name__)
+        raise Fehler(502, "Versand unklar: Verbindung zu Mailcow unterbrochen. Bitte „Gesendet“ prüfen.", "SMTP") from None
+    if abgelehnt:
+        raise Fehler(400, "Mailcow hat die Adresse abgelehnt. Bitte prüfen.", "EMPFAENGER")
+    hinweis = ""
+    try:
+        with boxes.use(box), mail.IMAPClient(cfg["host"], port=993, ssl=True, ssl_context=ssl.create_default_context(),
+                                             timeout=40) as c:
+            c.login(cfg["username"], kennwort)
+            ziel = outbound.special(c, b"\\sent", {"sent", "gesendet", "sent items", "sent messages"})
+            if not ziel or ziel == "INBOX":
+                raise ValueError
+            c.append(ziel, roh, flags=[b"\\Seen"])
+    except Exception:
+        hinweis = " Ablage in „Gesendet“ bitte in Mailcow prüfen."
+    protokoll("link per mail gesendet", 1, len(roh), beginn)
+    return cfg["sender"], hinweis

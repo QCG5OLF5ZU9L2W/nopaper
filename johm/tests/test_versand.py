@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "quelle")]
 EINST = {}
 sys.modules.setdefault("appointments", types.SimpleNamespace(settings=lambda: dict(EINST)))
+sys.modules.setdefault("reading", types.SimpleNamespace(query=None, analyse=None))   # für wording (J131)
 import versand  # noqa: E402
 import stamm  # noqa: E402
 
@@ -93,11 +94,11 @@ class Code(unittest.TestCase):
 
 class Regeln(unittest.TestCase):
     def test_vorgabe(self):
-        self.assertEqual(versand.regeln({}), {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"], "laenge": 12})
+        self.assertEqual(versand.regeln({}), {"downloads": 1, "tage": 7, "zeichen": ["ziffern", "klein", "gross"], "laenge": 12, "kopf": []})
 
     def test_aus_admin(self):
         r = versand.regeln({"versand_regeln": {"downloads": 2, "tage": 14, "zeichen": ["sonder", "ziffern"]}})
-        self.assertEqual(r, {"downloads": 2, "tage": 14, "zeichen": ["ziffern", "sonder"], "laenge": 12})
+        self.assertEqual(r, {"downloads": 2, "tage": 14, "zeichen": ["ziffern", "sonder"], "laenge": 12, "kopf": []})
 
     def test_ungueltiges_faellt_auf_vorgabe(self):
         r = versand.regeln({"versand_regeln": {"downloads": 0, "tage": "7", "zeichen": ["emoji"]}})
@@ -607,6 +608,208 @@ class AppArmorImInstaller(unittest.TestCase):
         self.assertIn("apparmor_gs aus", rollback[:rollback.index("exit 0")])
         self.assertLess(fuss.index("apparmor_gs ein"), fuss.index('systemctl restart "$service" && curl'))
         self.assertLess(fuss.index('if [[ $mode == --check ]]'), fuss.index("apparmor_gs ein"))
+
+
+
+class LinkPerMailUndAbholschein(unittest.TestCase):
+    """J131: Anrede, ein Text für Mail und Schein, Mail ohne Code aus dem ersten Postfach, Abholschein mit QR-Code."""
+
+    def test_anrede_und_mailadresse_aus_dem_spiegel(self):
+        s = Spiegel()
+        s.db.execute("CREATE TABLE patient (patid_ext TEXT, titel TEXT, vorname TEXT, namensvorsatz TEXT, nachname TEXT, "
+                     "email TEXT, geloescht INTEGER)")
+        s.db.execute("INSERT INTO patient VALUES ('99001', 'Dr.', 'Erika', 'von', 'Muster', 'erika@example.org', 0)")
+        s.db.execute("INSERT INTO patient VALUES ('99002', '', 'Max', NULL, 'Beispiel', NULL, 1)")
+        with STILL:
+            self.assertEqual(versand.person("99001", verbindung=s), {"name": "Dr. Erika von Muster", "email": "erika@example.org"})
+            self.assertEqual(versand.person("99002", verbindung=s), {"name": "", "email": ""})     # gelöscht
+
+    def test_ein_text_ohne_platzhalter_fuer_den_code(self):
+        import wording
+        betreff, text = versand.texte("Erika Muster", "https://abholung.example.org/d?id=X", "15.12.2026, 11:00 Uhr", 1)
+        self.assertEqual(betreff, "Ihre Dokumente aus der Praxis")
+        self.assertTrue(text.startswith("Guten Tag Erika Muster,"))
+        self.assertIn("https://abholung.example.org/d?id=X", text)
+        self.assertIn("einmal abrufen, längstens bis 15.12.2026, 11:00 Uhr", text)
+        self.assertIn("Mit freundlichen Grüßen", text)
+        self.assertEqual(wording.text_fields(wording.DEFAULT["vs_text"]), {"name", "link", "bis", "abrufe"})
+        self.assertTrue(wording.check_texts({"vs_text": "Hallo {name}: {link} bis {bis}, {abrufe}."}))
+        with self.assertRaises(ValueError):
+            wording.check_texts({"vs_text": "Ihr Code {code}: {name} {link} {bis} {abrufe}"})
+        _b, ohne = versand.texte("", "https://x.example.org/d", "1.1.2027", 3)
+        self.assertTrue(ohne.startswith("Guten Tag,"))
+        self.assertIn("bis zu 3-mal", ohne)
+
+    def test_ortszeit(self):
+        self.assertEqual(versand.ortszeit(dt.datetime(2026, 12, 15, 10, 0)), "15.12.2026, 11:00 Uhr")
+        self.assertEqual(versand.ortszeit(dt.datetime(2026, 7, 1, 10, 0)), "01.07.2026, 12:00 Uhr")
+
+    def test_adresse(self):
+        self.assertEqual(versand.adresse_pruefen(" erika@example.org "), "erika@example.org")
+        for falsch in ("", "erika", "a@b", "a@example.org, b@example.org", "Erika <a@example.org>", "a@exa mple.org"):
+            with self.assertRaises(versand.Fehler):
+                versand.adresse_pruefen(falsch)
+
+    def test_qr_mit_und_ohne_segno(self):
+        alt = sys.modules.get("segno")
+        self.addCleanup(lambda: sys.modules.__setitem__("segno", alt) if alt else sys.modules.pop("segno", None))
+        sys.modules["segno"] = None                                   # Import scheitert
+        self.assertEqual(versand.qr_svg("https://x.example.org/d"), "")
+        gesehen = {}
+
+        class QR:
+            def save(self, ziel, **kw):
+                gesehen.update(kw)
+                ziel.write(b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>')
+        sys.modules["segno"] = types.SimpleNamespace(make=lambda inhalt, error: gesehen.update(inhalt=inhalt, error=error) or QR())
+        svg = versand.qr_svg("https://x.example.org/d?id=1")
+        self.assertTrue(svg.startswith("<svg"))
+        self.assertEqual((gesehen["inhalt"], gesehen["kind"], gesehen["xmldecl"]), ("https://x.example.org/d?id=1", "svg", False))
+
+    def test_mail_aus_dem_postfach_ohne_code_mit_kopie_in_gesendet(self):
+        import smtplib
+        gesendet, abgelegt = [], []
+
+        class SMTP:
+            def __init__(self, host, port, timeout):
+                self.host = host
+            def starttls(self, context): pass
+            def login(self, u, p): gesendet.append(("login", u, p))
+            def sendmail(self, von, an, roh):
+                gesendet.append((von, an, roh))
+                return {}
+            def close(self): pass
+
+        class IMAP:
+            def __init__(self, *a, **kw): pass
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def login(self, u, p): pass
+            def append(self, ordner, roh, flags): abgelegt.append(ordner)
+
+        box = {"id": "b1", "config": {"sender": "praxis@example.org"}}
+        aktiv = []
+
+        @contextlib.contextmanager
+        def use(b):
+            aktiv.append(b)
+            yield
+            aktiv.pop()
+
+        def credential(name):
+            self.assertEqual(aktiv[-1], box)
+            return {"config": json.dumps({"sender": "praxis@example.org", "host": "mail.example.org", "username": "praxis"}),
+                    "password": "geheim\n"}[name]
+        fakes = {"boxes": types.SimpleNamespace(use=use, credential=credential),
+                 "mail": types.SimpleNamespace(IMAPClient=IMAP),
+                 "outbound": types.SimpleNamespace(special=lambda c, flag, namen: "Gesendet")}
+        alt = {k: sys.modules.get(k) for k in fakes}
+        alt_smtp, alt_pruefen = smtplib.SMTP, versand.pruefen
+        def zurueck():
+            for k, v in alt.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+            smtplib.SMTP, versand.pruefen = alt_smtp, alt_pruefen
+        self.addCleanup(zurueck)
+        sys.modules.update(fakes)
+        smtplib.SMTP = SMTP
+        geprueft = []
+        versand.pruefen = lambda texte, ja=None, codes=None: geprueft.append(texte)
+        with STILL:
+            absender, hinweis = versand.mail_senden(box, "erika@example.org", "Ihre Dokumente", "Guten Tag,\n\nLink: https://x/d")
+        self.assertEqual((absender, hinweis), ("praxis@example.org", ""))
+        self.assertEqual(gesendet[0], ("login", "praxis", "geheim"))
+        von, an, roh = gesendet[1]
+        self.assertEqual((von, an), ("praxis@example.org", ["erika@example.org"]))
+        self.assertIn(b"Subject: Ihre Dokumente", roh)
+        self.assertEqual(abgelegt, ["Gesendet"])
+        self.assertEqual(len(geprueft), 1)                            # Sperre aus J130 (11) auch hier
+
+
+class LinkPerMailRouten(unittest.TestCase):
+    def setUp(self):
+        self.w = archiv_web_laden()
+        import archiv
+        self.archiv = archiv
+        self.w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None})
+        self.s = self.w.sitzungen().holen(self.w.sitzungen().neu("mfa-1"), "mfa-1")
+        self.s.personen.add("99001")
+        namen = ("pakete", "person", "mail_senden", "postfaecher", "regeln", "qr_svg")
+        alt = {n: getattr(versand, n) for n in namen}
+        self.addCleanup(lambda: [setattr(versand, n, f) for n, f in alt.items()])
+        versand.pakete = lambda pid: [{"griff": "g" * 16, "angelegt": JETZT, "bis": dt.datetime(2026, 12, 15, 10, 0),
+                                       "link": "https://abholung.example.org/d?id=K", "code": "Ab3dEf7hJk9M"}]
+        versand.person = lambda pid: {"name": "Erika Muster", "email": "erika@example.org"}
+        versand.postfaecher = lambda user: [{"id": "b1", "config": {"sender": "praxis@example.org"}},
+                                            {"id": "b2", "config": {"sender": "zweites@example.org"}}]
+        versand.regeln = lambda cfg=None: dict(versand.VORGABE, kopf=["Praxis Dr. Muster", "Telefon 01234 56789"])
+        versand.qr_svg = lambda link: "<svg/>"
+        self.mails = []
+        versand.mail_senden = lambda box, an, betreff, text: self.mails.append((box["id"], an, betreff, text)) or (box["config"]["sender"], "")
+
+    def rufen(self, wie, **daten):
+        daten.setdefault("sitzung", self.s.sid)
+        anfrage = Anfrage(daten)
+        anfrage["user"] = {"id": "mfa-1"}
+        with STILL:
+            return koerper(asyncio.run(getattr(self.w, wie)(anfrage)))
+
+    def test_vorschlag(self):
+        r = self.rufen("versand_mail_vorschlag", patient="99001", griff="g" * 16)
+        self.assertEqual(r, {"an": "erika@example.org", "kartei": "erika@example.org", "absender": "praxis@example.org"})
+
+    def test_mail_aus_dem_ersten_postfach_ohne_code(self):
+        r = self.rufen("versand_mail", patient="99001", griff="g" * 16, an="erika@example.org")
+        self.assertIn("praxis@example.org", r["hinweis"])
+        box, an, betreff, text = self.mails[0]
+        self.assertEqual((box, an), ("b1", "erika@example.org"))
+        self.assertIn("https://abholung.example.org/d?id=K", text)
+        self.assertNotIn("Ab3dEf7hJk9M", text + betreff)
+        self.assertIn("15.12.2026, 11:00 Uhr", text)
+
+    def test_falsche_adresse_oder_fremdes_paket(self):
+        with self.assertRaises(versand.Fehler):
+            self.rufen("versand_mail", patient="99001", griff="g" * 16, an="kaputt")
+        with self.assertRaises(self.archiv.Fehler) as f:
+            self.rufen("versand_mail", patient="99001", griff="x" * 16, an="erika@example.org")
+        self.assertEqual(f.exception.code, "PAKET_WEG")
+        with self.assertRaises(self.archiv.Fehler):
+            self.rufen("abholschein", patient="99417", griff="g" * 16)
+        self.assertEqual(self.mails, [])
+
+    def test_ohne_postfach(self):
+        versand.postfaecher = lambda user: []
+        self.assertEqual(self.rufen("versand_mail_vorschlag", patient="99001", griff="g" * 16)["absender"], "")
+        with self.assertRaises(self.archiv.Fehler) as f:
+            self.rufen("versand_mail", patient="99001", griff="g" * 16, an="erika@example.org")
+        self.assertEqual(f.exception.code, "KEIN_POSTFACH")
+
+    def test_abholschein(self):
+        r = self.rufen("abholschein", patient="99001", griff="g" * 16)
+        self.assertEqual(r["kopf"], ["Praxis Dr. Muster", "Telefon 01234 56789"])
+        self.assertTrue(r["text"].startswith("Guten Tag Erika Muster,"))
+        self.assertEqual((r["code"], r["qr"], r["bis"]), ("Ab3dEf7hJk9M", "<svg/>", "15.12.2026, 11:00 Uhr"))
+
+    def test_routen(self):
+        routen = []
+        app = types.SimpleNamespace(cleanup_ctx=[], router=types.SimpleNamespace(
+            add_get=lambda pfad, h: routen.append(pfad), add_post=lambda pfad, h: routen.append(pfad)))
+        self.w.attach(app)
+        for pfad in ("versand_mail_vorschlag", "versand_mail", "abholschein"):
+            self.assertLess(routen.index("/johm/archiv/api/" + pfad), routen.index("/johm/archiv/{name:.*}"))
+
+
+class KopfInDenRegeln(unittest.TestCase):
+    def test_kopf(self):
+        r = versand.regeln({"versand_regeln": {"kopf": ["Praxis Dr. Muster ", "", "Telefon 01234 56789"]}})
+        self.assertEqual(r["kopf"], ["Praxis Dr. Muster", "Telefon 01234 56789"])
+        self.assertEqual(versand.regeln({"versand_regeln": {"kopf": ["x"] * 5}})["kopf"], [])
+        self.assertTrue(versand.regeln_pruefen({"kopf": ["a" * 120] * 4}))
+        for falsch in ({"kopf": ["a" * 121]}, {"kopf": ["x"] * 5}, {"kopf": "Praxis"}, {"kopf": ["a\nb"]}):
+            with self.assertRaises(ValueError):
+                versand.regeln_pruefen(falsch)
 
 
 if __name__ == "__main__":
