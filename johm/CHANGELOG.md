@@ -25,6 +25,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: Art-Chips wie Tag-Filter in paperless** (J127 (43), 2026-12-08): mehrere wählbar, gewählte gefüllt mit „×“ zum Entfernen, „Filter zurücksetzen“ leert auch die Chips und ist hervorgehoben, solange ein Filter wirkt; Klick auf das Etikett einer Kachel setzt den Filter.
 - **Archiv: „× Auswahl leeren“ im Kopf der Auswahl zum Versand** (J127 (44), 2026-12-08): direkt hinter der Anzahl, nur sichtbar, solange etwas gewählt ist; wirkt wie „Keine“.
 - **Archiv: Sprungleiste direkt neben der Dokumentliste** (J127 (45), 2026-12-08): statt am Fensterrand; bleibt beim Scrollen stehen, nur solange die Liste zu sehen ist.
+- **„Muss verschieben“ ist eine Absage** (J128, 2026-12-08): „muss … verschieben/verlegen“ ohne Vorbehalt gibt den alten Termin sofort frei wie „kann nicht“ (J59, J122); Absage- und Verhinderungswörter auch auf Englisch und in weiteren Sprachen; ein Termin heute oder morgen wird bei jeder Verlegung ohne Vorbehalt sofort frei. Eine offene Bitte ums Verschieben mit späterem Termin hält ihn weiter bis zum Senden.
 
 ## 0.10.111 (2026-12-08)
 
