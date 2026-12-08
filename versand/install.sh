@@ -29,7 +29,7 @@
 #   AUSSEHEN_NEU=1                                 gemerkte Werte verwerfen und neu fragen
 set -euo pipefail
 
-VERSION_INSTALLER=0.2.0
+VERSION_INSTALLER=0.2.1
 GOKAPI_FASSUNG="${GOKAPI_FASSUNG:-2.2.4}"
 GOKAPI_SHA256="${GOKAPI_SHA256:-}"
 PORT="${PORT:-53842}"
@@ -177,6 +177,22 @@ html.vo .icon-container{{background:{hell};color:{knopf}}}
 html.vo .btn-primary,html.vo .btn-outline-light{{background:{knopf} !important;border-color:{knopf} !important;color:#fff !important}}
 html.vo .form-control{{border-color:{rand};color:{schrift};background:#fff}}
 html.vo footer,html.vo .text-white-50{{color:{text2} !important}}
+/* Layout wie im Mockup (0.2.1): ohne Kopf, Karte mittig, 460 px, linksbuendig */
+html.vo header{{display:none !important}}
+html.vo main{{margin:auto 0 !important;width:100%;display:flex;justify-content:center}}
+html.vo main .row,html.vo main .col{{width:100%;max-width:460px;margin:0 auto;padding:0}}
+html.vo .card,html.vo .file-card{{width:100% !important;max-width:460px !important;margin:0 auto}}
+html.vo .card-body{{text-align:left;padding:36px 40px !important}}
+html.vo .card-body form{{display:flex;flex-direction:column;gap:14px}}
+html.vo .card-body form br,html.vo .card-title+br{{display:none}}
+html.vo .card-title{{font-size:26px;font-weight:700;margin:0 0 12px}}
+html.vo .vo-text{{margin:0 0 4px;font-size:16px;line-height:1.5;color:{text2}}}
+html.vo .vo-label{{display:block;font-size:14px;font-weight:700;margin:0 0 6px;color:{schrift}}}
+html.vo .vo-hinweis{{margin:18px 0 0;font-size:13px;line-height:1.45;color:{text2}}}
+html.vo .form-control{{height:46px;font-size:18px;border-radius:8px}}
+html.vo .card-body .btn{{width:100%;min-height:48px;font-size:17px;font-weight:700;border-radius:8px}}
+html.vo footer{{padding:16px 0 4px}}
+@media (max-width:520px){{html.vo .card-body{{padding:28px 22px !important}}}}
 html.vo footer{{text-align:center}}
 html.vo footer a{{color:{schrift};text-decoration:underline}}
 html.vo footer .klein{{font-size:.8em}}
@@ -225,7 +241,18 @@ js = f"""// {MARKE} (versand/AGENTS.md V11, V12) – Aenderungen gehen beim naec
     if (feld) {{ feld.placeholder = "Code eingeben"; feld.setAttribute("aria-label", "Code"); feld.autocomplete = "off"; }}
     document.title = document.title.replace("Password required", "Code erforderlich");
   }}
-  function los() {{ texte(); fuss(); }}
+  function absatz(klasse, text) {{ var p = document.createElement("p"); p.className = klasse; p.textContent = text; return p; }}
+  function passwortseite() {{
+    var feld = document.getElementById("passwordFile");
+    if (!feld || document.querySelector(".vo-text")) return;
+    var titel = document.querySelector(".card-title"), karte = document.querySelector(".card-body");
+    if (titel) titel.after(absatz("vo-text", "Bitte geben Sie Ihren pers\u00f6nlichen Code ein, den Sie von der Praxis erhalten haben."));
+    var label = document.createElement("label");
+    label.className = "vo-label"; label.htmlFor = "passwordFile"; label.textContent = "Code";
+    feld.before(label);
+    if (karte) karte.append(absatz("vo-hinweis", "Der Link l\u00e4sst sich nur so oft \u00f6ffnen, wie die Praxis angegeben hat, und gilt nur bis zum genannten Datum."));
+  }}
+  function los() {{ texte(); passwortseite(); fuss(); }}
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", los); else los();
 }})();
 """
