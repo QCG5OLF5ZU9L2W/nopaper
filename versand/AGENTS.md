@@ -165,3 +165,9 @@ und verschickt vorerst keine SMS. Abschnitt 4 Punkt 10 ist mit J130 beantwortet.
 nur mit einem anderen transportweg.“): Das Passwort ersetzt den SMS-Code nicht, **es ist der SMS-Code** (V3 (2)), mit
 12 Zeichen statt der vorgeschlagenen 8 Ziffern (Abschnitt 4 Punkt 1). Vorläufig erreicht er die Patientin über die
 Anzeige in johm und die MFA, später per SMS.
+
+**Nachtrag 2026-12-08, 10:59 – Code und Link im Spiegel, Sperre in johm** (Einzelheiten in `johm/AGENTS.md` J130
+(8)–(12); **entschieden, nicht gebaut**). Bestätigt: Zeichenarten ohne verwechselbare Zeichen; nur der Link geht per
+Mail. Code und Link stehen je Paket für die Dauer der Gültigkeit in einer eigenen Tabelle des Spiegels (mehrere Pakete
+je Person gleichzeitig möglich); johm verhindert jede Mail, die einen gültigen Code enthält. Der Versanddienst selbst
+ändert sich dadurch nicht; Abschnitt 4 Punkt 2 (TOTP im Spiegel) würde dieselbe Art von Tabelle nutzen.
