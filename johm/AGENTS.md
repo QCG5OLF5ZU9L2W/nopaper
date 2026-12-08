@@ -410,3 +410,21 @@ legen Bilder oft mit 72 dpi ab, dann ist die „Seite“ mehrere Meter groß und
 über 400 MB je Prozess). **Festlegung:** Jede Seite wird für Texterkennung, Ansehen-PDF und Versand nicht mehr nach dpi,
 sondern auf eine feste längste Kante gerechnet: die Kante, die eine A4-Seite bei der gewünschten Auflösung hätte (300 dpi →
 3508 Pixel, 150 dpi → 1754 Pixel). Eine A4-Seite bleibt damit genau wie bisher, übergroße Seiten werden nicht mehr riesig.
+
+**Nachtrag 2026-12-08, 20:11 (J138 (2), (3), (5) geändert – Zeitleiste aus Nextcloud Memories übernehmen):** „die zeitleiste
+sieht immer hoch doof aus. kannste den code nicht von memories kopieren unter Nennung hier imt projekt?“ **Befund zur Quelle:**
+Nextcloud Memories (github.com/pulsejet/memories, Varun Patil und Mitwirkende), Datei `src/components/ScrollerManager.vue`,
+Stand `6d8da89` vom 2026-12-08, Lizenz GNU AGPL Version 3 (ohne „oder später“). Die Komponente ist in Vue/TypeScript
+geschrieben; johm hat kein Vue, deshalb wird sie nicht wörtlich kopiert, sondern Zeile für Zeile in schlichtes JavaScript
+übertragen (Aufbau, Rechenweg, Namen der Funktionen und das CSS bleiben erkennbar). Wie Memories sie zeichnet: Die Leiste ist
+36 px breit am rechten Rand, über die ganze Höhe; je Monat ein Punkt, an jedem Jahreswechsel die Jahreszahl; die Lage jedes
+Punkts richtet sich nach der Zahl der Einträge davor (nicht nach Jahren – der Eindruck „logarithmisch“ entsteht, weil Memories
+Punkte weglässt, die zu eng stehen); ein dünner Strich zeigt, wo man gerade ist; beim Überfahren steht am Zeiger das Datum
+(„Nov. 2026“); Klicken und Ziehen scrollt stufenlos; sichtbar beim Überfahren und beim Scrollen, sonst ausgeblendet.
+**Festlegung:** (a) Die drei Jahresleisten (Kacheln/Liste/Zeitachse am Fenster, Akte-Zeitachse und Akte-Dokumente im Kasten)
+werden durch diese übertragene Leiste ersetzt; die Quartale beim Überfahren entfallen, dafür zeigt der Zeiger Monat und Jahr.
+(b) Die Leiste liegt in einer eigenen Datei `johm/quelle/zeitleiste.js` mit Kopf: Herkunft (Projekt, Datei, Stand, Autor),
+Lizenz `AGPL-3.0-only` (die Lizenz von Memories) und der Hinweis, dass sie übertragen und angepasst ist. Das übrige Repository
+bleibt `AGPL-3.0-or-later`; diese eine Datei nur Version 3, weil Memories kein „oder später“ erlaubt. (c) Nennung zusätzlich
+in `johm/README.md` (Abschnitt Lizenz, „Fremder Code“) und im CHANGELOG. (d) Abweichung von Memories: Die Leiste bleibt
+schwach sichtbar (nicht ganz ausgeblendet), damit die MFAs sie finden; die Farben sind die von johm.
