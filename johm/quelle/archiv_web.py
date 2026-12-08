@@ -219,25 +219,37 @@ async def vorab_holen(s, pid, liste):
     loop = asyncio.get_running_loop()
 
     async def eine(k):
-        async with sperre():
-            if not sitzungen().lebt(s) or k in s.dateien:
+        # Jede Datei der Liste wird genau einmal gezählt und weiterverarbeitet, auch wenn ein Klick (Vorschau,
+        # Ansehen) sie schon geholt hat oder das Holen scheitert (Fehler 0.10.103–0.10.107: Zähler blieb stehen).
+        try:
+            if k in s.dateien:
+                typ, daten = s.dateien[k]
+            else:
+                async with sperre():
+                    if not sitzungen().lebt(s):
+                        return
+                    if k in s.dateien:
+                        typ, daten = s.dateien[k]
+                    else:
+                        try:
+                            typ, daten = await holen(s, k)
+                        except Exception:
+                            return
+            if not sitzungen().lebt(s):
                 return
-            try:
-                typ, daten = await holen(s, k)
-            except Exception:
-                return
-            if not sitzungen().lebt(s) or k not in s.dateien:
-                return
-            text = await asyncio.to_thread(archiv.volltext, daten, typ)
-            if sitzungen().lebt(s):
-                s.texte[k] = text
-            stand["geholt"] += 1
+            text = s.texte.get(k)
+            if text is None:
+                text = await asyncio.to_thread(archiv.volltext, daten, typ)
+                if sitzungen().lebt(s):
+                    s.texte[k] = text
             gesamt[0] += 1
             gesamt[1] += len(daten)
             geholt.append((k, daten, text))
             # (33) Schritt 1: Kachel-Vorschau sofort, in der Reihenfolge der Liste.
             stand["bilder"] += 1
             klein.append(loop.create_task(vorschau_im_hintergrund(s, k, daten, stand, (360,), False)))
+        finally:
+            stand["geholt"] += 1
 
     try:
         await asyncio.gather(*(eine(k) for k in kennungen))

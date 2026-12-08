@@ -21,6 +21,12 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
 
+## 0.10.108 (2026-12-08)
+
+- **Fehler behoben (J127 (23)):** Der Zähler „Dateien werden geladen“ blieb stehen, wenn ein Klick eine Datei vor dem
+  Vorab-Holen geholt hatte oder eine Datei im Archiv nicht lesbar war; solche Dateien bekamen keinen Volltext und keine
+  Hintergrund-Vorschau. Jetzt wird jede Datei genau einmal gezählt und verarbeitet.
+
 ## 0.10.107 (2026-12-07)
 
 Nur offline geprüft. Passt zu Archiv-Dienst 0.4.0 (A23), setzt ihn aber nicht voraus.
