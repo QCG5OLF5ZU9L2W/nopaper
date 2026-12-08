@@ -388,6 +388,8 @@ class Aussehen(unittest.TestCase):
         self.assertIn('src:url("Lato-Regular.ttf")', css)
         self.assertNotIn("googleapis", css + lies(os.path.join(self.custom, "public.js")))               # V15
         self.assertTrue(css.count("html.vo") >= 8)                       # nur oeffentliche Seiten (Marke aus public.js)
+        self.assertIn("html.vo header{display:none !important}", css)          # 0.2.1: kein Kopf wie im Mockup
+        self.assertIn("max-width:460px !important", css)
         self.assertTrue(lies(os.path.join(self.custom, "version.txt")).strip().isdigit())
         self.assertEqual(json.loads(lies(self.gemerkt))["name"], self.env["FUSS_NAME"])
         for n in ("custom.css", "public.js", "version.txt", "Lato-Regular.ttf"):
@@ -480,6 +482,12 @@ class Aussehen(unittest.TestCase):
             self.assertEqual(s.locator("button").inner_text(), "Weiter")
             self.assertIn("Code falsch", s.locator("main span").inner_text())
             self.assertEqual(s.locator("#passwordFile").get_attribute("placeholder"), "Code eingeben")
+            # 0.2.1: Layout wie im Mockup – Einleitung, Label „Code“, Hinweis; nur einmal, auch bei erneutem Lauf
+            self.assertIn("persönlichen Code", s.locator(".vo-text").inner_text())
+            self.assertEqual(s.locator("label.vo-label").get_attribute("for"), "passwordFile")
+            self.assertEqual(s.locator(".vo-hinweis").count(), 1)
+            s.evaluate("document.dispatchEvent(new Event('DOMContentLoaded'))")
+            self.assertEqual(s.locator(".vo-text").count(), 1)
             self.assertEqual(s.evaluate("document.documentElement.className + '|' + document.documentElement.lang + '|' + document.title"),
                              "vo|de|Praxis: Code erforderlich")
             self.assertEqual(s.locator("script").count(), 1)                 # der Name kam als Text, nicht als HTML

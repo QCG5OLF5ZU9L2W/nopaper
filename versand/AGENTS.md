@@ -267,3 +267,12 @@ Helligkeit (Kontrast Knopf/Weiß und Schrift/F bzw. Weiß mindestens 4,5 : 1, im
 `/usr/share/fonts/truetype/lato` (Paket `fonts-lato`, wird mit installiert). `version.txt` = Zahl aus dem Inhalt, damit
 Browser nach jeder Änderung neu laden. Deutsche Texte für Passwort-, Download- und Fehlerseite (Zuordnung in `public.js`).
 V14 (Favicon) ist vorbereitet (`FAVICON_DATEI`, PNG 512 × 512 geprüft); die Vorlage fehlt noch.
+
+**Nachtrag 2026-12-08, 14:06 – Layout wie im Mockup, Installer 0.2.1** (Befund des Verantwortlichen auf der VM: „das mockup
+hatte ein anderes layout.“ – großer Seitentitel oben, schmale Karte weit unten, ohne Einleitung und Label). Ursache: Die
+Vorlagen von Gokapi setzen über die Karte einen Kopf mit `PublicName` (`header.mb-auto`), die Karte fest auf 18rem und das
+Formular mit `<br>`. `custom.css` blendet den Kopf auf den öffentlichen Seiten aus (der Name steht in der Fußzeile, V11),
+setzt die Karte mittig auf 460 px und linksbündig; `public.js` ergänzt auf der Passwortseite Einleitung, Label „Code“ und
+Hinweis wie im Mockup. Der Knopf bleibt „Weiter“ (Gokapi zeigt danach die Downloadseite mit „Dokumente herunterladen“).
+Fehler der Prüfung vor 0.2.0: Die Seite im Test war ohne Bootstrap und `gokapi.min.css` gebaut; jetzt mit beiden aus
+Gokapi 2.2.4.

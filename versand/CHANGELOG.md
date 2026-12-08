@@ -2,6 +2,15 @@
 
 Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `AGENTS.md`.
 
+## 0.2.1 (2026-12-08)
+
+- **Layout wie im Mockup** (Befund auf der VM: „das mockup hatte ein anderes layout“): Gokapi setzt über die Karte einen
+  Kopf mit dem Seitentitel (`header.mb-auto`), macht die Karte 18rem schmal (`style="width: 18rem"`) und trennt das
+  Formular mit `<br>`. Jetzt auf den öffentlichen Seiten:
+  - kein Kopf, Karte mittig zwischen oberem Rand und Fußzeile, 460 px breit, linksbündig;
+  - auf der Passwortseite Einleitung, Label „Code“ über dem Feld, breiter Knopf und Hinweis unter dem Formular.
+  Geprüft im Browser mit den Original-Vorlagen, Bootstrap und `gokapi.min.css` von Gokapi 2.2.4.
+
 ## 0.2.0 (2026-12-08)
 
 - **Aussehen der öffentlichen Seiten (V11–V15):** Der Installer schreibt `custom/custom.css`, `custom/public.js`,
