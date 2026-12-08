@@ -42,6 +42,15 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.126 (2026-12-08)
+
+Leistung der Texterkennung (J127 (30) Nachtrag). Nur offline geprüft.
+
+- **Seitenbilder mit fester längster Kante statt dpi:** `pdftoppm -scale-to` mit der Kante einer A4-Seite bei der gewünschten
+  Auflösung (300 dpi → 3508 px, 150 dpi → 1754 px) für Texterkennung, Ansehen-PDF und Versand. Eine mit 72 dpi abgelegte
+  Scanseite wurde bisher bei 300 dpi zu 10334 × 14617 Pixeln (gemessen: 151 Mio. Pixel, zehnmal so lange; im Betrieb über 40 s
+  und über 400 MB je Seite), jetzt zu 2480 × 3508. A4-Seiten bleiben wie bisher. Parallel liefen schon so viele Seiten wie Kerne.
+
 ## 0.10.125 (2026-12-08)
 
 J138 (2) nach Rückmeldung geändert. Nur offline geprüft (erfundene Daten). Cache-Schlüssel der Seite: `?v=archiv-21`.
