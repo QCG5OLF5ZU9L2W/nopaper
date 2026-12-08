@@ -9,7 +9,7 @@ const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b"
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
             sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null,
-            ansicht: "kacheln", unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArt: null, personen: [] };
+            ansicht: "kacheln", unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArten: new Set(), personen: [] };
 const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
@@ -208,7 +208,7 @@ async function laden() {
   S.docs = (d.dokumente || []).map((x) => ({ ...x, schluessel: schluessel(x) }));
   S.seite = 0;
   S.karten = new Map();
-  S.chipArt = null;
+  S.chipArten = new Set();
   S.stempel = 0;
   zeigeChips();
   S.gesamt = d.gesamt || 0;
@@ -282,7 +282,7 @@ function sichtbar() {
     const text = (d.beschreibung + " " + d.freitext + " " + d.art).toLowerCase();
     // J127 (24): ein Wort passt, wenn es in Beschreibung, Freitext, Art oder im Volltext einer Datei steht.
     const passt = (w) => text.includes(w) || d.dateien.some((f) => (S.vt[w] || []).includes(f.kennung));
-    return t.every(passt) && (!typ || d.dateien.some((f) => f.endung === typ)) && (!S.chipArt || d.art_code === S.chipArt);
+    return t.every(passt) && (!typ || d.dateien.some((f) => f.endung === typ)) && (!S.chipArten.size || S.chipArten.has(d.art_code));   // (43 a): eine der gewählten Arten
   });
   const s = $("sort").value;
   liste = liste.slice().sort((a, b) => s === "alt" ? a.datum.localeCompare(b.datum)
@@ -351,15 +351,21 @@ function springen(liste, j, m) {
   if (i < 0) return;
   const seite = Math.floor(i / JE_SEITE);
   if (seite !== S.seite) { S.seite = seite; zeigeDocs(); }
-  const ziel = $(m ? "m-" + j + "-" + m : "j-" + j);
+  // Zwischenzeile, sonst (Kacheln, (42)) die erste Kachel des Zeitraums
+  const k = S.karten.get(liste[i].schluessel);
+  const ziel = $(m ? "m-" + j + "-" + m : "j-" + j) || (k && k.el);
   if (ziel) ziel.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 function sprungMarkieren() {
   // Jahr des sichtbaren Bereichs hervorheben
-  const koepfe = [...document.querySelectorAll("#docs h4.jahr")];
-  let aktuell = koepfe.length ? koepfe[0].id.slice(2) : "";
-  for (const k of koepfe) if (k.getBoundingClientRect().top < 140) aktuell = k.id.slice(2);
+  // (42): nach den Dokumenten selbst, damit es auch ohne Zwischenzeilen geht – das erste, das noch zu sehen ist
+  const karten = document.querySelectorAll("#docs article.doc");
+  let aktuell = karten.length ? karten[0].dataset.jahr : "";
+  for (const k of karten) {
+    const r = k.getBoundingClientRect();
+    if ((r.top + r.bottom) / 2 > 140) { aktuell = k.dataset.jahr; break; }   // erste mindestens halb sichtbare Reihe
+  }
   for (const b of document.querySelectorAll("#sprung .sprung-jahr")) b.classList.toggle("an", b.dataset.jahr === aktuell);
 }
 
@@ -370,18 +376,33 @@ function ansichtSetzen(a) {
 }
 
 function zeigeChips() {
-  // J127 (38 f): Arten der Person mit Anzahl; ein Klick filtert, ein zweiter hebt auf.
+  // J127 (38 f), (43): Arten der Person mit Anzahl, wie die Tag-Filter von paperless – mehrere wählbar,
+  // gewählte gefüllt mit „×“; Klick auf Chip oder „×“ nimmt nur diesen Filter weg.
   const zahl = new Map();
   for (const d of S.docs) zahl.set(d.art_code, { art: d.art, n: (zahl.get(d.art_code)?.n || 0) + 1 });
   const box = $("chips");
   box.replaceChildren(...[...zahl.entries()].sort((a, b) => b[1].n - a[1].n).map(([code, v]) => {
-    const b = el("button", { type: "button", class: "artchip" + (S.chipArt === code ? " an" : ""), "aria-pressed": String(S.chipArt === code),
-                             onclick: () => { S.chipArt = S.chipArt === code ? null : code; S.seite = 0; zeigeChips(); zeigeDocs(); } },
-      v.art + " ", el("span", { class: "zahl" }, String(v.n)));
+    const an = S.chipArten.has(code);
+    const b = el("button", { type: "button", class: "artchip" + (an ? " an" : ""), "aria-pressed": String(an),
+                             title: an ? "Filter „" + v.art + "“ entfernen" : "Nur „" + v.art + "“ zeigen",
+                             onclick: () => artFilter(code, !an) },
+      v.art + " ", el("span", { class: "zahl" }, String(v.n)), an ? el("span", { class: "x", "aria-hidden": "true" }, "×") : null);
     b.style.borderColor = farbe(code);
+    if (an) b.style.background = farbe(code);
     return b;
   }));
   box.hidden = zahl.size < 2;
+}
+
+function artFilter(code, setzen) {
+  if (setzen) S.chipArten.add(code); else S.chipArten.delete(code);
+  S.seite = 0; zeigeChips(); zeigeDocs();
+}
+
+function filterMarkieren() {
+  // J127 (43 c): „Filter zurücksetzen“ hervorheben, solange irgendein Filter wirkt
+  const aktiv = !!($("ftext").value.trim() || $("ftyp").value || $("fvon").value || $("fbis").value || S.artwahl.size || S.chipArten.size);
+  $("freset").classList.toggle("aktiv", aktiv);
 }
 
 function zeigeDocs() {
@@ -394,19 +415,21 @@ function zeigeDocs() {
   const von = S.seite * JE_SEITE, teil = liste.slice(von, von + JE_SEITE);
   $("anzahl").textContent = liste.length + (liste.length === 1 ? " Dokument" : " Dokumente") + (liste.length !== S.docs.length ? " (von " + S.docs.length + ")" : "");
   S.dubletten = dubletten();
-  // J127 (40): Zwischenzeilen je Jahr und Monat in der Sortierung nach Datum, in allen Ansichten
+  // J127 (40), (42): Zwischenzeilen je Jahr und Monat in der Sortierung nach Datum – nur in Liste und Zeitachse;
+  // die Kacheln bleiben ein lückenloses Raster.
   const nachDatum = $("sort").value !== "art";
   const gruppen = zeitGruppen(liste);
+  const zeilen = nachDatum && S.ansicht !== "kacheln";
   const teile = document.createDocumentFragment();
   let jahr = null, monat = null;
   for (const d of teil) {
     const [j, m] = jahrMonat(d);
-    if (nachDatum && j !== jahr) {
+    if (zeilen && j !== jahr) {
       jahr = j; monat = null;
       const n = gruppen.get(j).n;
       teile.append(el("h4", { class: "jahr", id: "j-" + (j || "ohne") }, (j || "ohne Datum") + " · " + n + (n === 1 ? " Dokument" : " Dokumente")));
     }
-    if (nachDatum && j && m !== monat) {
+    if (zeilen && j && m !== monat) {
       monat = m;
       teile.append(el("h5", { class: "monat", id: "m-" + j + "-" + m }, MONATE[+m - 1] + " " + j + " · " + gruppen.get(j).monate.get(m)));
     }
@@ -414,6 +437,7 @@ function zeigeDocs() {
   }
   box.replaceChildren(teile);     // vorhandene Kacheln werden nur verschoben, ihre Bilder bleiben geladen
   blaettern(liste.length, von, teil.length, seiten);
+  filterMarkieren();
   zeigeSprung(nachDatum ? gruppen : new Map(), liste);
 }
 
@@ -469,7 +493,9 @@ function kachel(d, neuLaden) {
     if (beobachter) beobachter.observe(halter); else img.src = img.dataset.src;
     bild = el("span", { class: "bildfeld" }, halter, img);
   } else bild = el("span", { class: "ohne" }, "keine Datei");
-  const etikett = el("span", { class: "etikett" }, d.art);
+  // (43 d): das Etikett setzt den Filter seiner Art, wie ein Tag auf einer Dokumentkarte in paperless
+  const etikett = el("button", { type: "button", class: "etikett", title: "Nur „" + d.art + "“ zeigen",
+                                 onclick: (e) => { e.stopPropagation(); artFilter(d.art_code, true); } }, d.art);
   etikett.style.background = farbe(d.art_code);
   const haken = el("input", { type: "checkbox", "aria-label": "Zum Versand auswählen", onchange: () => umschalten(d) });
   const seiten = d.seiten ? d.seiten + (d.seiten === 1 ? " Seite" : " Seiten") : "";
@@ -484,7 +510,7 @@ function kachel(d, neuLaden) {
                    disabled: !erste, onclick: () => herunterladen(d) }, "Herunterladen"));
   const [dj, dm] = jahrMonat(d);
   const tag = el("span", { class: "tag" }, dj ? (d.datum.slice(8, 10) || "") + "." + dm + "." : "–");   // (39)
-  const artikel = el("article", { class: "doc", tabindex: "0", "data-schluessel": d.schluessel },
+  const artikel = el("article", { class: "doc", tabindex: "0", "data-schluessel": d.schluessel, "data-jahr": dj },
     tag,
     el("div", { class: "bild" }, bild, el("label", { class: "haken" }, haken), etikett),
     el("div", { class: "inhalt" },
@@ -620,6 +646,7 @@ function umschalten(d) {
 
 function zeigeAuswahl() {
   $("selzahl").textContent = S.sel.size;
+  $("selleeren").hidden = !S.sel.size;      // J127 (44)
   const box = $("auswahl");
   box.replaceChildren();
   if (!S.sel.size) { box.append(el("small", {}, "Noch nichts ausgewählt – Haken an den Kacheln setzen.")); return; }
@@ -649,11 +676,14 @@ document.addEventListener("DOMContentLoaded", () => {
   $("freset").addEventListener("click", () => {
     $("ftext").value = ""; $("ftyp").value = ""; $("fvon").value = ""; $("fbis").value = "";
     S.artwahl.clear(); document.querySelectorAll("#fart-liste input").forEach((c) => { c.checked = false; }); artSumme();
-    if (S.person) laden();
+    S.chipArten.clear(); zeigeChips();     // (43 c)
+    if (S.person) laden(); else filterMarkieren();
   });
   $("selseite").addEventListener("click", () => alleWaehlen(aktuelleSeite()));
   $("selalle").addEventListener("click", () => alleWaehlen(S.docs));
-  $("selkeine").addEventListener("click", () => { S.sel.clear(); zeigeAuswahl(); zeigeDocs(); });
+  const auswahlLeeren = () => { S.sel.clear(); zeigeAuswahl(); zeigeDocs(); };
+  $("selkeine").addEventListener("click", auswahlLeeren);
+  $("selleeren").addEventListener("click", auswahlLeeren);   // (44): dasselbe, oben im Kasten
   for (const b of document.querySelectorAll("#ansicht button")) b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht));
   let markTakt = 0;
   window.addEventListener("scroll", () => {

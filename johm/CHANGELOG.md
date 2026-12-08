@@ -21,6 +21,24 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
 - **Archiv: Zeitachse** (J127 (39)–(41), 2026-12-08): dritte Ansicht mit senkrechter Zeitachse, Gruppen nach Jahr und Monat in allen Ansichten, seitliche Sprungleiste der Jahre (beim Überfahren Monate), springt auch über die Hunderterseiten.
+- **Archiv: Kachelansicht wieder ein durchgehendes Raster** (J127 (42), 2026-12-08): keine Jahres- und Monatszeilen in „Kacheln“, nur in „Liste“ und „Zeitachse“; die Sprungleiste springt in der Kachelansicht zur ersten Kachel des Zeitraums.
+- **Archiv: Art-Chips wie Tag-Filter in paperless** (J127 (43), 2026-12-08): mehrere wählbar, gewählte gefüllt mit „×“ zum Entfernen, „Filter zurücksetzen“ leert auch die Chips und ist hervorgehoben, solange ein Filter wirkt; Klick auf das Etikett einer Kachel setzt den Filter.
+- **Archiv: „× Auswahl leeren“ im Kopf der Auswahl zum Versand** (J127 (44), 2026-12-08): direkt hinter der Anzahl, nur sichtbar, solange etwas gewählt ist; wirkt wie „Keine“.
+- **Archiv: Sprungleiste direkt neben der Dokumentliste** (J127 (45), 2026-12-08): statt am Fensterrand; bleibt beim Scrollen stehen, nur solange die Liste zu sehen ist.
+
+## 0.10.111 (2026-12-08)
+
+Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Seite: `?v=archiv-8`.
+
+- **Kachelansicht wieder ein lückenloses Raster (J127 (42)):** keine Jahres- und Monatszeilen mehr in „Kacheln“; sie
+  gelten nur in „Liste“ und „Zeitachse“. Die Sprungleiste springt in den Kacheln zur ersten Kachel des Zeitraums.
+- Hervorgehobenes Jahr in der Sprungleiste nach dem ersten mindestens halb sichtbaren Dokument.
+- **Art-Chips wie Tag-Filter in paperless (J127 (43)):** mehrere wählbar, gewählte in der Farbe der Art mit „×“;
+  „Filter zurücksetzen“ leert auch die Chips und ist nur gefüllt, solange ein Filter wirkt; Klick auf das Etikett
+  einer Kachel setzt den Filter seiner Art. Zwischenspeicher der Seite damit `?v=archiv-9`.
+- **„× Auswahl leeren“ im Kopf der Auswahl zum Versand (J127 (44)):** hinter der Anzahl, nur bei einer Auswahl.
+- **Sprungleiste direkt neben der Dokumentliste (J127 (45))** statt am Fensterrand; bleibt beim Scrollen stehen, nur
+  solange die Liste zu sehen ist. Zwischenspeicher der Seite damit `?v=archiv-10`.
 
 ## 0.10.110 (2026-12-08)
 

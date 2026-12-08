@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-7"><link rel="stylesheet" href="archiv.css?v=archiv-7"><script src="archiv.js?v=archiv-7" defer></script></head>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-10"><link rel="stylesheet" href="archiv.css?v=archiv-10"><script src="archiv.js?v=archiv-10" defer></script></head>
 <body><header><strong>John</strong><span>Archiv</span><a href="/johm/">Postfächer</a><a href="/">Zum Chat</a></header>
 <div class="seite">
 <section class="karte" aria-label="Person suchen">
@@ -21,7 +21,7 @@
 </section>
 
 <section class="karte" aria-label="Auswahl zum Versand">
-  <div class="kopf"><h2>Auswahl zum Versand (<span id="selzahl">0</span>)</h2><small>bleibt erhalten, solange die Seite offen ist · wird beim Wechsel der Person geleert</small>
+  <div class="kopf"><h2>Auswahl zum Versand (<span id="selzahl">0</span>)</h2><button id="selleeren" type="button" class="leise" hidden>× Auswahl leeren</button><small>bleibt erhalten, solange die Seite offen ist · wird beim Wechsel der Person geleert</small>
     <button type="button" class="versand" disabled>Versenden – folgt mit dem Webdienst (J126)</button></div>
   <div id="auswahl" class="chips"></div>
 </section>
@@ -50,8 +50,7 @@
   <p id="status" class="status" role="status" aria-live="polite"></p>
   <div id="blaettern-oben" class="blaettern" hidden></div>
   <div id="chips" class="chips" hidden></div>
-  <div id="sprung" class="sprung" role="navigation" aria-label="Zu Jahr springen" hidden></div>
-  <div id="docs" class="kacheln"></div>
+  <div class="liste-rahmen"><div id="docs" class="kacheln"></div><div id="sprung" class="sprung" role="navigation" aria-label="Zu Jahr springen" hidden></div></div>
   <div id="blaettern-unten" class="blaettern" hidden></div>
   <p class="fuss"><small>Dateien, Vorschauen und Volltext liegen nur im Arbeitsspeicher von johm, solange diese Seite offen ist; beim Verlassen wird alles verworfen. Der Volltext kommt aus der Textschicht oder aus der Texterkennung und dient nur der Suche. Das Original bleibt unverändert. Datum = Datum der Ablage im Praxisarchiv. Die Liste gilt bis Mitternacht.</small></p>
 </div>
