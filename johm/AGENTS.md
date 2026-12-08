@@ -460,3 +460,8 @@ man so weit gescrollt hatte, lag ihr unteres Ende außerhalb. **Festlegung:** Di
 wie vom Fenster unter ihrem oberen Rand noch zu sehen ist (bis 12 px über dem unteren Rand); beim Scrollen wächst sie mit, bis
 sie oben anliegt. Die Punkte rücken dabei mit. Die Leisten in den Kästen der Akte sind so hoch wie ihr Kasten, und der Kasten
 ist nie höher als das Fenster.
+Dazu Befund vom selben Tag (Browserkonsole, 20:33): „Content-Security-Policy: … blocked an inline style (style-src-attr)“.
+Die Seite setzte Farben (Punkte der Bereiche in Akte und Raster, J135) als `style`-Attribut; die Sicherheitsregel der Seite
+(`default-src 'self'`) verbietet das, die Punkte blieben farblos. Behoben, ohne die Regel zu lockern: Stilangaben setzt die
+Seite nur noch über das CSSOM (`element.style`), das die Regel erlaubt. Die Prüfung mit dem Browser läuft jetzt mit derselben
+Regel und meldet jeden Verstoß als Fehler.

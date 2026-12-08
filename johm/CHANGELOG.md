@@ -42,6 +42,15 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.128 (2026-12-08)
+
+J138 Nachtrag 20:32. Nur offline geprüft (erfundene Daten). Cache-Schlüssel der Seite: `?v=archiv-25`.
+
+- **Zeitleiste ragt nie aus dem Fenster:** Am Fensterrand ist sie so hoch wie der sichtbare Teil unter ihrem oberen Rand und
+  wächst beim Scrollen mit, bis sie oben anliegt; die Punkte rücken mit.
+- **Farbige Punkte der Akte wieder sichtbar:** Stilangaben über das CSSOM statt als `style`-Attribut, das die
+  Sicherheitsregel der Seite sperrt (Meldung „style-src-attr“ in der Browserkonsole).
+
 ## 0.10.127 (2026-12-08)
 
 J138 Nachtrag 20:11/20:12 und J132 Nachtrag 20:17 gebaut. Nur offline geprüft (erfundene Daten). Cache-Schlüssel der Seite:

@@ -17,6 +17,7 @@ function el(tag, attrs, ...kinder) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "style") e.style.cssText = v;   // über das CSSOM: ein style-Attribut sperrt die CSP der Seite (default-src 'self')
     else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? "" : v);
   }
   for (const k of kinder.flat()) if (k !== null && k !== undefined && k !== "") e.append(k);
