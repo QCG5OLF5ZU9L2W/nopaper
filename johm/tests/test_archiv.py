@@ -1166,7 +1166,7 @@ class BedienungUndRuhe(unittest.TestCase):
         self.assertNotIn("chipArt ", js.replace("chipArten", ""))
         self.assertIn("S.chipArten.has(d.art_code)", js)
         rueck = js[js.index('$("freset").addEventListener'):]
-        self.assertIn("S.chipArten.clear()", rueck[:rueck.index("});")])
+        self.assertIn("S.chipArten.clear()", rueck[:rueck.index("\n  });")])
         self.assertIn("artFilter(d.art_code, true)", js)                    # Etikett setzt den Filter
         self.assertIn("#freset.aktiv", css)
 
