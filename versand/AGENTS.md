@@ -152,3 +152,11 @@ in keiner Datei). Release-Datei `gokapi-linux_<arch>.zip` nach dem Build-Skript 
 Dateien eine SHA-256 angibt, ist nicht geprüft – sonst `GOKAPI_SHA256` setzen. **Nicht auf einer echten VM gelaufen;**
 nicht geprüft sind insbesondere die Annahme der selbst geschriebenen `config.json` durch Gokapi, `--deployment-password`
 und der Start unter der Härtung (`MemoryDenyWriteExecute`, `SystemCallFilter`).
+
+**Nachtrag 2026-12-08, 10:46 – Passwort, Frist und Anzeige in johm** (Vorgaben des Verantwortlichen; Einzelheiten in
+`johm/AGENTS.md` J130; **entschieden, nicht gebaut**). (a) Das Passwort je Paket erzeugt johm selbst: 12 Zeichen,
+Zusammensetzung in `/johm/admin` einstellbar. Es ersetzt den 8-stelligen SMS-Code (V3 (2), Abschnitt 4 Punkt 1).
+(b) `allowedDownloads` (Vorgabe 1) und `expiryDays` stehen in den Einstellungen von johm und gehen bei jedem Hochladen
+mit; Gokapi selbst braucht dafür keine Einstellung. (c) Vorläufig zeigt johm Link und Passwort der MFA an; der Weg per
+SMS ist offen. (d) Damit ändern sich Abschnitt 3 Schritt 3 und 4: johm liefert über `POST /api/files/add` (Abschnitt 5)
+und verschickt vorerst keine SMS. Abschnitt 4 Punkt 10 ist mit J130 beantwortet.
