@@ -107,8 +107,8 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 .monat{grid-column:1/-1;margin:4px 0 0;font-size:13px;font-weight:600;color:#415c55;scroll-margin-top:12px}
 .doc .tag{display:none}
 .doc{scroll-margin-top:12px}
-#bereich.mit-sprung{padding-right:96px}
-.sprung{position:fixed;right:8px;top:110px;max-height:calc(100vh - 130px);overflow:auto;display:flex;flex-direction:column;gap:2px;font-size:13px;z-index:5}
+.liste-rahmen{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start}
+.sprung{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;display:flex;flex-direction:column;gap:2px;font-size:13px;z-index:5}
 .sprung-jahr{position:relative}
 .jahrknopf{width:80px;white-space:nowrap;gap:6px;background:#fff;color:#415c55;border:1px solid #cddbd7;border-radius:6px;padding:3px 4px;display:flex;justify-content:space-between;cursor:pointer}
 .jahrknopf .zahl{color:#9aaea8;font-size:11px}
@@ -134,7 +134,7 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 .kacheln.zeit-an .jahr,.kacheln.zeit-an .monat{margin-left:0}
 .kacheln.zeit-an .monat{padding-left:96px;margin:10px 0 2px}
 @media(max-width:800px){
-  #bereich.mit-sprung{padding-right:0}
+  .liste-rahmen{grid-template-columns:1fr}.liste-rahmen .sprung{order:-1}
   .sprung{position:static;flex-direction:row;flex-wrap:wrap;max-height:none;margin:0 0 8px}
   .sprung-monate{position:absolute;left:0;top:100%;z-index:6;box-shadow:0 2px 8px rgba(0,0,0,.15)}
   .jahrknopf{width:auto}
@@ -146,3 +146,4 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 /* J127 (43) */
 #freset{opacity:.55}
 #freset.aktiv{opacity:1;color:#fff;background:#1b6156;border-color:#1b6156}
+#selleeren{margin-left:10px;padding:2px 10px;font-size:13px;vertical-align:middle}

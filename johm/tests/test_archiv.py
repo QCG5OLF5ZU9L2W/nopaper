@@ -1170,6 +1170,19 @@ class BedienungUndRuhe(unittest.TestCase):
         self.assertIn("artFilter(d.art_code, true)", js)                    # Etikett setzt den Filter
         self.assertIn("#freset.aktiv", css)
 
+    def test_auswahl_oben_leeren_und_leiste_neben_liste(self):
+        """J127 (44), (45)."""
+        html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        css = (ROOT / "quelle" / "archiv.css").read_text(encoding="utf-8")
+        kopf = html[html.index("Auswahl zum Versand ("):]
+        self.assertLess(kopf.index('id="selleeren"'), kopf.index("</div>"))       # im Kopf des Kastens
+        self.assertIn('$("selleeren").hidden = !S.sel.size;', js)
+        rahmen = html[html.index('class="liste-rahmen"'):]
+        self.assertLess(rahmen.index('id="docs"'), rahmen.index('id="sprung"'))   # Leiste rechts neben der Liste
+        self.assertNotIn("position:fixed", css)
+        self.assertIn(".sprung{position:sticky", css)
+
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):

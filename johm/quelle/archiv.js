@@ -646,6 +646,7 @@ function umschalten(d) {
 
 function zeigeAuswahl() {
   $("selzahl").textContent = S.sel.size;
+  $("selleeren").hidden = !S.sel.size;      // J127 (44)
   const box = $("auswahl");
   box.replaceChildren();
   if (!S.sel.size) { box.append(el("small", {}, "Noch nichts ausgewählt – Haken an den Kacheln setzen.")); return; }
@@ -680,7 +681,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("selseite").addEventListener("click", () => alleWaehlen(aktuelleSeite()));
   $("selalle").addEventListener("click", () => alleWaehlen(S.docs));
-  $("selkeine").addEventListener("click", () => { S.sel.clear(); zeigeAuswahl(); zeigeDocs(); });
+  const auswahlLeeren = () => { S.sel.clear(); zeigeAuswahl(); zeigeDocs(); };
+  $("selkeine").addEventListener("click", auswahlLeeren);
+  $("selleeren").addEventListener("click", auswahlLeeren);   // (44): dasselbe, oben im Kasten
   for (const b of document.querySelectorAll("#ansicht button")) b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht));
   let markTakt = 0;
   window.addEventListener("scroll", () => {

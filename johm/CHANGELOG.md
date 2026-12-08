@@ -36,6 +36,9 @@ Nur offline geprüft (im Browser mit erfundenen Daten). Zwischenspeicher der Sei
 - **Art-Chips wie Tag-Filter in paperless (J127 (43)):** mehrere wählbar, gewählte in der Farbe der Art mit „×“;
   „Filter zurücksetzen“ leert auch die Chips und ist nur gefüllt, solange ein Filter wirkt; Klick auf das Etikett
   einer Kachel setzt den Filter seiner Art. Zwischenspeicher der Seite damit `?v=archiv-9`.
+- **„× Auswahl leeren“ im Kopf der Auswahl zum Versand (J127 (44)):** hinter der Anzahl, nur bei einer Auswahl.
+- **Sprungleiste direkt neben der Dokumentliste (J127 (45))** statt am Fensterrand; bleibt beim Scrollen stehen, nur
+  solange die Liste zu sehen ist. Zwischenspeicher der Seite damit `?v=archiv-10`.
 
 ## 0.10.110 (2026-12-08)
 
