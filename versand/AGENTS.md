@@ -201,3 +201,53 @@ bis zum Fristablauf Zugriff auf die Dokumente; Rechte nur für johm, TLS zur Dat
 der OPNsense von außen an. Die Freigabe von `/api/*` richtet sich deshalb nach der öffentlichen, festen Adresse des
 Anschlusses von `llm` (Adresse nur in der Konfiguration der OPNsense, nicht in diesem Repository). Durch die Sperre
 kommen damit alle Rechner hinter diesem Anschluss; hochladen kann nur, wer den API-Schlüssel hat.
+
+## Nachtrag 2026-12-08, 13:45 – Fußzeile der Abholseite: Praxis, Impressum und Datenschutz
+
+Vorgabe des Verantwortlichen (Name der Praxis und Adresse hier ersetzt, sie stehen im privaten Repository der Praxis):
+„wir müssten gokapi noch optimieren: da muss powerd by <Praxis> hin. zudem braucht es einen Link auf das Impressum und
+Datenschutzinformation: <Adresse>“. **Entschieden, nicht gebaut.**
+
+(V11) **Fußzeile:** Auf den öffentlichen Seiten (Abholseite, Passwortseite, Fehlerseite) steht statt „Powered by Gokapi“
+der Name der Praxis und ein Link „Impressum und Datenschutz“ auf die Seite der Praxis. Gokapi bleibt unverändert
+(Nachtrag 08:17): Die Fußzeile wird über `custom/public.js` ersetzt, das Gokapi auf öffentlichen Seiten lädt; Aussehen
+über `custom/custom.css` (BETRIEB.md Abschnitt 4).
+
+(V12) **Werte nur auf der VM:** Name der Praxis und Adresse von Impressum und Datenschutz fragt der Installer ab (wie die
+übrigen Werte, Nachtrag 08:30) und schreibt `public.js` daraus; im öffentlichen Repository stehen keine Praxisdaten. Der
+Link geht nur auf `https://`-Adressen und öffnet sich ohne Weitergabe der Abholadresse (`rel="noopener noreferrer"`,
+`Referrer-Policy` der Seite bleibt). Werte werden als Text gesetzt, nie als HTML.
+
+**Offen (Vorschlag):** ob „Powered by Gokapi“ ganz entfällt oder klein dahinter stehen bleibt („Praxis … · Impressum und
+Datenschutz · mit Gokapi“). Vorschlag: stehen lassen – Gokapi steht unter der AGPL-3.0, der Link führt zum Quellcode des
+unveränderten Programms und nennt fair, womit die Seite läuft.
+
+**Nachtrag 2026-12-08, 13:46 – Hintergrund als Farbverlauf** (Verantwortlicher: „als farbverlauf bitte:“ mit einem Bild in der
+Farbe der Praxis; **entschieden, nicht gebaut**). (V13) Der Hintergrund der öffentlichen Seiten wird ein **Farbverlauf aus
+der Farbe der Praxis** statt des dunklen Verlaufs von Gokapi, über `custom/custom.css`. Die Farbe fragt der Installer ab
+wie die Werte aus V12 (Wert im privaten Repository). Vorschlag, zu bestätigen: schräger Verlauf von der Farbe der Praxis
+oben links zu einer sehr hellen Fassung derselben Farbe unten rechts; weil der Hintergrund damit hell wird, stellt
+`custom.css` Texte, Eingabefeld und Knopf auf dunkle Schrift um (Kontrast nach WCAG AA, mindestens 4,5 : 1).
+
+**Nachtrag 2026-12-08, 13:48** (Verantwortlicher: „Klein und fair ist ok.“): Zu V11 Offen – „Powered by Gokapi“ bleibt **klein
+hinter** Name der Praxis und „Impressum und Datenschutz“, mit Link auf Gokapi. Zu V13: Entwurf als Mockup angefragt.
+
+**Nachtrag 2026-12-08, 13:52 – Favicon** (Verantwortlicher: „das Flavicon müssten wir aucn noch anpassen“; **entschieden, nicht
+gebaut**). (V14) Die öffentlichen Seiten bekommen ein eigenes Favicon (Symbol im Browser-Tab und auf dem Startbildschirm des
+Handys) statt des Gokapi-Symbols: Gokapi nimmt dafür `custom/favicon.png`, 512 × 512 PNG (BETRIEB.md Abschnitt 4). Das Bild
+ist praxisbezogen und kommt nicht ins öffentliche Repository; der Installer übernimmt es aus einer angegebenen Datei auf der VM
+und prüft Format und Größe (PNG, 512 × 512). **Offen:** Vorlage – Logo der Praxis oder ein schlichtes Symbol in der Farbe der
+Praxis (V13).
+
+**Nachtrag 2026-12-08, 13:52** zu V13 (Verantwortlicher: „zur mitte“, nach dem Mockup „Abholseite Versanddienst – Farbverlauf“):
+**Verlauf von allen Seiten zur Mitte** – `radial-gradient(ellipse at center, <hell> 0%, <hell> 22%, <Praxisfarbe> 100%)`, außen
+die Farbe der Praxis, in der Mitte eine sehr helle Fassung davon (hinter der Karte); Karte halbtransparent weiß, dunkle Schrift,
+Knopf dunkelgrün mit weißer Schrift. Der schräge Verlauf entfällt.
+
+**Nachtrag 2026-12-08, 13:55 – Schrift** (Verantwortlicher: „lato kommt ach drauf, bitte vom Server ausliefern nicht via google
+fonts“; **entschieden, nicht gebaut**). (V15) Die öffentlichen Seiten setzen **Lato** (wie die Website der Praxis), Ersatz
+`system-ui, sans-serif`. Die Schrift kommt **vom Versanddienst selbst**: aus dem Ubuntu-Paket `fonts-lato` (SIL Open Font
+License), vom Installer in `custom/` kopiert (Regular, Bold; bei Bedarf Italic) und in `custom.css` per `@font-face` mit
+relativer Adresse eingebunden. **Keine Anfrage an Google Fonts oder einen anderen fremden Dienst**; die Seite lädt nur von
+ihrer eigenen Adresse. Fehlt das Paket, installiert der Installer es (`apt-get install fonts-lato`, gepflegtes Paket aus
+Ubuntu main) oder bricht mit Hinweis ab.
