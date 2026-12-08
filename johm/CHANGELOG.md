@@ -31,6 +31,16 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Versenden aus johm** (J130, 2026-12-08): Knopf „Versenden“ lädt die Auswahl als ZIP per API zu Gokapi hoch; johm erzeugt je Paket den 12-stelligen Code (= SMS-Code, als Passwort in Gokapi; Zeichenarten in `/johm/admin`), Frist und Zahl der Downloads in den Einstellungen; vorläufig zeigt der Dialog Link und Passwort, der Weg per SMS ist offen. Code und Link je Paket für die Dauer der Gültigkeit im Spiegel (mehrere Pakete je Person); johm warnt vor Mails mit einem gültigen Code, Senden nur nach Eingabe „JA!“; Fristablauf im Spiegel, abgelaufene Zeilen löscht MariaDB einmal täglich selbst (J130 (9)–(16)).
 - **Archiv: Vergrößerung beim Überfahren des Vorschaubilds** (J127 (47), 2026-12-08): wie paperless nach etwa einer halben Sekunde die erste Seite groß daneben, nur mit Maus, verschwindet beim Verlassen, Scrollen und mit Esc.
 
+## 0.10.115 (2026-12-08)
+
+Nur offline geprüft (im Browser mit erfundenen Daten, Liste mit neuen Kennungen nach dem Wählen). Zwischenspeicher der
+Seite: `?v=archiv-14`.
+
+- **Fehler behoben (J130):** „Paket bereitstellen“ meldete „Die Auswahl passt nicht zur Liste dieser Person“, wenn die
+  Liste nach dem Wählen neu geladen worden war (neue Sitzung nach Neustart, Frist oder Mitternacht, anderer Zeitraum).
+  Der Archiv-Dienst vergibt bei jeder Abfrage neue Kennungen; die Auswahl übernimmt jetzt die der aktuellen Liste.
+  Steht ein gewähltes Dokument in keiner Liste der Sitzung mehr, sagt die Meldung, dass die Auswahl neu zu wählen ist.
+
 ## 0.10.114 (2026-12-08)
 
 Nur offline geprüft (Gokapi und Spiegel als Stellvertreter, im Browser mit erfundenen Daten). Zwischenspeicher der
