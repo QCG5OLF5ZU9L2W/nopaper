@@ -370,3 +370,7 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 .chat-antwort .md li{margin:.15em 0}.chat-antwort .md li.tiefer{margin-left:1.2em;list-style-type:circle}
 .chat-antwort .md code{font-size:.92em;background:#eef2f0;border-radius:3px;padding:0 3px}
 .chat-antwort .md .chat-kopfzeile{margin-top:.4em}
+/* J138 Nachtrag 20:25: Knopf „Abstand nach Anzahl / nach Zeit“, dezent unten in der Leiste */
+.zeitleiste>.zl-modus{position:absolute;bottom:0;right:4px;z-index:5;width:24px;height:22px;padding:0;border:1px solid transparent;border-radius:4px;background:transparent;color:#5b6f69;font-size:13px;line-height:1;cursor:pointer;opacity:.7}
+.zeitleiste>.zl-modus:hover,.zeitleiste>.zl-modus:focus-visible{opacity:1;border-color:#cddbd7;background:#fff}
+.zeitleiste>.zl-modus[aria-pressed="true"]{color:#1b6156;opacity:1}

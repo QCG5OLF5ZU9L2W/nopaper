@@ -441,3 +441,14 @@ Seite stellt diese Teile dar: Absätze, Aufzählungen und nummerierte Listen (ei
 Überschriften als fette Zeile, `**fett**` und `` `Code` ``; Belege ([D3 S2], [K12]) bleiben Knöpfe, auch in Listen und fettem
 Text. Gebaut wird nur mit Elementen, nie mit Markup aus dem Text (kein `innerHTML`, wie bisher). Links, Bilder, Tabellen und
 HTML im Text bleiben Text. „Kopieren“ liefert den Text ohne Sternchen, Aufzählungen mit „- “.
+
+**Nachtrag 2026-12-08, 20:25 (J138, Abstand in der Zeitleiste umschaltbar):** „die verdichtung der zeitliste nach anzahl
+der dokumente ist cool. die lassen wir drin. dezent umschaltbar, sodass in der jüngeren vergangenheit mehr platz zwischen den
+jahren ist und ferner vergangenheit weniger.“ **Festlegung:** Ein kleiner Knopf unten in jeder Zeitleiste schaltet den Abstand
+um: (a) **nach Anzahl** (Vorgabe, wie Memories: Lage nach der Zahl der Einträge davor); (b) **nach Zeit**: Lage nach dem Alter
+gegenüber dem jüngsten Eintrag, logarithmisch gestaucht (Anteil = ln(1 + Alter/365 Tage) / ln(1 + größtes Alter/365 Tage)),
+damit die letzten Jahre breit stehen und weit zurückliegende eng. Die Wahl gilt für alle Zeitleisten der Seite, bis die Seite
+neu geladen wird; gespeichert wird nichts (J127: nichts im Browser), auch nicht in der Adresse.
+Umsetzung im selben Stand (0.10.127): Knopf „≡“/„◷“ unten rechts in der Leiste; die Jahreszahl steht abweichend von Memories am
+Anfang ihres Jahres statt am Ende des vorigen, weil die Memories-Lage am Bildschirm „2026“ doppelt und jedes Jahr eine Stufe zu
+tief zeigte.

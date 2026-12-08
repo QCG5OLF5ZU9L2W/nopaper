@@ -18,6 +18,9 @@
 window.Zeitleiste = (() => {
   const MONATE_KURZ = ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez."];
   const MOBILE_CURSOR_HH = 22;       // halbe Höhe des runden Griffs (CSS), wie Memories
+  const UNTEN = 24;                  // johm: Platz unten für den Knopf „Abstand“
+  const ALLE = new Set();            // alle Leisten der Seite, für das Umschalten
+  let modus = "anzahl";              // johm (J138 Nachtrag 20:25): "anzahl" wie Memories oder "zeit"
 
   function roundHalf(num) { return Math.round(num * 2) / 2; }
 
@@ -67,7 +70,15 @@ window.Zeitleiste = (() => {
       this.hv.append(this.hvText, icon);
       this.tickBox = el("div", "ticks-container");
       this.tickBox.setAttribute("aria-hidden", "true");
-      nav.replaceChildren(this.st, this.hv, this.tickBox);
+      this.knopf = el("button", "zl-modus");
+      this.knopf.type = "button";
+      this.knopf.addEventListener("mousedown", (e) => e.stopPropagation());
+      this.knopf.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+      this.knopf.addEventListener("keydown", (e) => e.stopPropagation());
+      this.knopf.addEventListener("click", (e) => { e.stopPropagation(); umschalten(); });
+      this.knopfText();
+      nav.replaceChildren(this.st, this.hv, this.tickBox, this.knopf);
+      ALLE.add(this);
 
       nav.addEventListener("mousemove", (e) => { if (e.buttons) this.mousedown(e); this.moveHoverCursor(this.yIn(e.clientY)); }, { passive: true });
       nav.addEventListener("mouseleave", () => { this.interactend(); this.moveHoverCursor(this.cursorY); }, { passive: true });
@@ -83,7 +94,7 @@ window.Zeitleiste = (() => {
 
     // ---------------------------------------------------------------- Daten und Lage
     setzen(quelle, posten, wort) {
-      if (this.st.parentNode !== this.nav) this.nav.replaceChildren(this.st, this.hv, this.tickBox);   // geleert von außen
+      if (this.st.parentNode !== this.nav) this.nav.replaceChildren(this.st, this.hv, this.tickBox, this.knopf);   // geleert von außen
       if (this.quelle !== quelle) {
         (this.quelle || window).removeEventListener("scroll", this.beiScroll);
         (quelle || window).addEventListener("scroll", this.beiScroll, { passive: true });
@@ -95,7 +106,16 @@ window.Zeitleiste = (() => {
       this.reflow();
     }
 
-    hoehe() { return this.nav.clientHeight; }
+    hoehe() { return this.nav.clientHeight - UNTEN; }
+
+    knopfText() {
+      const zeit = modus === "zeit";
+      this.knopf.textContent = zeit ? "◷" : "≡";
+      this.knopf.title = zeit ? "Abstand nach Zeit – jüngere Jahre breiter. Klick: nach Anzahl der Einträge"
+        : "Abstand nach Anzahl der Einträge. Klick: nach Zeit, jüngere Jahre breiter";
+      this.knopf.setAttribute("aria-label", this.knopf.title);
+      this.knopf.setAttribute("aria-pressed", String(zeit));
+    }
     scrollTop() { return this.quelle ? this.quelle.scrollTop : window.scrollY; }
     scrollMax() { return this.quelle ? this.quelle.scrollHeight : document.documentElement.scrollHeight; }
     scrollTo(y) {
@@ -123,28 +143,24 @@ window.Zeitleiste = (() => {
 
     recreate() {
       // Memories: ein Tick je Tag, sichtbar beim Wechsel von Monat oder Jahr, die Jahreszahl an der unteren Grenze
-      // des vorigen Jahres (absteigend sortiert). Hier: ein Tick je Monat.
+      // des vorigen Jahres (absteigend sortiert). Hier: ein Tick je Monat, und die Jahreszahl steht am Anfang ihres
+      // Jahres (johm: in der Praxis las sich die Memories-Lage als „2026“ doppelt und jedes Jahr eine Stufe zu tief).
       this.ticks = [];
-      let prevYear = Number.MAX_SAFE_INTEGER, prevMonth = Number.MAX_SAFE_INTEGER, prevKey = "";
+      let prevYear = Number.MAX_SAFE_INTEGER, prevMonth = Number.MAX_SAFE_INTEGER;
       let count = 0;
       for (const p of this.posten) {
         const m = /^(\d{4})-(\d{2})/.exec(p.iso || "");
         if (!m) { count++; continue; }
-        const dtYear = +m[1], dtMonth = +m[2] - 1, key = m[1] + m[2];
+        const dtYear = +m[1], dtMonth = +m[2] - 1;
         if (dtMonth !== prevMonth || dtYear !== prevYear) {
           const tick = { el: p.el, iso: p.iso, isMonth: true, text: undefined, y: 0, count, topF: 0, top: 0, s: false };
-          if (dtYear !== prevYear) {
-            const textYear = key > prevKey && prevKey ? dtYear : prevYear;
-            if (prevYear !== Number.MAX_SAFE_INTEGER) tick.text = String(textYear);
-          }
+          if (dtYear !== prevYear) tick.text = String(dtYear);
           this.ticks.push(tick);
         }
-        prevYear = dtYear; prevMonth = dtMonth; prevKey = key;
+        prevYear = dtYear; prevMonth = dtMonth;
         count++;
       }
       this.gesamt = count;
-      // Memories zeigt die erste Jahreszahl erst am Wechsel; ganz oben fehlt sie. Für die MFAs das jüngste Jahr oben.
-      if (this.ticks.length) this.ticks[0].kopf = this.ticks[0].iso.slice(0, 4);
     }
 
     adjustNow() {
@@ -157,8 +173,15 @@ window.Zeitleiste = (() => {
     setTicksTop(total) {
       const displayPadding = grob() ? -MOBILE_CURSOR_HH : 0;
       const height = this.hoehe() - this.topPadding;
+      // johm (J138 Nachtrag 20:25): wahlweise nach Zeit, logarithmisch – die jüngsten Jahre breit, frühe eng
+      const tag = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +(iso.slice(8, 10) || 1)) / 864e5;
+      const neu = this.ticks.length ? tag(this.ticks[0].iso) : 0;
+      const alt = this.ticks.length ? neu - tag(this.ticks[this.ticks.length - 1].iso) : 0;
+      const anteil = (tick) => modus === "zeit"
+        ? (alt > 0 ? Math.log1p(Math.max(0, neu - tag(tick.iso)) / 365) / Math.log1p(alt / 365) * (this.ticks.length > 1 ? 1 - 1 / (this.ticks.length + 1) : 0) : 0)
+        : tick.count / total;
       for (const tick of this.ticks) {
-        tick.topF = this.topPadding + height * (tick.count / total);
+        tick.topF = this.topPadding + height * anteil(tick);
         tick.top = roundHalf(tick.topF) + displayPadding;
       }
     }
@@ -173,7 +196,7 @@ window.Zeitleiste = (() => {
         if (!tick.isMonth) continue;
         if (tick.top < this.topPadding + minGap - (idx === 0 ? minGap : 0) || tick.top > height - minGap) continue;
         if (tick.top - prevShow < minGap) continue;
-        if (tick.text || tick.kopf) { prevShow = tick.top; tick.s = true; continue; }
+        if (tick.text) { prevShow = tick.top; tick.s = true; continue; }
         let i = idx + 1;
         while (i < this.ticks.length && !this.ticks[i].text) i++;
         if (i < this.ticks.length) {
@@ -191,7 +214,7 @@ window.Zeitleiste = (() => {
         if (!tick.s) continue;
         const t = el("div", "tick");
         t.style.transform = "translateY(calc(" + tick.top + "px - 50%))";
-        const text = tick.text || tick.kopf;
+        const text = tick.text;
         if (text) { const s = el("span"); s.textContent = text; t.append(s); }
         teile.push(t);
       }
@@ -306,6 +329,11 @@ window.Zeitleiste = (() => {
     }
   }
 
+  function umschalten() {
+    modus = modus === "zeit" ? "anzahl" : "zeit";
+    for (const l of ALLE) { if (!l.nav.isConnected) { ALLE.delete(l); continue; } l.knopfText(); l.reflowNow(); }
+  }
+
   function setzen(nav, quelle, posten, wort) {
     if (!nav) return null;
     if (!nav.zeitleiste) nav.zeitleiste = new Leiste(nav);
@@ -313,5 +341,5 @@ window.Zeitleiste = (() => {
     return nav.zeitleiste;
   }
 
-  return { setzen, binarySearch, roundHalf };
+  return { setzen, umschalten, binarySearch, roundHalf, modus: () => modus };
 })();
