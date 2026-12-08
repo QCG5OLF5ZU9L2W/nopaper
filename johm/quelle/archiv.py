@@ -293,7 +293,7 @@ def datei_oeffnen(kennung):
         return oeffnen("Binary/" + kennung, timeout=120)
     except Fehler as f:
         if f.status == 404:
-            raise Fehler(410, "Die Liste ist abgelaufen (gilt bis Mitternacht). Bitte die Person neu wählen.", f.code) from None
+            raise Fehler(410, "Die Liste ist nicht mehr gültig. Bitte die Person neu wählen.", "KENNUNG_ABGELAUFEN") from None
         raise
 
 
@@ -739,6 +739,8 @@ class Sitzung:
         self.texte = {}       # kennung -> kleingeschriebener Volltext ("" = keine Textschicht)
         self.anzeigen = {}    # kennung -> PDF für „Ansehen“ (J127 (28))
         self.unlesbar = set() # kennungen, die kein Leser öffnet (J127 (32)): nicht erneut versuchen
+        self.alias = {}       # J127 (34): Kennung der Seite -> aktuell gültige Kennung des Dienstes
+        self.generation = {}  # J127 (34): Zahl der Erneuerungen je Liste
         self.personen = set()
         self.holen = {}       # pid -> {"gesamt": n, "geholt": n, "fertig": bool}
 
@@ -823,7 +825,7 @@ class Sitzungen:
     def _verworfen(self, s, grund):
         n, b = len(s.dateien), s.groesse()
         p = len(s.personen)
-        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear()
+        s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear(); s.alias.clear(); s.generation.clear()
         s.personen.clear(); s.holen.clear()
         print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
 
@@ -868,3 +870,25 @@ def vorberechnen(sitzungen, s, k, daten, groessen=(360, 1100), mit_pdf=True):
             s.unlesbar.add(k)
         elif sitzungen.lebt(s) and sitzungen.platz(s, len(pdf)):
             s.anzeigen[k] = pdf
+
+
+def dok_schluessel(d):
+    return (d.get("datum"), d.get("art_code"), d.get("beschreibung"), d.get("freitext"), len(d.get("dateien") or []))
+
+
+def zuordnen(alt, neu):
+    """J127 (34): alte -> neue Kennungen zweier Abfragen derselben Liste. Dokumente werden über Datum, Art,
+    Beschreibung, Freitext und Zahl der Dateien zugeordnet, bei Gleichstand in ihrer Reihenfolge; Dateien über ihre
+    Stelle im Dokument."""
+    frei = {}
+    for d in neu.get("dokumente") or []:
+        frei.setdefault(dok_schluessel(d), []).append(d)
+    out = {}
+    for d in alt.get("dokumente") or []:
+        kandidaten = frei.get(dok_schluessel(d))
+        if not kandidaten:
+            continue
+        n = kandidaten.pop(0)
+        for fa, fn in zip(d.get("dateien") or [], n.get("dateien") or []):
+            out[fa["kennung"]] = fn["kennung"]
+    return out

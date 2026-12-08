@@ -85,6 +85,74 @@ def bild_pool():
     return ZUSTAND["bild"]
 
 
+def konto(user):
+    return str((user or {}).get("id") or (user or {}).get("email") or "")
+
+
+async def guard(req, handler, identity, allowed, hosts):
+    """Eigene Prüfung für /johm/archiv; wird vom Wächter in desk.py vor allem anderen aufgerufen."""
+    try:
+        if req.method == "POST":
+            if req.headers.get("Origin") not in {"https://" + h for h in hosts} or req.content_type != "application/json":
+                raise web.HTTPForbidden(text="Ungültiger Ursprung.")
+        if req.path != PREFIX:
+            try:
+                user = await asyncio.to_thread(identity, req.cookies.get("token", ""))
+            except web.HTTPUnauthorized:
+                # J127 (25): abgemeldet – die Sitzung dieser Seite ist sofort weg.
+                sid = req.query.get("s") or req.headers.get("X-Archiv-Sitzung", "")
+                if sid:
+                    sitzungen().ende(sid, None, "konto abgemeldet")
+                raise
+            if not allowed(user):
+                raise web.HTTPForbidden(text="Dieses Konto darf das Archiv nicht öffnen.")
+            req["konto"] = konto(user)
+        res = await handler(req)
+    except web.HTTPException as e:
+        res = web.Response(status=e.status, text=e.text)
+    except archiv.Fehler as f:
+        if req.method == "GET" and ("/api/datei/" in req.path or "/api/vorschau/" in req.path):
+            # J127 (34): in einem eigenen Tab ein Satz statt JSON
+            res = web.Response(status=f.status, text=f.text, content_type="text/plain", charset="utf-8")
+        else:
+            res = web.json_response({"fehler": f.text, "code": f.code}, status=f.status)
+    except ValueError:
+        res = web.json_response({"fehler": "Ungültige Anfrage."}, status=400)
+    except Exception as e:
+        print("Archiv: Seite " + type(e).__name__, flush=True)
+        res = web.json_response({"fehler": "Interner Fehler. Bitte erneut versuchen."}, status=500)
+    if not res.prepared:
+        res.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                            "X-Content-Type-Options": "nosniff"})
+        res.headers.setdefault("Content-Security-Policy",
+                               "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    return res
+
+
+async def heim(req):
+    return web.HTTPFound(PREFIX + "/")
+
+
+async def seite(req):
+    name = req.match_info.get("name", "")
+    if name not in SEITEN:
+        raise web.HTTPNotFound()
+    datei, art = SEITEN[name]
+    return web.Response(body=(ROOT / datei).read_bytes(), content_type=art, charset="utf-8")
+
+
+async def _koerper(req):
+    p = await req.json()
+    if not isinstance(p, dict):
+        raise ValueError
+    return p
+
+
+def _sitzung(req, p=None):
+    sid = p.get("sitzung") if p is not None else (req.query.get("s") or req.headers.get("X-Archiv-Sitzung", ""))
+    return sitzungen().holen(sid, req["konto"])
+
+
 # ---------------------------------------------------------------- Sitzung
 
 async def sitzung_neu(req):
@@ -155,12 +223,11 @@ async def vorab_holen(s, pid, liste):
             if not sitzungen().lebt(s) or k in s.dateien:
                 return
             try:
-                typ, daten = await asyncio.to_thread(_ganz_holen, k)
+                typ, daten = await holen(s, k)
             except Exception:
                 return
-            if not sitzungen().lebt(s) or not sitzungen().platz(s, len(daten)):
+            if not sitzungen().lebt(s) or k not in s.dateien:
                 return
-            s.dateien[k] = (typ, daten)
             text = await asyncio.to_thread(archiv.volltext, daten, typ)
             if sitzungen().lebt(s):
                 s.texte[k] = text
@@ -229,6 +296,45 @@ async def texterkennung(s, k, daten, stand):
     archiv.protokoll("texterkennung", len(seiten), sum(len(p) for p in seiten), beginn)
 
 
+async def erneuern(s, k, gesehen):
+    """J127 (34): die Liste, in der k steht, einmal neu abfragen und alle ihre Kennungen neu zuordnen. Warten mehrere
+    Abrufe derselben Liste, fragt nur der erste; die übrigen nehmen dessen Zuordnung."""
+    for schluessel, liste in list(s.listen.items()):
+        if not any(f["kennung"] == k for d in liste.get("dokumente") or [] for f in d["dateien"]):
+            continue
+        sp = ZUSTAND.setdefault("erneuern", {}).setdefault((s.sid, schluessel), asyncio.Lock())
+        async with sp:
+            if s.generation.get(schluessel, 0) != gesehen.get(schluessel, 0):
+                return s.alias.get(k)          # inzwischen von einem anderen Abruf erneuert
+            neu = await asyncio.to_thread(archiv.dokumente, *schluessel)
+            zuordnung = archiv.zuordnen(liste, neu)
+            if sitzungen().lebt(s):
+                s.alias.update(zuordnung)
+                s.generation[schluessel] = s.generation.get(schluessel, 0) + 1
+            archiv.protokoll("erneuert", len(zuordnung))
+            return zuordnung.get(k)
+    return None
+
+
+async def holen(s, k):
+    """Datei aus der Sitzung, sonst vom Dienst; eine unbekannte Kennung wird einmal erneuert (J127 (34))."""
+    if k in s.dateien:
+        return s.dateien[k]
+    gesehen = dict(s.generation)
+    try:
+        typ, daten = await asyncio.to_thread(_ganz_holen, s.alias.get(k, k))
+    except archiv.Fehler as f:
+        if f.code != "KENNUNG_ABGELAUFEN":
+            raise
+        neu = await erneuern(s, k, gesehen)
+        if not neu:
+            raise
+        typ, daten = await asyncio.to_thread(_ganz_holen, neu)
+    if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
+        s.dateien[k] = (typ, daten)
+    return typ, daten
+
+
 def _ganz_holen(k):
     with archiv.datei_oeffnen(k) as antwort:
         typ = antwort.headers.get("Content-Type", "application/octet-stream").split(";")[0].strip()
@@ -267,12 +373,7 @@ async def datei(req):
         # J127 (28): zum Ansehen jedes Bild als PDF aus dem Speicher; Herunterladen bleibt das Original.
         pdf = s.anzeigen.get(k)
         if pdf is None:
-            if k in s.dateien:
-                _typ, daten = s.dateien[k]
-            else:
-                _typ, daten = await asyncio.to_thread(_ganz_holen, k)
-                if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
-                    s.dateien[k] = (_typ, daten)
+            _typ, daten = await holen(s, k)
             art = archiv.art_erkennen(daten)
             if art == "text":
                 # J127 (32): Text unverändert, mit dem passenden Zeichensatz im Kopf.
@@ -286,7 +387,6 @@ async def datei(req):
             pdf = None if k in s.unlesbar else await asyncio.to_thread(archiv.anzeige_pdf, daten)
             if pdf is None:
                 s.unlesbar.add(k)
-            if pdf is None:
                 archiv.protokoll("ansehen", 0, len(daten), beginn, "FORMAT")
                 # Der Browser öffnet „Ansehen“ in einem eigenen Tab: dort eine lesbare Zeile statt JSON.
                 return web.Response(status=415, text="Format nicht lesbar – „Herunterladen“ liefert das Original.",
@@ -295,34 +395,10 @@ async def datei(req):
                 s.anzeigen[k] = pdf
         archiv.protokoll("ansehen", 1, len(pdf), beginn)
         return web.Response(body=pdf, headers=kopf("application/pdf"))
-    if k in s.dateien:
-        typ, daten = s.dateien[k]
-        archiv.protokoll("datei aus sitzung", 1, len(daten), beginn)
-        return web.Response(body=daten, headers=kopf(typ))
-    antwort = await asyncio.to_thread(archiv.datei_oeffnen, k)
-    gesamt = 0
-    try:
-        typ = antwort.headers.get("Content-Type", "application/octet-stream").split(";")[0].strip()
-        res = web.StreamResponse(headers=kopf(typ))
-        laenge = antwort.headers.get("Content-Length")
-        if laenge and laenge.isdigit():
-            res.content_length = int(laenge)
-        await res.prepare(req)
-        try:
-            while True:
-                stueck = await asyncio.to_thread(antwort.read, 1 << 16)
-                if not stueck:
-                    break
-                gesamt += len(stueck)
-                await res.write(stueck)
-            await res.write_eof()
-        except Exception as e:
-            # Kopf ist schon gesendet: abbrechen, nicht noch eine Fehlerseite schicken.
-            print("Archiv: Datei abgebrochen " + type(e).__name__, flush=True)
-    finally:
-        antwort.close()
-        archiv.protokoll("datei", 1, gesamt, beginn)
-    return res
+    # J127 (23), (34): aus der Sitzung, sonst geholt (Kennung notfalls erneuert) und in der Sitzung abgelegt.
+    typ, daten = await holen(s, k)
+    archiv.protokoll("datei", 1, len(daten), beginn)
+    return web.Response(body=daten, headers=kopf(typ))
 
 
 async def vorschau(req):
@@ -337,15 +413,10 @@ async def vorschau(req):
         raise web.HTTPNotFound(text="Keine Vorschau.")
     if bild is None:
         # Ein Klick wartet nie auf das Vorab-Holen: liegt die Datei schon in der Sitzung, sofort erzeugen.
-        if k in s.dateien:
-            typ, daten = s.dateien[k]
-        else:
-            try:
-                typ, daten = await asyncio.to_thread(_ganz_holen, k)
-            except ValueError:
-                raise web.HTTPNotFound(text="Keine Vorschau.") from None
-            if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
-                s.dateien[k] = (typ, daten)
+        try:
+            typ, daten = await holen(s, k)
+        except ValueError:
+            raise web.HTTPNotFound(text="Keine Vorschau.") from None
         n = len(daten)
         bild = await asyncio.to_thread(archiv.vorschau, daten, typ, groesse)
         if bild and sitzungen().lebt(s):
