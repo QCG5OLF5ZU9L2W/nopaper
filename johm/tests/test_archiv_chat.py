@@ -353,6 +353,18 @@ class Kartei(unittest.TestCase):
         self.assertEqual([e["k"] for e in k["eintraege"]], list(range(1, 8)))
         self.assertEqual((k["stand"], k["fehlt"]), (STAND, ""))
 
+    def test_diagnosen_lesbar_j138(self):
+        L = archiv_kartei.lesbar
+        self.assertEqual(L("Z25.1G{Notwendigkeit der Impfung gegen Grippe [Influenza]},"),
+                         "Z25.1 G Notwendigkeit der Impfung gegen Grippe [Influenza]")
+        self.assertEqual(L("M54.4G{Lumboischialgie},"), "M54.4 G Lumboischialgie")
+        self.assertEqual(L("E11.9G{Diabetes mellitus},I10.90V{Hypertonie},"), "E11.9 G Diabetes mellitus; I10.90 V Hypertonie")
+        self.assertEqual(L("Grippeschutzimpfung i.m."), "Grippeschutzimpfung i.m.")
+        self.assertEqual(L("Text mit {Klammer} bleibt"), "Text mit {Klammer} bleibt")
+        d = archiv_kartei.diagnosen([{"text": "M54.4G{Lumboischialgie},", "datum": STAND, "k": 1},
+                                     {"text": "M54.4G{Lumboischialgie}", "datum": STAND, "k": 2}])
+        self.assertEqual([(x["text"], x["anzahl"]) for x in d], [("M54.4 G Lumboischialgie", 2)])
+
     def test_fehler_werden_zu_hinweisen(self):
         self.assertEqual(self.laden(Verbindung(fehler=Exception(1146, "Table doesn't exist")))["fehlt"], "TABELLE_FEHLT")
         self.assertEqual(self.laden(Verbindung(fehler=Exception(1142, "denied")))["fehlt"], "KEIN_RECHT")

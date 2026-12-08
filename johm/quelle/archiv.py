@@ -884,6 +884,7 @@ class Sitzung:
         self._sperre = __import__("threading").Lock()
         self.personen = set()
         self.holen = {}       # pid -> {"gesamt": n, "geholt": n, "fertig": bool}
+        self.halten_bis = 0   # J138 (7): Vorrat beim Klingeln – bis dahin auch ohne Lebenszeichen halten
 
     def merke(self, k):
         """J127 (38 a): für k hat sich etwas geändert, das die Kachel betrifft."""
@@ -961,7 +962,7 @@ class Sitzungen:
         jetzt, heute = time.monotonic(), self.heute()
         with self.sperre:
             weg = [(s, "frist" if s.tag == heute else "mitternacht") for s in self.s.values()
-                   if jetzt - s.letzte > self.LEBEN or s.tag != heute]
+                   if (jetzt - s.letzte > self.LEBEN and jetzt > s.halten_bis) or s.tag != heute]
             for s, _g in weg:
                 del self.s[s.sid]
         for s, g in weg:

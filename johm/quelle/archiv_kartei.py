@@ -127,12 +127,24 @@ def ist_diagnose(e, arten=()):
     return bool(re.search(r"diagnos", e.get("art_text") or "", re.I))
 
 
+# J138 (4): Diagnosen, wie das Praxisverwaltungssystem sie speichert („Z25.1G{Notwendigkeit …},“), lesbar zeigen:
+# „Z25.1 G Notwendigkeit …“; mehrere in einem Eintrag mit „; “ getrennt. Anderer Text bleibt, wie er ist.
+_DG = re.compile(r"([A-Z][0-9]{2}(?:\.[0-9]{1,2})?[-!+]?)\s*([GVAZ])?\s*\{([^{}]*)\}\s*,?")
+
+
+def lesbar(text):
+    if "{" not in (text or ""):
+        return text or ""
+    neu = _DG.sub(lambda m: " ".join(x for x in (m.group(1), m.group(2), " ".join(m.group(3).split())) if x) + "; ", text)
+    return neu.strip().rstrip(";, ").strip()
+
+
 def diagnosen(eintraege):
     """Je Diagnose (eine Zeile des Textes) einmal: erstes und letztes Datum, Anzahl, Beleg des jüngsten Eintrags."""
     out = {}
     for e in eintraege:
         for zeile in e["text"].split("\n"):
-            text = " ".join(zeile.split())
+            text = lesbar(" ".join(zeile.split()))
             if not text:
                 continue
             schluessel = text.casefold()
@@ -303,7 +315,7 @@ def akte(kartei, wahl=None):
             return DIAGNOSEN if e["k"] in diag_k else "Einträge"
         return SONSTIGES
     eintraege = [{"k": e["k"], "datum": _iso(e.get("datum")), "art": e.get("art") or "",
-                  "art_text": e.get("art_text") or "", "arzt": e.get("arzt") or "", "text": e.get("text") or "",
+                  "art_text": e.get("art_text") or "", "arzt": e.get("arzt") or "", "text": lesbar(e.get("text") or ""),
                   "bereich": bereich(e), "archiv": (e.get("art") or "") in archiv_arten} for e in es]
     vorhanden = {e["bereich"] for e in eintraege}
     if not namen:

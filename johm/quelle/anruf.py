@@ -109,6 +109,7 @@ class Zentrale:
         self.vorrat = {}          # pid -> (Kartei, Zeit) – vorbereitet beim Klingeln
         self.suchen = suchen or personen_zur_nummer
         self.vorbereiten = vorbereiten
+        self.doks_vorbereiten = None   # J138 (7): async pid -> None, Dokumente und Vorschauen in den Vorrat (archiv_web)
         self.jetzt = jetzt or time.monotonic
         self.verbunden = False
 
@@ -137,6 +138,12 @@ class Zentrale:
             except asyncio.QueueFull:
                 pass
 
+    async def _doks(self, pid):
+        try:
+            await self.doks_vorbereiten(pid)
+        except Exception as ex:
+            protokoll("vorbereiten dokumente", code=type(ex).__name__)
+
     def vorrat_holen(self, pid):
         k = self.vorrat.pop(pid, None)
         return k[0] if k and self.jetzt() - k[1] < VORBEREITET_S else None
@@ -164,6 +171,8 @@ class Zentrale:
                 a["personen"] = await asyncio.to_thread(self.suchen, nummer) if nummer else []
                 if len(a["personen"]) == 1 and self.vorbereiten:
                     pid = a["personen"][0]["pid"]
+                    if self.doks_vorbereiten:     # J138 (7): parallel zur Kartei, ohne auf sie zu warten
+                        asyncio.get_running_loop().create_task(self._doks(pid))
                     try:
                         self.vorrat[pid] = (await asyncio.to_thread(self.vorbereiten, pid), self.jetzt())
                     except Exception as ex:

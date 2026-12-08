@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-19"><link rel="stylesheet" href="archiv.css?v=archiv-19"><script src="archiv.js?v=archiv-19" defer></script></head>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-20"><link rel="stylesheet" href="archiv.css?v=archiv-20"><script src="archiv.js?v=archiv-20" defer></script></head>
 <body><header><strong>John</strong><span>Archiv</span><a href="/johm/">Postfächer</a><a href="/">Zum Chat</a></header>
 <div class="seite">
 <section id="anruf" class="anruf" aria-label="Anruf" hidden>
@@ -34,13 +34,17 @@
 </section>
 
 <div id="bereich" hidden>
-  <div class="filter">
-    <label class="text">Beschreibung, Freitext &amp; Volltext<input id="ftext" type="search" autocomplete="off"></label>
+  <div class="filter" role="group" aria-label="Filter und Ansicht">
+    <label class="text"><span class="vh">Beschreibung, Freitext &amp; Volltext</span><input id="ftext" type="search" autocomplete="off" placeholder="Beschreibung, Freitext &amp; Volltext"></label>
     <details id="fart" class="mehr"><summary id="fart-sum">Art: alle</summary><div id="fart-liste" class="mehr-liste"></div></details>
-    <label>Ablage von<input id="fvon" type="date"></label>
+    <label><span><span class="vh">Ablage </span>von</span><input id="fvon" type="date" aria-label="Ablage von"></label>
     <label>bis<input id="fbis" type="date"></label>
-    <label>Dateityp<select id="ftyp"><option value="">alle</option></select></label>
-    <button id="freset" type="button" class="leise">× Filter zurücksetzen</button>
+    <label>Typ<select id="ftyp" aria-label="Dateityp"><option value="">alle</option></select></label>
+    <button id="freset" type="button" class="leise" title="Filter zurücksetzen" aria-label="Filter zurücksetzen">×</button>
+    <span class="trenner" aria-hidden="true"></span>
+    <span id="ansicht" class="ansicht" role="group" aria-label="Ansicht"><button type="button" class="umriss" data-ansicht="kacheln" aria-pressed="true">▦ Kacheln</button><button type="button" class="umriss" data-ansicht="liste" aria-pressed="false">☰ Liste</button><button type="button" class="umriss" data-ansicht="zeit" aria-pressed="false">┆ Zeitachse</button><button type="button" class="umriss" data-ansicht="akte" aria-pressed="false">▤ Akte</button></span>
+    <button id="chat-auf" type="button" class="umriss" aria-expanded="false" aria-controls="chat">Chat mit John</button>
+    <label class="sort"><span class="vh">Sortieren</span><select id="sort" aria-label="Sortieren"><option value="neu">Neueste zuerst</option><option value="alt">Älteste zuerst</option><option value="art">Nach Art</option></select></label>
   </div>
   <div class="leiste">
     <span><strong id="anzahl">0 Dokumente</strong> <small id="vonwem"></small></span>
@@ -50,30 +54,10 @@
       <button id="selseite" type="button" class="umriss">Angezeigte</button>
       <button id="selalle" type="button" class="umriss">Alle</button>
       <button id="selkeine" type="button" class="leise">Keine</button>
-      <span id="ansicht" class="ansicht" role="group" aria-label="Ansicht"><button type="button" class="umriss" data-ansicht="kacheln" aria-pressed="true">▦ Kacheln</button><button type="button" class="umriss" data-ansicht="liste" aria-pressed="false">☰ Liste</button><button type="button" class="umriss" data-ansicht="zeit" aria-pressed="false">┆ Zeitachse</button><button type="button" class="umriss" data-ansicht="akte" aria-pressed="false">▤ Akte</button></span>
-      <button id="chat-auf" type="button" class="umriss" aria-expanded="false" aria-controls="chat">Chat mit John</button>
-      <label class="sort">Sortieren<select id="sort"><option value="neu">Ablage, neueste zuerst</option><option value="alt">Ablage, älteste zuerst</option><option value="art">Art</option></select></label>
+      <span id="zeitraum" class="zeitraum" hidden><strong id="zeitraum-text"></strong><button id="zeitraum-weg" type="button" class="umriss">Zeitraum aufheben</button></span>
     </span>
   </div>
   <p id="status" class="status" role="status" aria-live="polite"></p>
-  <div id="blaettern-oben" class="blaettern" hidden></div>
-  <section id="akte" class="akte" aria-label="Akte" hidden>
-    <p id="akte-stand" class="dezent" aria-live="polite"></p>
-    <section class="akte-kasten" aria-labelledby="akte-zt">
-      <div class="akte-kopf"><h3 id="akte-zt">Zeitachse</h3><strong id="akte-filter" class="akte-filter"></strong><button id="akte-aufheben" type="button" class="umriss" hidden>Filter aufheben</button><span class="rechts"><label class="dezent"><input id="akte-doks" type="checkbox" checked> Dokumente aus dem Archiv dazwischen</label></span></div>
-      <div id="akte-zeit"></div>
-    </section>
-    <div class="akte-unten">
-      <section class="akte-kasten akte-dg" aria-labelledby="akte-dgt"><h3 id="akte-dgt">Diagnosen <small class="dezent">je Diagnose einmal · Zeitraum · Anzahl</small></h3><div id="akte-diagnosen"></div></section>
-      <section class="akte-kasten akte-gr" aria-labelledby="akte-grt">
-        <div class="akte-kopf"><h3 id="akte-grt">Akte im Überblick</h3><small class="dezent">Einträge je Bereich, neueste links – Klick filtert die Zeitachse oben</small><span class="rechts" role="group" aria-label="Spalten"><button id="akte-jahre" type="button" class="leise" aria-pressed="true">Jahre</button><button id="akte-quartale" type="button" class="leise" aria-pressed="false">Quartale</button></span></div>
-        <div class="akte-raster-rahmen"><div id="akte-raster" class="akte-raster"></div></div>
-      </section>
-    </div>
-  </section>
-  <div id="chips" class="chips" hidden></div>
-  <div class="mit-chat">
-  <div class="liste-rahmen"><div id="docs" class="kacheln"></div><div id="sprung" class="sprung" role="navigation" aria-label="Zu Jahr springen" hidden></div></div>
   <aside id="chat" class="chat" aria-label="Chat mit John" hidden>
     <div class="chat-kopf"><strong>Chat mit John</strong><span><button id="chat-leeren" type="button" class="leise">Verlauf leeren</button><button id="chat-zu" type="button" class="leise" aria-label="Chat schließen">×</button></span></div>
     <p class="dezent chat-hinweis">Hilfe beim Finden und Lesen – ersetzt nicht den Blick in den Befund. Belege wie „D3 S2“ öffnen das Dokument an der Seite, „K12“ den Eintrag der Kartei.</p>
@@ -83,6 +67,24 @@
     <div id="chat-verlauf" class="chat-verlauf" aria-live="polite"></div>
     <form id="chat-form" class="chat-form"><label class="vh" for="chat-frage">Frage an John</label><textarea id="chat-frage" rows="3" maxlength="2000" placeholder="z. B. Wo ist der letzte Ultraschall? · Was steht im Labor vom 3.11. zu Kalium? · Entwurf einer Antwort zum letzten Befund"></textarea><button id="chat-los" type="submit">Fragen</button></form>
   </aside>
+  <div id="blaettern-oben" class="blaettern" hidden></div>
+  <section id="akte" class="akte" aria-label="Akte" hidden>
+    <p id="akte-stand" class="dezent" aria-live="polite"></p>
+    <section class="akte-kasten" aria-labelledby="akte-zt">
+      <div class="akte-kopf"><h3 id="akte-zt">Zeitachse</h3><strong id="akte-filter" class="akte-filter"></strong><button id="akte-aufheben" type="button" class="umriss" hidden>Filter aufheben</button><span class="rechts"><label class="dezent"><input id="akte-doks" type="checkbox" checked> Dokumente aus dem Archiv dazwischen</label></span></div>
+      <div class="kasten-zeit"><div id="akte-zeit" class="kasten-scroll" tabindex="0" aria-label="Einträge der Kartei"></div><nav id="akte-leiste" class="mleiste" aria-label="Zeitachse: zu Jahr springen"></nav></div>
+    </section>
+    <div class="akte-unten">
+      <section class="akte-kasten akte-dg" aria-labelledby="akte-dgt"><h3 id="akte-dgt">Diagnosen <small class="dezent">je Diagnose einmal · Zeitraum · Anzahl</small></h3><div id="akte-diagnosen" class="akte-dg-liste"></div></section>
+      <section class="akte-kasten akte-gr" aria-labelledby="akte-grt">
+        <div class="akte-kopf"><h3 id="akte-grt">Akte im Überblick</h3><small class="dezent">Einträge je Bereich, neueste links – Klick filtert die Zeitachse oben</small><span class="rechts" role="group" aria-label="Spalten"><button id="akte-jahre" type="button" class="leise" aria-pressed="true">Jahre</button><button id="akte-quartale" type="button" class="leise" aria-pressed="false">Quartale</button></span></div>
+        <div class="akte-raster-rahmen"><div id="akte-raster" class="akte-raster"></div></div>
+      </section>
+    </div>
+  </section>
+  <div id="chips" class="chips" hidden></div>
+  <div class="mit-chat">
+  <div class="liste-rahmen"><div id="docs" class="kacheln"></div><div id="sprung" class="sprung" role="navigation" aria-label="Zu Jahr springen" hidden></div></div>
   </div>
   <div id="blaettern-unten" class="blaettern" hidden></div>
   <p class="fuss"><small>Dateien, Vorschauen und Volltext liegen nur im Arbeitsspeicher von johm, solange diese Seite offen ist; beim Verlassen wird alles verworfen. Der Volltext kommt aus der Textschicht oder aus der Texterkennung und dient nur der Suche. Der Chat mit John (J132) liest ihn ebenfalls, nur im Arbeitsspeicher; der Verlauf ist beim Verlassen weg. Das Original bleibt unverändert. Datum = Datum der Ablage im Praxisarchiv. Die Liste gilt bis Mitternacht.</small></p>

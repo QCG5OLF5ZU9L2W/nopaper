@@ -83,6 +83,50 @@ class Gruppenruf(unittest.TestCase):
         self.assertIsNotNone(self.z.vorrat_holen("99001"))
         self.assertIsNone(self.z.vorrat_holen("99001"))         # nur einmal
 
+    def test_dokumente_beim_klingeln_einmal_je_anruf_j138(self):
+        doks = []
+
+        async def vorbereiten(pid):
+            doks.append(pid)
+        self.z.doks_vorbereiten = vorbereiten
+
+        async def los():
+            for e in (klingeln("21"), klingeln("22")):
+                await self.z.ereignis(e)
+            await asyncio.sleep(0)
+        with contextlib.redirect_stdout(self.aus):
+            lauf(los())
+        self.assertEqual(doks, ["99001"])
+
+    def test_dokumente_nicht_bei_mehreren_personen_j138(self):
+        z, _g, _v = zentrale(personen=(ERIKA, {**ERIKA, "pid": "99002"}))
+        doks = []
+
+        async def vorbereiten(pid):
+            doks.append(pid)
+        z.doks_vorbereiten = vorbereiten
+
+        async def los():
+            await z.ereignis(klingeln("21"))
+            await asyncio.sleep(0)
+        with contextlib.redirect_stdout(self.aus):
+            lauf(los())
+        self.assertEqual(doks, [])
+
+    def test_fehler_beim_vorbereiten_nur_im_protokoll_j138(self):
+        async def kaputt(pid):
+            raise OSError("weg")
+        self.z.doks_vorbereiten = kaputt
+
+        async def los():
+            await self.z.ereignis(klingeln("21"))
+            await asyncio.sleep(0.01)
+        with contextlib.redirect_stdout(self.aus):
+            lauf(los())
+        self.assertIn("vorbereiten dokumente", self.aus.getvalue())
+        self.assertNotIn("99001", self.aus.getvalue())
+        self.assertEqual(self.z.zustand("21")["zustand"], "klingelt")
+
     def test_annehmen_nur_an_einer_nebenstelle(self):
         self.ereignisse(klingeln("21"), klingeln("22"), ende("22", "ANSWER"), ende("21", "CANCEL"))
         an, nicht = self.z.zustand("22"), self.z.zustand("21")
