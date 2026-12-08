@@ -276,3 +276,8 @@ setzt die Karte mittig auf 460 px und linksbündig; `public.js` ergänzt auf der
 Hinweis wie im Mockup. Der Knopf bleibt „Weiter“ (Gokapi zeigt danach die Downloadseite mit „Dokumente herunterladen“).
 Fehler der Prüfung vor 0.2.0: Die Seite im Test war ohne Bootstrap und `gokapi.min.css` gebaut; jetzt mit beiden aus
 Gokapi 2.2.4.
+
+**Nachtrag 2026-12-08, 14:07 – Seitentitel** (Verantwortlicher: „der titel wurde auch nicht übernommen“; Lesart: Titel im
+Browser-Tab und in der Vorschau von Links zeigten noch den Namen vom ersten Lauf). Gokapi nimmt Seitentitel, `og:title` und
+Kopf aus `PublicName` in `config.json`, das der Installer bisher nur beim ersten Lauf schrieb. Ab 0.2.1 setzt jeder Lauf
+`PublicName` auf den Namen der Fußzeile (V11) – eine Quelle für den Namen; sonst bleibt `config.json` unverändert.
