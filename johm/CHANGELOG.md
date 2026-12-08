@@ -47,6 +47,7 @@ J128 und J129 gebaut. Nur offline geprüft (erfundene Mails). Zwischenspeicher d
   Postleitzahl und Ort), Versichertennummer, Telefon, Mailadresse, „Patientin:“, „für meine Tochter …“ und die Namen
   aus dem Namensfeld, dem gebuchten Termin und der Kartei zählen nicht als weiteres Anliegen. Die Grenze von 160
   Zeichen gilt ohne diese Angaben, auch für die Absage auf die Buchungsbestätigung und die nachgereichte Nummer.
+- **Archiv: Dienst nicht erreichbar schnell und klar melden** (J127 (46), archiv A26, 2026-12-08): Verbindungsaufbau höchstens 5 s, Satz „Archiv-Dienst auf rds-a nicht erreichbar“ mit „Erneut versuchen“, Vorab-Holen hält an; Fristen für Antworten bleiben.
 
 ## 0.10.111 (2026-12-08)
 
