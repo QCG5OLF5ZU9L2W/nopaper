@@ -9,7 +9,7 @@ const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b"
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
             sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null,
-            unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArt: null, personen: [] };
+            ansicht: "kacheln", unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArt: null, personen: [] };
 const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
@@ -305,8 +305,69 @@ function dubletten() {
 // ------------------------------------------------------------ Kacheln (J127 (38 a): einzeln, wiederverwendet)
 
 const beobachter = "IntersectionObserver" in window ? new IntersectionObserver((es) => {
-  for (const e of es) if (e.isIntersecting) { const img = e.target; img.src = img.dataset.src; beobachter.unobserve(img); }
+  // beobachtet wird der sichtbare Platzhalter; das Bild selbst ist bis zum Laden versteckt
+  for (const e of es) if (e.isIntersecting) { const img = e.target.bild || e.target; img.src = img.dataset.src; beobachter.unobserve(e.target); }
 }, { rootMargin: "300px" }) : null;
+
+// ------------------------------------------------------------ Zeit (J127 (39)–(41))
+
+const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+
+function jahrMonat(d) {
+  const t = /^(\d{4})-(\d{2})/.exec(d.datum || "");
+  return t ? [t[1], t[2]] : ["", ""];
+}
+
+function zeitGruppen(liste) {
+  // Jahr -> { n, monate: Monat -> Anzahl }, in der Reihenfolge der Liste
+  const g = new Map();
+  for (const d of liste) {
+    const [j, m] = jahrMonat(d);
+    if (!g.has(j)) g.set(j, { n: 0, monate: new Map() });
+    const x = g.get(j);
+    x.n++;
+    if (j) x.monate.set(m, (x.monate.get(m) || 0) + 1);
+  }
+  return g;
+}
+
+function zeigeSprung(gruppen, liste) {
+  // J127 (41): Jahre mit Anzahl am Rand, Monate beim Überfahren; springt, auch auf andere Hunderterseiten
+  const box = $("sprung");
+  const an = [...gruppen.keys()].filter(Boolean).length > 1;
+  box.hidden = !an;
+  $("bereich").classList.toggle("mit-sprung", an);
+  if (!an) { box.replaceChildren(); return; }
+  box.replaceChildren(...[...gruppen.entries()].filter(([j]) => j).map(([j, x]) =>
+    el("div", { class: "sprung-jahr", "data-jahr": j },
+      el("button", { type: "button", class: "jahrknopf", onclick: () => springen(liste, j) }, j, el("span", { class: "zahl" }, String(x.n))),
+      el("div", { class: "sprung-monate" }, ...[...x.monate.entries()].map(([m, n]) =>
+        el("button", { type: "button", onclick: () => springen(liste, j, m) }, MONATE[+m - 1].slice(0, 3) + " " + n))))));
+  sprungMarkieren();
+}
+
+function springen(liste, j, m) {
+  const i = liste.findIndex((d) => { const [dj, dm] = jahrMonat(d); return dj === j && (!m || dm === m); });
+  if (i < 0) return;
+  const seite = Math.floor(i / JE_SEITE);
+  if (seite !== S.seite) { S.seite = seite; zeigeDocs(); }
+  const ziel = $(m ? "m-" + j + "-" + m : "j-" + j);
+  if (ziel) ziel.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+function sprungMarkieren() {
+  // Jahr des sichtbaren Bereichs hervorheben
+  const koepfe = [...document.querySelectorAll("#docs h4.jahr")];
+  let aktuell = koepfe.length ? koepfe[0].id.slice(2) : "";
+  for (const k of koepfe) if (k.getBoundingClientRect().top < 140) aktuell = k.id.slice(2);
+  for (const b of document.querySelectorAll("#sprung .sprung-jahr")) b.classList.toggle("an", b.dataset.jahr === aktuell);
+}
+
+function ansichtSetzen(a) {
+  S.ansicht = a;
+  for (const b of document.querySelectorAll("#ansicht button")) b.setAttribute("aria-pressed", String(b.dataset.ansicht === a));
+  zeigeDocs();
+}
 
 function zeigeChips() {
   // J127 (38 f): Arten der Person mit Anzahl; ein Klick filtert, ein zweiter hebt auf.
@@ -325,28 +386,35 @@ function zeigeChips() {
 
 function zeigeDocs() {
   const box = $("docs");
-  box.classList.toggle("liste-an", S.liste);
+  box.classList.toggle("liste-an", S.ansicht === "liste");
+  box.classList.toggle("zeit-an", S.ansicht === "zeit");     // J127 (39)
   const liste = sichtbar();
   const seiten = Math.max(1, Math.ceil(liste.length / JE_SEITE));
   S.seite = Math.min(S.seite, seiten - 1);
   const von = S.seite * JE_SEITE, teil = liste.slice(von, von + JE_SEITE);
   $("anzahl").textContent = liste.length + (liste.length === 1 ? " Dokument" : " Dokumente") + (liste.length !== S.docs.length ? " (von " + S.docs.length + ")" : "");
   S.dubletten = dubletten();
-  // J127 (38 e): Zwischenzeilen je Jahr in der Sortierung nach Datum
+  // J127 (40): Zwischenzeilen je Jahr und Monat in der Sortierung nach Datum, in allen Ansichten
   const nachDatum = $("sort").value !== "art";
-  const jahre = new Map();
-  if (nachDatum) for (const d of liste) jahre.set(d.datum.slice(0, 4), (jahre.get(d.datum.slice(0, 4)) || 0) + 1);
+  const gruppen = zeitGruppen(liste);
   const teile = document.createDocumentFragment();
-  let jahr = null;
+  let jahr = null, monat = null;
   for (const d of teil) {
-    if (nachDatum && d.datum.slice(0, 4) !== jahr) {
-      jahr = d.datum.slice(0, 4);
-      teile.append(el("h4", { class: "jahr" }, (jahr || "ohne Datum") + " · " + jahre.get(jahr) + (jahre.get(jahr) === 1 ? " Dokument" : " Dokumente")));
+    const [j, m] = jahrMonat(d);
+    if (nachDatum && j !== jahr) {
+      jahr = j; monat = null;
+      const n = gruppen.get(j).n;
+      teile.append(el("h4", { class: "jahr", id: "j-" + (j || "ohne") }, (j || "ohne Datum") + " · " + n + (n === 1 ? " Dokument" : " Dokumente")));
+    }
+    if (nachDatum && j && m !== monat) {
+      monat = m;
+      teile.append(el("h5", { class: "monat", id: "m-" + j + "-" + m }, MONATE[+m - 1] + " " + j + " · " + gruppen.get(j).monate.get(m)));
     }
     teile.append(karte(d));
   }
   box.replaceChildren(teile);     // vorhandene Kacheln werden nur verschoben, ihre Bilder bleiben geladen
   blaettern(liste.length, von, teil.length, seiten);
+  zeigeSprung(nachDatum ? gruppen : new Map(), liste);
 }
 
 function karte(d) {
@@ -397,7 +465,8 @@ function kachel(d, neuLaden) {
     img.addEventListener("error", () => { img.remove(); halter.classList.remove("laedt");
       halter.textContent = S.archivFehler.has(erste.kennung) ? "Im Praxisarchiv nicht lesbar"
         : erste.endung + (buero ? " – „Herunterladen“ öffnet die Datei" : " – keine Vorschau"); });
-    if (beobachter) beobachter.observe(img); else img.src = img.dataset.src;
+    halter.bild = img;
+    if (beobachter) beobachter.observe(halter); else img.src = img.dataset.src;
     bild = el("span", { class: "bildfeld" }, halter, img);
   } else bild = el("span", { class: "ohne" }, "keine Datei");
   const etikett = el("span", { class: "etikett" }, d.art);
@@ -413,7 +482,10 @@ function kachel(d, neuLaden) {
     el("button", { type: "button", title: "Größere Vorschau, blätterbar", disabled: !erste, onclick: () => gross(d) }, "Vorschau"),
     el("button", { type: "button", title: d.dateien.length > 1 ? "Alle Originaldateien als ZIP" : "Herunterladen (unverändert)",
                    disabled: !erste, onclick: () => herunterladen(d) }, "Herunterladen"));
+  const [dj, dm] = jahrMonat(d);
+  const tag = el("span", { class: "tag" }, dj ? (d.datum.slice(8, 10) || "") + "." + dm + "." : "–");   // (39)
   const artikel = el("article", { class: "doc", tabindex: "0", "data-schluessel": d.schluessel },
+    tag,
     el("div", { class: "bild" }, bild, el("label", { class: "haken" }, haken), etikett),
     el("div", { class: "inhalt" },
       el("h3", {}, titel(d)),
@@ -421,6 +493,7 @@ function kachel(d, neuLaden) {
       treffer, gleich,
       el("div", { class: "meta" }, el("span", {}, typen), el("span", {}, "Ablage " + d.datum_text), seiten ? el("span", {}, seiten) : null),
       akt));
+  artikel.style.setProperty("--farbe", farbe(d.art_code));
   artikel.addEventListener("keydown", (e) => {
     if (e.target !== artikel) return;
     if (e.key === "Enter") { e.preventDefault(); gross(d); }
@@ -428,6 +501,21 @@ function kachel(d, neuLaden) {
   });
   return Object.assign(karte, { el: artikel, haken, treffer, gleich });
 }
+
+function blaettern(n, von, anzahl, seiten) {
+  for (const id of ["blaettern-oben", "blaettern-unten"]) {
+    const b = $(id);
+    b.replaceChildren();
+    b.hidden = seiten <= 1;
+    if (seiten <= 1) continue;
+    b.append(
+      el("button", { type: "button", class: "umriss", disabled: S.seite === 0, onclick: () => { S.seite--; zeigeDocs(); } }, "‹ Zurück"),
+      el("span", {}, (von + 1) + "–" + (von + anzahl) + " von " + n + " · Seite " + (S.seite + 1) + "/" + seiten),
+      el("button", { type: "button", class: "umriss", disabled: S.seite >= seiten - 1, onclick: () => { S.seite++; zeigeDocs(); } }, "Weiter ›"));
+  }
+}
+
+function aktuelleSeite() { const l = sichtbar(); return l.slice(S.seite * JE_SEITE, S.seite * JE_SEITE + JE_SEITE); }
 
 // J127 (36): ein Dokument aus mehreren Dateien – Ansehen als eine PDF, Herunterladen als ZIP der Originale.
 function dateiUrl(d, zusatz) {
@@ -566,12 +654,12 @@ document.addEventListener("DOMContentLoaded", () => {
   $("selseite").addEventListener("click", () => alleWaehlen(aktuelleSeite()));
   $("selalle").addEventListener("click", () => alleWaehlen(S.docs));
   $("selkeine").addEventListener("click", () => { S.sel.clear(); zeigeAuswahl(); zeigeDocs(); });
-  $("ansicht").addEventListener("click", () => {
-    S.liste = !S.liste;
-    $("ansicht").textContent = S.liste ? "▦ Kacheln" : "☰ Liste";
-    $("ansicht").setAttribute("aria-pressed", String(S.liste));
-    zeigeDocs();
-  });
+  for (const b of document.querySelectorAll("#ansicht button")) b.addEventListener("click", () => ansichtSetzen(b.dataset.ansicht));
+  let markTakt = 0;
+  window.addEventListener("scroll", () => {
+    if (markTakt) return;
+    markTakt = requestAnimationFrame(() => { markTakt = 0; sprungMarkieren(); });
+  }, { passive: true });
   zeigeAuswahl();
   sitzungAnlegen().then(arten).catch((e) => status(e.message));
   setInterval(lebenszeichen, 30000);

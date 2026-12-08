@@ -40,6 +40,12 @@ Nur offline geprüft. Passt zu Archiv-Dienst 0.4.2. Zwischenspeicher der Seite: 
   „Dokument j von m“; „Zum Versand“ (Leertaste), Klick in die Mitte vergrößert, Mausrad zoomt, Vollbild.
 - **Personen der Sitzung (38 h)** als Leiste unter der gewählten Person; ein Klick wechselt sofort.
 - **Tastatur (38 k):** `/` in die Suche der Dokumente, Pfeiltasten durch die Kacheln, Enter Vorschau, Leertaste Versand.
+- **Zeitachse (J127 (39)–(41)):** Umschalter „Kacheln · Liste · Zeitachse“; Zeitachse mit senkrechter Linie, Punkt in
+  der Farbe der Art und Tag links; Zwischenzeilen je Jahr und Monat in allen Ansichten; Sprungleiste der Jahre am
+  rechten Rand (Monate klappen beim Überfahren auf, springt auch auf die andere Hunderterseite; auf dem Handy eine
+  Zeile über der Liste). Zwischenspeicher der Seite damit `?v=archiv-7`.
+- **Behoben vor dem Merge:** fehlendes Blättern (Liste blieb leer), Vorschaubilder blieben bei „wird geladen …“,
+  versteckte Leisten erschienen leer, weiße Schrift auf Chips und Personenleiste.
 
 ## 0.10.109 (2026-12-08)
 

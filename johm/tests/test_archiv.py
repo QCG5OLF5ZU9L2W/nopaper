@@ -1124,6 +1124,33 @@ class BedienungUndRuhe(unittest.TestCase):
         self.assertNotIn("innerHTML", js)                                   # nur textContent/el()
         self.assertIn("seit: S.stempel", js)
 
+    def test_jede_aufgerufene_funktion_ist_definiert(self):
+        """Anlass 0.10.110 vor dem Merge: blaettern() und aktuelleSeite() waren beim Umbau entfallen; die Liste wäre
+        leer geblieben, ohne dass ein Python-Test es merkt."""
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        ohne = re.sub(r'"(?:[^"\\]|\\.)*"|`[^`]*`|//[^\n]*', " ", js)
+        aufrufe = set(re.findall(r"(?<![\w.$])([A-Za-z_]\w*)\s*\(", ohne))
+        definiert = set(re.findall(r"function\s+(\w+)", ohne)) | set(re.findall(r"(?:const|let|var)\s+(\w+)\s*=", ohne))
+        bekannt = {"Error", "IntersectionObserver", "Map", "Set", "String", "catch", "clearTimeout", "encodeURIComponent",
+                   "fetch", "for", "if", "while", "switch", "return", "requestAnimationFrame", "setInterval", "setTimeout",
+                   "Math", "Object", "JSON", "Number", "Array", "Date", "Promise"}
+        self.assertEqual(aufrufe - definiert - bekannt, set())
+
+    def test_zeitachse_und_sprungleiste(self):
+        """J127 (39)–(41)."""
+        html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        css = (ROOT / "quelle" / "archiv.css").read_text(encoding="utf-8")
+        for a in ("kacheln", "liste", "zeit"):
+            self.assertIn(f'data-ansicht="{a}"', html)
+        self.assertIn('id="sprung"', html)
+        for f in ("zeitGruppen", "zeigeSprung", "springen", "sprungMarkieren", "ansichtSetzen", "jahrMonat"):
+            self.assertIn("function " + f + "(", js)
+        self.assertIn('"m-" + j + "-" + m', js)                               # Monatszeilen als Sprungziel
+        self.assertIn("Math.floor(i / JE_SEITE)", js)                         # Sprung auch auf andere Hunderterseiten
+        self.assertIn("[hidden]{display:none!important}", css)               # hidden schlägt display:flex
+        self.assertIn(".kacheln.zeit-an", css)
+
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):
