@@ -42,6 +42,17 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.125 (2026-12-08)
+
+J138 (2) nach Rückmeldung geändert. Nur offline geprüft (erfundene Daten). Cache-Schlüssel der Seite: `?v=archiv-21`.
+
+- **Zeitleiste neben Kacheln, Liste und Zeitachse ganz wie Memories:** schmale Jahresleiste am Rand, beim Scrollen stehend,
+  das sichtbare Jahr markiert; Klick springt, beim Überfahren die Quartale mit Anzahl (Klick springt zum ersten Dokument).
+  Dreiecke und Filtern nach Zeitraum entfallen.
+- **Höhe logarithmisch** (1 + log2 n) in allen Jahresleisten, auch in der Akte.
+- **Kästen der Akte zeigen, dass es weitergeht:** weicher Rand unten und Knopf „▼ noch n Dokumente/Einträge“ (blättert
+  um eine Kastenhöhe), am Ende weg; Scrollleiste immer sichtbar, Rand deutlicher. Cache-Schlüssel jetzt `?v=archiv-22`.
+
 ## 0.10.124 (2026-12-08)
 
 J138 gebaut. Nur offline geprüft (erfundene Daten). Cache-Schlüssel der Seite: `?v=archiv-20`.
