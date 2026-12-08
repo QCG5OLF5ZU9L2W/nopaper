@@ -156,3 +156,10 @@ Erprobung am echten System baut `python3 johm/werkzeuge/testmails-bauen.py`.
 ## Lizenz
 
 GNU AGPL, Version 3 oder später, wie das übrige Repository.
+
+### Fremder Code
+
+`quelle/zeitleiste.js` (Zeitleiste mit Schieberegler auf der Archiv-Seite, J138) ist übertragen und angepasst aus
+**Nextcloud Memories**, Datei `src/components/ScrollerManager.vue` (https://github.com/pulsejet/memories, Stand
+`6d8da89` vom 2026-12-08), Copyright Varun Patil und Mitwirkende. Memories steht unter der GNU AGPL Version 3; diese
+eine Datei deshalb nur unter `AGPL-3.0-only`, nicht „oder später“. Herkunft und Änderungen stehen im Kopf der Datei.

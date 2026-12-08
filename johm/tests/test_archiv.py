@@ -1472,3 +1472,24 @@ class SeitenbildGroesse(unittest.TestCase):
         self.assertEqual([a[a.index("-scale-to") + 1] for a in gerufen], ["3508", "1754", "360"])
         self.assertTrue(all("-r" not in a for a in gerufen))
         self.assertIn("-gray", gerufen[0])
+
+
+class ZeitleisteAusMemories(unittest.TestCase):
+    """J138 Nachtrag 20:11: Zeitleiste übertragen aus Nextcloud Memories – Herkunft, Lizenz, Einbindung."""
+
+    def test_herkunft_lizenz_und_einbindung(self):
+        zl = (ROOT / "quelle" / "zeitleiste.js").read_text(encoding="utf-8")
+        self.assertTrue(zl.startswith("// SPDX-License-Identifier: AGPL-3.0-only"))
+        for teil in ("github.com/pulsejet/memories", "ScrollerManager.vue", "Varun Patil", "6d8da89"):
+            self.assertIn(teil, zl)
+        self.assertNotIn("innerHTML", zl)
+        self.assertNotIn("localStorage", zl)
+        html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
+        self.assertLess(html.index('src="zeitleiste.js'), html.index('src="archiv.js'))
+        self.assertIn("zeitleiste.js", (ROOT / "installer" / "dateien.txt").read_text(encoding="utf-8").split())
+        fuss = (ROOT / "installer" / "fuss.sh").read_text(encoding="utf-8")
+        self.assertIn(" zeitleiste.js ", fuss)
+        self.assertIn('"zeitleiste.js"', fuss)
+        self.assertIn("pulsejet/memories", (ROOT / "README.md").read_text(encoding="utf-8"))
+        w = archiv_web_laden()
+        self.assertEqual(w.SEITEN["zeitleiste.js"], ("zeitleiste.js", "application/javascript"))

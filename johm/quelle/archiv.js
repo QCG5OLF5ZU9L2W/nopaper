@@ -357,52 +357,18 @@ function zeitGruppen(liste) {
 }
 
 function zeigeSprung(gruppen, liste) {
-  // J138 (2) Nachtrag 19:56: in allen Ansichten die schmale Jahresleiste wie Nextcloud Memories (ersetzt J127 (41)).
-  // Kacheln, Liste, Zeitachse: am Fensterrand stehend, springt auf der Seite; Quartale beim Überfahren.
-  // Akte: im Kasten der Dokumente.
+  // J138 Nachtrag 20:11/20:12: Zeitleiste mit Schieberegler, übertragen aus Nextcloud Memories (zeitleiste.js,
+  // AGPL-3.0-only). Kacheln, Liste, Zeitachse: am Fensterrand, scrollt die Seite; Akte: im Kasten der Dokumente.
   const box = $("sprung");
   const akte = S.ansicht === "akte";
-  const jahre = [...gruppen.entries()].filter(([j]) => j).map(([j, x]) => [j, x.n]);
-  const an = jahre.length > 1;
+  const an = [...gruppen.keys()].filter(Boolean).length > 1;
   box.hidden = !an;
-  box.classList.add("mleiste");
   box.classList.toggle("im-fenster", !akte);
   $("bereich").classList.toggle("mit-sprung", an);
-  if (!an) { box.replaceChildren(); return; }
-  if (akte) { mLeiste(box, jahre, $("docs"), "j-", "Dokumente"); return; }
-  box.replaceChildren(...jahre.map(([j, n]) => {
-    const qs = [4, 3, 2, 1].map((q) => [q, liste.find((d) => (d.datum || "").slice(0, 4) === j && quartal(d.datum) === q),
-                                        liste.filter((d) => (d.datum || "").slice(0, 4) === j && quartal(d.datum) === q).length])
-      .filter(([, d]) => d);
-    return el("div", { class: "ml-eintrag sprung-jahr", "data-jahr": j, style: "flex-grow:" + ml_hoehe(n) },
-      ml_knopf(j, n, "Dokumente", () => springen(liste, j)),
-      el("div", { class: "ml-quartale", role: "group", "aria-label": "Quartale " + j }, ...qs.map(([q, d, m]) =>
-        el("button", { type: "button", onclick: () => springen(liste, j, null, d) }, q + ". Quartal " + j, el("span", { class: "zahl" }, String(m))))));
-  }));
-  sprungMarkieren();
-}
-
-function quartal(iso) { return /^\d{4}-\d{2}/.test(iso || "") ? Math.floor((+iso.slice(5, 7) - 1) / 3) + 1 : 0; }
-
-function ml_hoehe(n) {
-  // J138 Nachtrag 19:57: logarithmisch wie Memories – volle Jahre drängen dünne nicht weg (1 → 1, 10 → 4,3, 100 → 7,6)
-  return (1 + Math.log2(Math.max(1, n))).toFixed(2);
-}
-
-function ml_knopf(j, n, wort, klick) {
-  return el("button", { type: "button", class: "ml-jahr", title: j + " · " + n + " " + wort,
-                        "aria-label": j + ": " + n + " " + wort + " – dorthin springen", onclick: klick },
-    el("span", { class: "ml-zahl" }, j),
-    el("span", { class: "ml-punkte", "aria-hidden": "true" }, ...Array.from({ length: Math.min(4, Math.max(0, n - 1)) }, () => el("span", {}))));
-}
-
-function mLeiste(nav, jahre, kasten, praefix, wort) {
-  // J138 (3), (5): schmale Jahresleiste wie Nextcloud Memories – neueste oben, jedes Jahr so hoch, wie es Einträge hat
-  nav.replaceChildren(...jahre.map(([j, n]) => {
-    const k = ml_knopf(j, n, wort, () => kastenSprung(kasten, $(praefix + j)));
-    k.style.flexGrow = ml_hoehe(n);
-    return k;
-  }));
+  if (!an) return;
+  const posten = aktuelleSeite().map((d) => ({ el: S.karten.get(d.schluessel) && S.karten.get(d.schluessel).el, iso: d.datum || "" }))
+    .filter((p) => p.el);
+  Zeitleiste.setzen(box, akte ? $("docs") : null, posten, "Dokumente");
 }
 
 function weiterPruefen(box, knopf, auswahl, eins, viele) {
@@ -874,20 +840,21 @@ function akteZeitachse() {
   $("akte-aufheben").hidden = !(f.bereich || f.spalte);
   const box = $("akte-zeit"), teile = [];
   let gruppe = null;
-  const jahre = new Map();   // J138 (3): Jahr -> Anzahl, für die Leiste
+  const zl = [];   // J138: Einträge für die Zeitleiste (Element und Datum)
   for (const p of posten.slice(0, 600)) {
     const g = p.iso ? MONATE[+p.iso.slice(5, 7) - 1] + " " + p.iso.slice(0, 4) : "ohne Datum";
     const j = p.iso ? p.iso.slice(0, 4) : "";
-    if (g !== gruppe) { gruppe = g; teile.push(el("h4", jahre.has(j) || !j ? { class: "akte-monat" } : { class: "akte-monat", id: "az-" + j }, g)); }
-    if (j) jahre.set(j, (jahre.get(j) || 0) + 1);
-    teile.push(p.e ? akteZeile(p.e) : akteDokZeile(p.d));
+    if (g !== gruppe) { gruppe = g; teile.push(el("h4", { class: "akte-monat" }, g)); }
+    const zeile = p.e ? akteZeile(p.e) : akteDokZeile(p.d);
+    if (j) zl.push({ el: zeile, iso: p.iso });
+    teile.push(zeile);
   }
   if (posten.length > 600) teile.push(el("p", { class: "dezent" }, (posten.length - 600) + " ältere Einträge – bitte im Raster ein Jahr wählen."));
   if (!posten.length) teile.push(el("p", { class: "dezent" }, "Keine Einträge für diese Auswahl."));
   box.replaceChildren(...teile);
   const leiste = $("akte-leiste");
-  leiste.hidden = jahre.size < 2;
-  mLeiste(leiste, [...jahre.entries()], box, "az-", "Einträge");
+  leiste.hidden = new Set(zl.map((x) => x.iso.slice(0, 4))).size < 2;
+  if (!leiste.hidden) Zeitleiste.setzen(leiste, box, zl, "Einträge");
   akteWeiter();
 }
 
@@ -1276,7 +1243,8 @@ function belegUrl(q, seite) {
   return mitSitzung(API + "datei/" + erste + "?anzeige=1" + (weitere.length ? "&alle=" + weitere.join(",") : "")) + (seite ? "#page=" + seite : "");
 }
 
-function chatText(box, text, quellen) {
+function belegTeile(text, quellen) {
+  // Belege [D3 S2], [K12] als Knöpfe bzw. Links, der Rest als Text
   const teile = [];
   let rest = 0, m;
   BELEG.lastIndex = 0;
@@ -1295,7 +1263,53 @@ function chatText(box, text, quellen) {
     rest = BELEG.lastIndex;
   }
   teile.push(text.slice(rest));
-  box.replaceChildren(...teile.filter((x) => x !== ""));
+  return teile.filter((x) => x !== "");
+}
+
+function chatInline(text, quellen) {
+  // J132 Nachtrag 2026-12-08 20:17: **fett**, `Code` – nur als Elemente, nie als Markup
+  const teile = [];
+  const re = /\*\*([^*\n]+?)\*\*|`([^`\n]+)`/g;
+  let rest = 0, m;
+  while ((m = re.exec(text))) {
+    teile.push(...belegTeile(text.slice(rest, m.index), quellen));
+    teile.push(m[1] !== undefined ? el("strong", {}, ...belegTeile(m[1], quellen)) : el("code", {}, m[2]));
+    rest = re.lastIndex;
+  }
+  teile.push(...belegTeile(text.slice(rest), quellen));
+  return teile;
+}
+
+function chatText(box, text, quellen) {
+  // J132 Nachtrag 2026-12-08 20:17: Antworten des Modells sind Markdown – Absätze, Listen, Überschriften, fett
+  const bloecke = [];
+  let absatz = [], liste = null;
+  const absatzEnde = () => {
+    if (!absatz.length) return;
+    const p = el("p", {});
+    absatz.forEach((z, i) => { if (i) p.append(el("br")); p.append(...chatInline(z, quellen)); });
+    bloecke.push(p); absatz = [];
+  };
+  for (const roh of text.replace(/\r/g, "").split("\n")) {
+    const zeile = roh.replace(/\s+$/, "");
+    const punkt = /^(\s*)(?:[*+-]|(\d+)[.)])\s+(.*)$/.exec(zeile);
+    const kopf = /^\s*#{1,6}\s+(.*)$/.exec(zeile);
+    if (punkt) {
+      absatzEnde();
+      const art = punkt[2] ? "ol" : "ul";
+      if (!liste || liste.tagName.toLowerCase() !== art) { liste = el(art, {}); bloecke.push(liste); }
+      liste.append(el("li", { class: punkt[1].length >= 2 ? "tiefer" : "" }, ...chatInline(punkt[3], quellen)));
+      continue;
+    }
+    if (kopf) { absatzEnde(); liste = null; bloecke.push(el("p", { class: "chat-kopfzeile" }, el("strong", {}, ...chatInline(kopf[1], quellen)))); continue; }
+    if (!zeile.trim()) { absatzEnde(); liste = null; continue; }
+    if (liste && /^\s{2,}\S/.test(roh) && liste.lastChild) { liste.lastChild.append(" ", ...chatInline(zeile.trim(), quellen)); continue; }
+    liste = null;
+    absatz.push(zeile);
+  }
+  absatzEnde();
+  box.classList.add("md");
+  box.replaceChildren(...bloecke);
 }
 
 async function chatAnfrage(frage, nochmal) {
@@ -1345,7 +1359,7 @@ async function chatSenden(ev) {
     }
     if (!roh && nr === S.chatNr) text.textContent = "Keine Antwort erhalten.";
     if (roh) antwort.append(el("div", { class: "chat-aktion" },
-      el("button", { type: "button", class: "leise", onclick: (e) => kopierenText(roh.replace(BELEG, "").replace(/[ \t]+\n/g, "\n"), e.target) }, "Kopieren")));
+      el("button", { type: "button", class: "leise", onclick: (e) => kopierenText(roh.replace(BELEG, "").replace(/\*\*/g, "").replace(/^(\s*)[*+]\s+/gm, "$1- ").replace(/[ \t]+\n/g, "\n"), e.target) }, "Kopieren")));
   } catch (e) {
     if (nr === S.chatNr) text.textContent = e.message;
   } finally {
