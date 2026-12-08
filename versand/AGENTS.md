@@ -228,3 +228,6 @@ der Farbe der Praxis** statt des dunklen Verlaufs von Gokapi, über `custom/cust
 wie die Werte aus V12 (Wert im privaten Repository). Vorschlag, zu bestätigen: schräger Verlauf von der Farbe der Praxis
 oben links zu einer sehr hellen Fassung derselben Farbe unten rechts; weil der Hintergrund damit hell wird, stellt
 `custom.css` Texte, Eingabefeld und Knopf auf dunkle Schrift um (Kontrast nach WCAG AA, mindestens 4,5 : 1).
+
+**Nachtrag 2026-12-08, 13:48** (Verantwortlicher: „Klein und fair ist ok.“): Zu V11 Offen – „Powered by Gokapi“ bleibt **klein
+hinter** Name der Praxis und „Impressum und Datenschutz“, mit Link auf Gokapi. Zu V13: Entwurf als Mockup angefragt.
