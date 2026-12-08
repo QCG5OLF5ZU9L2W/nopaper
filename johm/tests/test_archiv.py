@@ -1151,6 +1151,38 @@ class BedienungUndRuhe(unittest.TestCase):
         self.assertIn("[hidden]{display:none!important}", css)               # hidden schlägt display:flex
         self.assertIn(".kacheln.zeit-an", css)
 
+    def test_kacheln_ohne_zwischenzeilen(self):
+        """J127 (42): Zwischenzeilen nur in Liste und Zeitachse; in den Kacheln springt die Leiste zur ersten Kachel."""
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        self.assertIn('const zeilen = nachDatum && S.ansicht !== "kacheln";', js)
+        self.assertNotIn("if (nachDatum && j !== jahr)", js)
+        self.assertIn("(k && k.el)", js)
+        self.assertIn('"data-jahr": dj', js)
+
+    def test_chips_wie_paperless(self):
+        """J127 (43): mehrere Art-Filter, einzeln entfernbar, „Filter zurücksetzen“ leert sie und zeigt, ob etwas wirkt."""
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        css = (ROOT / "quelle" / "archiv.css").read_text(encoding="utf-8")
+        self.assertNotIn("chipArt ", js.replace("chipArten", ""))
+        self.assertIn("S.chipArten.has(d.art_code)", js)
+        rueck = js[js.index('$("freset").addEventListener'):]
+        self.assertIn("S.chipArten.clear()", rueck[:rueck.index("\n  });")])
+        self.assertIn("artFilter(d.art_code, true)", js)                    # Etikett setzt den Filter
+        self.assertIn("#freset.aktiv", css)
+
+    def test_auswahl_oben_leeren_und_leiste_neben_liste(self):
+        """J127 (44), (45)."""
+        html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        css = (ROOT / "quelle" / "archiv.css").read_text(encoding="utf-8")
+        kopf = html[html.index("Auswahl zum Versand ("):]
+        self.assertLess(kopf.index('id="selleeren"'), kopf.index("</div>"))       # im Kopf des Kastens
+        self.assertIn('$("selleeren").hidden = !S.sel.size;', js)
+        rahmen = html[html.index('class="liste-rahmen"'):]
+        self.assertLess(rahmen.index('id="docs"'), rahmen.index('id="sprung"'))   # Leiste rechts neben der Liste
+        self.assertNotIn("position:fixed", css)
+        self.assertIn(".sprung{position:sticky", css)
+
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):
