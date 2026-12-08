@@ -355,3 +355,15 @@ raus.“); je Mail merkt sich die Seite den Vorschlag (ein Aufruf je Wunsch) und
 aus der Mail schon gefüllt (J36), ruft die Seite nichts auf. Keine Abweichung vom Text. Gemessen ist nichts; die Dauer steht im Protokoll
 („Doppeltermin-Grund: Verlauf n Mails · ms“).
 
+**Nachtrag 2026-12-08 (J135 gebaut, 0.10.122):** Freigabe des Verantwortlichen „ja, mach das so mit“ – mit der Frage,
+ob die Suche nicht ohnehin alle Kombinationen findet: ja, `locate` zählt Vor- und Nachname als ganze Wörter irgendwo im
+Titel, unabhängig von Reihenfolge und Komma; ein Test belegt es für „Vorname Nachname“, „Nachname, Vorname“ und „von
+Nachname, Vorname“. Gebaut: `caldav_slots.vp_split` (Komma, Namensvorsatz, ohne Titel), `calendar_name`, `title_names`
+(Absage und Kontaktdaten erkennen alte und neue Form), `vp_fill` mit `Nachname, Vorname`; `stamm.sure_person` liest den
+Namensvorsatz in einer eigenen Abfrage (fehlt das Spaltenrecht, bleibt er leer), `stamm.calendar_name`;
+`appointments.file_calendar_name` nur für einen Wunsch der Absenderin (`person` = „Absenderin“), gespeichert als
+`cal_name` im Angebot. **Abweichung vom Text:** „sicher erkannt“ ist die Kartei-Person aus `sure_person` (J120 (3):
+Adresse, voller Name oder Telefonnummer); ob die Mail eine andere Person betrifft, nimmt John aus dem gelesenen Wunsch,
+nicht aus der Kopfanzeige (J110). Angebote, die vor der Installation gesendet wurden, haben kein `cal_name` und buchen
+mit dem Namen aus der Mail in neuer Form.
+

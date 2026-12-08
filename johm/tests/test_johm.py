@@ -508,6 +508,36 @@ class Suche(unittest.TestCase):
         # Für die Tochter zählt nur der Nachname der Unterschrift: ein Hinweis, nie vorgewählt.
         self.assertEqual(A.name_parts(dict(wunsch, person="Tochter"), "e@example.org"), ["beispiel", "tochter"])
 
+    def test_j135_name_im_kalender_nachname_vorname(self):
+        faelle = {"Erika Beispiel": "Beispiel, Erika", "Beispiel, Erika": "Beispiel, Erika", "Beispiel,Erika": "Beispiel, Erika",
+                  "Dr. Erika von Beispiel": "von Beispiel, Erika", "Erika Maria van der Muster": "van der Muster, Erika Maria",
+                  "Prof. Dr. med. Max Muster": "Muster, Max", "Beispiel": "Beispiel", "von Beispiel": "von Beispiel",
+                  "erika@example.org": "erika@example.org", "": ""}
+        for eingabe, erwartet in faelle.items():
+            self.assertEqual(C.calendar_name(eingabe), erwartet, eingabe)
+        self.assertEqual(C.vp_split("Erika von Beispiel"), ("von Beispiel", "Erika"))
+        # die Suche findet jede Reihenfolge, auch mit Namensvorsatz und Komma
+        eintraege = [("Termin: Erika Beispiel", (2026, 12, 9, 10, 0)), ("Termin: Beispiel, Erika", (2026, 12, 10, 10, 0)),
+                     ("Termin: von Beispiel, Erika", (2026, 12, 11, 10, 0))]
+        for tag in ("2026-12-09", "2026-12-10", "2026-12-11"):
+            self.assertEqual([sicher for _, sicher in self.alter_termin(eintraege, old_date=tag)[0]], [True], tag)
+
+    def test_j135_name_aus_dem_spiegel_nur_fuer_die_absenderin(self):
+        import stamm
+        alt = stamm.sure_person
+        self.addCleanup(setattr, stamm, "sure_person", alt)
+        stamm.sure_person = lambda sender, text="": {"names": ["Erika", "Beispiel"], "prefix": "von", "phone": False}
+        ctx = {"sender": "Erika <e@example.org>", "original": "Hallo"}
+        self.assertEqual(A.file_calendar_name(ctx, A.blank_wish("Absenderin")), "von Beispiel, Erika")
+        self.assertEqual(A.file_calendar_name(ctx, A.blank_wish("Tochter")), "")             # Termin für eine andere Person
+        stamm.sure_person = lambda sender, text="": {}                                            # nicht sicher
+        self.assertEqual(A.file_calendar_name(ctx, A.blank_wish("Absenderin")), "")
+        stamm.sure_person = lambda sender, text="": {"names": ["Erika", "Beispiel"], "phone": False}   # ohne Vorsatz-Spalte
+        self.assertEqual(A.file_calendar_name(ctx, A.blank_wish("Absenderin")), "Beispiel, Erika")
+        def kaputt(sender, text=""): raise OSError("aus")
+        stamm.sure_person = kaputt
+        self.assertEqual(A.file_calendar_name(ctx, A.blank_wish("Absenderin")), "")
+
     def test_alter_termin_mehrere_treffer_keiner_vorgewaehlt(self):
         gefunden, _ = self.alter_termin([("Termin: Erika Beispiel", (2026, 12, 9, 10, 0)), ("Termin: Beispiel, Erika", (2027, 1, 12, 8, 0))])
         self.assertEqual(gefunden, [("Termin: Erika Beispiel", False), ("Termin: Beispiel, Erika", False)])
@@ -607,7 +637,7 @@ class Kalender(unittest.TestCase):
             self.dav.change(slot, "C0DE000010", "hold", name="Max Muster", until="02.02. 09:00")
         self.assertEqual(str(fehler.exception), "Termin 04.02.2027 10:15 ist schon für ein anderes Angebot von John reserviert (Code C0DE000009). Bitte einen anderen Platz wählen.")
         self.dav.change(slot, "C0DE000009", "book", name="Erika Beispiel", phone="0151 000000", sms="ja", expected=stand, email="erika@example.org")
-        self.assertEqual(self.gelesen(), [("Termin: Erika Beispiel", "Notiz der Praxis\nTelefon: 0151 000000\nSMS-Erinnerung: ja\nE-Mail: erika@example.org")])
+        self.assertEqual(self.gelesen(), [("Termin: Beispiel, Erika", "Notiz der Praxis\nTelefon: 0151 000000\nSMS-Erinnerung: ja\nE-Mail: erika@example.org")])
         self.assertTrue(self.dav.cancel_entry(slot, "Erika Beispiel"))
         self.assertEqual(self.gelesen(), [("Termin:", "Notiz der Praxis")])
 
@@ -779,19 +809,19 @@ class Kalender(unittest.TestCase):
         ev = self.ereignis()
         felder = C.vp_fields(ev["DESCRIPTION"])
         self.assertEqual((ev["SUMMARY"], ev["X-VISITPLAN-STATE"], ev["X-JOHM-CODE"], ev["X-JOHM-ORIGINAL"]),
-                         ("KV: Erika Beispiel; Reserviert bis 02.02.2027 09:00", "booked", "C0DE000001", "KV:"))
+                         ("KV: Beispiel, Erika; Reserviert bis 02.02.2027 09:00", "booked", "C0DE000001", "KV:"))
         self.assertEqual((felder["name"], felder["vorname"], felder["email"], felder["anmerkung"]), ("Beispiel", "Erika", "erika@example.org", "Reserviert bis 02.02.2027 09:00"))
         self.assertTrue(ev["DESCRIPTION"].startswith("▶ In VisitPlan bearbeiten") and ev["DESCRIPTION"].endswith("Notiz der Praxis"))
         stand = C.vp_fingerprint(ev)
         # VisitPlan schreibt Titel und versteckte Felder nach jedem Speichern neu; das stört die Buchung nicht.
-        self.ablage[self.url] = self.ablage[self.url].replace(b"SUMMARY:KV: Erika Beispiel; Reserviert", b"SUMMARY:KV: Erika Beispiel ; Reserviert")
+        self.ablage[self.url] = self.ablage[self.url].replace(b"SUMMARY:KV: Beispiel, Erika; Reserviert", b"SUMMARY:KV: Beispiel, Erika ; Reserviert")
         self.dav.change(platz_vp, "C0DE000001", "book", name="Erika Beispiel", phone="0151 000000", sms="ja", expected=stand)
         ev = self.ereignis()
         felder = C.vp_fields(ev["DESCRIPTION"])
         self.assertEqual((ev["SUMMARY"], "X-JOHM-CODE" in ev, felder["telefon"], felder["sms"], felder["anmerkung"], felder["email"]),
-                         ("KV: Erika Beispiel", False, "0151 000000", "ja", "", "erika@example.org"))
+                         ("KV: Beispiel, Erika", False, "0151 000000", "ja", "", "erika@example.org"))
         # Absage per Mail: Vorlage geleert, wer abgesagt hat steht in X-VISITPLAN-FREED-BY, nie unter der Vorlage.
-        verweis = {"cal": "termine_a", "href": self.href, "start": platz_vp["start"], "title": "KV: Erika Beispiel"}
+        verweis = {"cal": "termine_a", "href": self.href, "start": platz_vp["start"], "title": "KV: Beispiel, Erika"}
         self.assertTrue(self.dav.free_entry(verweis, note="Abgesagt per Mail am 01.02.2027 08:00 von Erika Beispiel", freed=True, who="Erika Beispiel"))
         ev = self.ereignis()
         felder = C.vp_fields(ev["DESCRIPTION"])
@@ -812,7 +842,7 @@ class Kalender(unittest.TestCase):
                         note="Zusatz: Ultraschall (laut Mail)")
         ev = self.ereignis()
         self.assertEqual((ev["SUMMARY"], C.vp_fields(ev["DESCRIPTION"])["anmerkung"], str(ev["X-VISITPLAN-NOTE"])),
-                         ("KV: Erika Beispiel; Zusatz: Ultraschall (laut Mail)", "Zusatz: Ultraschall (laut Mail)", "Zusatz: Ultraschall (laut Mail)"))
+                         ("KV: Beispiel, Erika; Zusatz: Ultraschall (laut Mail)", "Zusatz: Ultraschall (laut Mail)", "Zusatz: Ultraschall (laut Mail)"))
 
     def test_scan_merkt_sich_angelegte_sprechzeiten(self):
         # J61: freie und belegte Plätze zählen als angelegt, mit Raster und Kalender.

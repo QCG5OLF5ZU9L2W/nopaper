@@ -2946,11 +2946,15 @@ def prepare(picks,ctx,msg,recipient,waitlist=None):
                 code=secrets.token_hex(5).upper()
                 label=w["person"]+" – "+w["label"]
                 name=clean(p.get("name",""),100)
+                # J135 (2): the person the file is sure about, only when the wish is for the sender herself.
+                kartei=file_calendar_name(ctx,w)
+                if kartei:s["cal_name"]=kartei
                 with db:db.execute("INSERT INTO offer VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     (code,ctx["source"],json.dumps(s),label,name,recipient,msg["Message-ID"],now,deadline,"preparing",""))
                 # The calendar entry names a person staff can recognise: entered name, sender name, else the mail address.
                 from email.utils import parseaddr
-                shown=(name or wording.full_name(parseaddr(str(msg["To"]))[0]) or s.get("name_mail") or recipient)+" · "+purpose(p,w)
+                shown=(kartei or name or wording.full_name(parseaddr(str(msg["To"]))[0]) or s.get("name_mail") or recipient)+" · "+purpose(p,w)
+                print("Kalendername: quelle="+("spiegel" if kartei else "mail"),flush=True)
                 try:digest=dav.change(s,code,"hold",name=shown,until=when,until_ts=deadline,email=recipient,note=s["note"])
                 except Exception:
                     mark(db,code,"manual")
@@ -3926,6 +3930,16 @@ def nothing_more(text,labels,names=()):
     words=[w for w in re.findall(r"[^\W\d_]+",rest.casefold())]
     return len(rest)<=160 and "?" not in rest and all(w in allowed for w in words)
 
+def file_calendar_name(ctx,w):
+    """J135 (2): "Nachname, Vorname" from the mirror when the file is sure about the sender and the wish is for her
+    (not for another person); otherwise "" and the name comes from the mail. Never raises, never logged."""
+    if str((w or {}).get("person") or "Absenderin")!="Absenderin":return ""
+    try:
+        import stamm
+        return stamm.calendar_name(str(ctx.get("sender","")),str(ctx.get("original","")))
+    except Exception:
+        return ""
+
 def offer_names(db,mid):
     """J129: the names under which the appointments of an offer were reserved or booked."""
     try:return [r[0] for r in db.execute("SELECT name FROM offer WHERE mid=?",(mid,)) if r[0]]
@@ -4355,7 +4369,7 @@ def phone_reply(db,dav,c,cfg,drafts,folder,uid,msg,rows,text,now):
     number,mobile=mobile_number(found[0]) if found else ("",False)
     if found and not number:return False
     sms="nein" if off else ("ja" if mobile else "festnetz")
-    result=dav.set_contact(s,r["name"],number,sms)
+    result=dav.set_contact(s,s.get("cal_name") or r["name"],number,sms)
     if result!="ok":
         with db:db.execute("INSERT INTO notice VALUES(?,?)",(now,"Telefon nachgereicht für den Termin am "+when+": "+("im Termin steht schon eine andere Nummer, nichts überschrieben." if result=="other" else "Eintrag geändert, nichts eingetragen.")+" Bitte prüfen; die Mail liegt im Posteingang."))
         return True
@@ -4635,7 +4649,7 @@ def late_confirmations(db,mailbox,now):
                         keep=("etag","href","cal","uid","rid","start","end","title")
                         fresh=dict(s,**{k:v for k,v in around[ids[0]].items() if k in keep})
                         until=now+900
-                        shown=(r["name"] or r["recipient"])+" · "+(s.get("purpose") or "Termin")
+                        shown=(s.get("cal_name") or r["name"] or r["recipient"])+" · "+(s.get("purpose") or "Termin")
                         text=dt.datetime.fromtimestamp(until,zone).strftime("%d.%m. %H:%M")
                         digest=dav.change(fresh,r["code"],"hold",name=shown,until=text,until_ts=until,email=r["recipient"],note=s.get("note",""))
                         if s.get("pair"):
@@ -4792,9 +4806,9 @@ def fill_missing_phone(db,mailbox,now):
             if not number:continue
             sms="ja" if typed["sms"]=="ja" and mobile else "nein" if typed["sms"]=="nein" else "" if mobile else "festnetz"
             try:
-                result=dav.set_contact(s,r["name"],number,sms,fill=True)
+                result=dav.set_contact(s,s.get("cal_name") or r["name"],number,sms,fill=True)
                 if result=="ok" and s.get("pair"):
-                    if dav.set_contact(s["pair"],r["name"],number,sms,fill=True) not in ("ok","had"):result="half"
+                    if dav.set_contact(s["pair"],s.get("cal_name") or r["name"],number,sms,fill=True) not in ("ok","had"):result="half"
             except (OSError,ValueError,KeyError,TypeError) as error:
                 print("Telefon nachtragen:",type(error).__name__,flush=True);continue
             if result=="had":continue
@@ -5053,10 +5067,10 @@ def maintain(mailbox):
                                 db.execute("UPDATE offer SET state='confirming' WHERE code=?",(code,))
                                 db.executemany("UPDATE offer SET state='manual' WHERE code=?",[(alt["code"],) for alt in siblings])
                             handled.update(alt["code"] for alt in siblings)
-                            dav.change(s,code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"],note=s.get("note",""),email=r0["recipient"])
+                            dav.change(s,code,"book",name=s.get("cal_name") or cmd[1],phone=cmd[2],sms=cmd[3],expected=r["fingerprint"],note=s.get("note",""),email=r0["recipient"])
                             if s.get("pair"):
                                 # J64: the second half is booked under the same name; a failure goes to staff at once.
-                                try:dav.change(s["pair"],code,"book",name=cmd[1],phone=cmd[2],sms=cmd[3],expected=s["pair"].get("fingerprint",""),note="Doppeltermin 2/2",email=r0["recipient"])
+                                try:dav.change(s["pair"],code,"book",name=s.get("cal_name") or cmd[1],phone=cmd[2],sms=cmd[3],expected=s["pair"].get("fingerprint",""),note="Doppeltermin 2/2",email=r0["recipient"])
                                 except Exception as error:
                                     print("Doppeltermin:",type(error).__name__,flush=True)
                                     trouble=True
