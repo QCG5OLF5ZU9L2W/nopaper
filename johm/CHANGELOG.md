@@ -21,6 +21,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv: alle Bildformate anzeigen, alle Dokumente mit Seiten zu 100** (J127 (28), (29), archiv A22, 2026-12-07): Format am Inhalt erkannt, Leser über Pipes im RAM, Seitenansicht für Bilder; Herunterladen bleibt das Original; ganze Liste, je Seite 100.
 - **Archiv: Texterkennung für den Volltext** (J127 (30), 2026-12-07): alle Seiten ohne Textschicht mit Tesseract `deu` im RAM, größtmögliche Parallelität; Ansehen von Bildern als PDF aus dem Speicher.
 - **Archiv: Zeitachse** (J127 (39)–(41), 2026-12-08): dritte Ansicht mit senkrechter Zeitachse, Gruppen nach Jahr und Monat in allen Ansichten, seitliche Sprungleiste der Jahre (beim Überfahren Monate), springt auch über die Hunderterseiten.
+- **„Muss verschieben“ ist eine Absage** (J128, 2026-12-08): „muss … verschieben/verlegen“ ohne Vorbehalt gibt den alten Termin sofort frei wie „kann nicht“ (J59, J122); Absage- und Verhinderungswörter auch auf Englisch und in weiteren Sprachen; ein Termin heute oder morgen wird bei jeder Verlegung ohne Vorbehalt sofort frei. Eine offene Bitte ums Verschieben mit späterem Termin hält ihn weiter bis zum Senden.
 
 ## 0.10.110 (2026-12-08)
 
