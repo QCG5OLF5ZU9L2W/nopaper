@@ -724,7 +724,7 @@ class ReihenfolgeVorschauVorText(unittest.TestCase):
         import asyncio
         archiv_web = archiv_web_laden()
         ablauf = []
-        alt = (archiv_web._ganz_holen, archiv.vorberechnen, archiv.ocr_seiten, archiv.ocr, archiv.volltext)
+        alt = (archiv_web._ganz_holen, archiv.vorberechnen, archiv.ocr_plan, archiv.ocr, archiv.volltext)
 
         def holen(k):
             return "image/tiff", b"II*\x00" + k.encode()
@@ -732,14 +732,14 @@ class ReihenfolgeVorschauVorText(unittest.TestCase):
         def vorberechnen(_S, _s, k, _d, groessen=(360, 1100), mit_pdf=True):
             ablauf.append(("vorschau", groessen[0], k))
 
-        def seiten(d):
-            ablauf.append(("ocr", d[4:].decode()))
-            return [b"png"]
+        def plan(d):
+            # (38 b): je Seite eine Aufgabe; die Aufgabe selbst läuft nach den Vorschauen
+            return [lambda: ablauf.append(("ocr", d[4:].decode())) or "text"]
 
         archiv_web._ganz_holen, archiv.vorberechnen = holen, vorberechnen
-        archiv.ocr_seiten, archiv.ocr, archiv.volltext = seiten, (lambda p: "text"), (lambda d, t: "")
+        archiv.ocr_plan, archiv.ocr, archiv.volltext = plan, (lambda p: "text"), (lambda d, t: "")
         self.addCleanup(lambda: (setattr(archiv_web, "_ganz_holen", alt[0]), setattr(archiv, "vorberechnen", alt[1]),
-                                 setattr(archiv, "ocr_seiten", alt[2]), setattr(archiv, "ocr", alt[3]),
+                                 setattr(archiv, "ocr_plan", alt[2]), setattr(archiv, "ocr", alt[3]),
                                  setattr(archiv, "volltext", alt[4])))
         archiv_web.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None, "ocr": None, "bild": None})
         archiv_web.ocr_einstellung = lambda: (True, 2)
@@ -1029,6 +1029,101 @@ class BueroUndMehrereDateien(unittest.TestCase):
         with self.assertRaises(archiv.Fehler) as f:
             archiv.datei_oeffnen("AbCdEfGhIjKlMnOp")
         self.assertEqual((f.exception.status, f.exception.code, f.exception.text), (422, "DATEI_NICHT_LESBAR", "Im Praxisarchiv nicht lesbar."))
+
+class BedienungUndRuhe(unittest.TestCase):
+    """J127 (38)."""
+
+    def test_freitext_lesbar(self):
+        f = archiv.freitext_lesbar
+        self.assertEqual(f("['KV-PAP I (HPV-neg.)']"), "KV-PAP I (HPV-neg.)")
+        self.assertEqual(f("['a', ' b ']"), "a; b")
+        self.assertEqual(f("[kaputt"), "[kaputt")
+        self.assertEqual(f("[1+1]"), "[1+1]")                 # kein Literal: unverändert, nichts ausgewertet
+        self.assertEqual(f(None), "")
+        self.assertEqual(f(["x", "y"]), "x; y")
+
+    def test_aenderungen_seit(self):
+        s = archiv.Sitzung("sid", "konto", "2026-12-08")
+        self.assertEqual(s.seit(0), (0, []))
+        s.merke("k1"); s.merke("k2")
+        st, ks = s.seit(0)
+        self.assertEqual((st, ks), (2, ["k1", "k2"]))
+        s.merke("k1")
+        self.assertEqual(s.seit(2), (3, ["k1"]))
+        self.assertEqual(s.seit(3), (3, []))
+        self.assertEqual((s.personen, s.holen), (set(), {}))
+
+    def test_verwerfen_leert_hashes_und_aenderungen(self):
+        S = archiv.Sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+            s.hashes["k"] = "abc"; s.merke("k")
+            S._verworfen(s, "test")
+        self.assertEqual((s.hashes, s.aenderung), ({}, {}))
+
+    def test_ocr_plan_je_seite(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow fehlt")
+        import functools
+        self.assertEqual(archiv.ocr_plan(dicom_datei()), [])
+        self.assertEqual(archiv.ocr_plan(b"nur ein bisschen Text\r\n"), [])
+        plan = archiv.ocr_plan(fax_tiff(0))
+        self.assertEqual(len(plan), 1)
+        self.assertTrue(all(isinstance(a, functools.partial) for a in plan))
+        pdf = archiv._g4_pdf(fax_tiff(1))
+        if archiv.pdf_seiten(pdf):
+            plan = archiv.ocr_plan(pdf)
+            self.assertEqual([a.args[1] for a in plan], list(range(1, archiv.pdf_seiten(pdf) + 1)))
+
+    def test_texterkennung_seiten_parallel(self):
+        import asyncio
+        import functools
+        import threading
+        import time
+        w = archiv_web_laden()
+        alt = (archiv.ocr_plan,)
+        self.addCleanup(lambda: setattr(archiv, "ocr_plan", alt[0]))
+        gleichzeitig, hoechst, sp = [0], [0], threading.Lock()
+
+        def seite(n):
+            with sp:
+                gleichzeitig[0] += 1; hoechst[0] = max(hoechst[0], gleichzeitig[0])
+            time.sleep(0.05)
+            with sp:
+                gleichzeitig[0] -= 1
+            return f"seite{n}"
+        archiv.ocr_plan = lambda d: [functools.partial(seite, n) for n in range(4)]
+        w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None, "ocr": None, "bild": None, "vorschau_aktiv": 0})
+        w.ocr_einstellung = lambda: (True, 4)
+        S = w.sitzungen()
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = S.holen(S.neu("konto"), "konto")
+        stand = {"seiten": 0, "erkannt": 0}
+
+        async def lauf():
+            with contextlib.redirect_stdout(io.StringIO()):
+                await w.texterkennung(s, "k1", b"%PDF-", stand)
+        asyncio.run(lauf())
+        self.assertEqual(s.texte["k1"], "seite0 seite1 seite2 seite3")     # Reihenfolge der Seiten bleibt
+        self.assertEqual((stand["seiten"], stand["erkannt"]), (4, 4))
+        self.assertGreater(hoechst[0], 1)                                    # Seiten liefen gleichzeitig
+        for pool in ("ocr", "bild"):
+            if w.ZUSTAND[pool]:
+                w.ZUSTAND[pool].shutdown()
+
+    def test_seite_kennt_die_bedienelemente(self):
+        html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        for i in ("personen", "chips", "zone-links", "zone-rechts", "gross-rahmen", "gross-titel", "gross-seite", "gross-wahl", "gross-voll"):
+            self.assertIn(f'id="{i}"', html, i)
+            self.assertIn(f'"{i}"', js, i)
+        for i in re.findall(r'\$\("([\w-]+)"\)', js):
+            self.assertIn(f'id="{i}"', html, i)
+        self.assertNotIn("innerHTML", js)                                   # nur textContent/el()
+        self.assertIn("seit: S.stempel", js)
+
 
 class Seite(unittest.TestCase):
     def test_keine_inline_stile_oder_skripte(self):
