@@ -174,3 +174,6 @@ je Person gleichzeitig möglich); johm verhindert jede Mail, die einen gültigen
 
 **Nachtrag 2026-12-08, 11:02** (`johm/AGENTS.md` J130 (13)–(15)): Fristablauf je Paket im Spiegel; abgelaufene Zeilen
 werden einmal täglich gelöscht; eine Mail mit gültigem Code sendet johm nur nach Warnung und der Eingabe „JA!“.
+
+**Nachtrag 2026-12-08, 11:06** (`johm/AGENTS.md` J130 (16)): Abgelaufene Zeilen löscht MariaDB selbst einmal täglich
+über ein Ereignis; johm bekommt auf die Tabelle nur Einfügen und Lesen.
