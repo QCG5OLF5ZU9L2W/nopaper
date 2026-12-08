@@ -10,6 +10,9 @@ Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `A
   - kein Kopf, Karte mittig zwischen oberem Rand und Fußzeile, 460 px breit, linksbündig;
   - auf der Passwortseite Einleitung, Label „Code“ über dem Feld, breiter Knopf und Hinweis unter dem Formular.
   Geprüft im Browser mit den Original-Vorlagen, Bootstrap und `gokapi.min.css` von Gokapi 2.2.4.
+- **Seitentitel** (Befund: „der titel wurde auch nicht übernommen“): `PublicName` in `config.json` (Titel im
+  Browser-Tab, Vorschau in Messengern) wird bei jedem Lauf auf den Namen aus der Fußzeile gesetzt; vorher stand dort nur
+  der Name vom ersten Lauf. Die übrige Konfiguration bleibt unverändert.
 
 ## 0.2.0 (2026-12-08)
 

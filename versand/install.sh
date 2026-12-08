@@ -142,6 +142,26 @@ assert k[:8] == b"\x89PNG\r\n\x1a\n" and k[12:16] == b"IHDR" and struct.unpack("
 PY
 }
 
+setze_seitentitel() {  # $1 config.json – PublicName (Seitentitel, Vorschau in Messengern) = Name aus der Fusszeile
+  [[ -f "$1" ]] || return 0
+  A_NAME="$FUSS_NAME" python3 - "$1" <<'PY'
+import json, os, sys
+pfad, name = sys.argv[1], os.environ["A_NAME"]
+with open(pfad, encoding="utf-8") as f:
+    konf = json.load(f)
+if konf.get("PublicName") == name:
+    sys.exit(0)
+konf["PublicName"] = name
+modus = os.stat(pfad).st_mode & 0o777
+with open(pfad + ".neu", "w", encoding="utf-8") as f:
+    json.dump(konf, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+os.chmod(pfad + ".neu", modus)
+os.replace(pfad + ".neu", pfad)
+print("Seitentitel: " + name)
+PY
+}
+
 schreibe_aussehen() {  # $1 custom-Ordner, $2 aussehen.json – custom.css, public.js, Lato, version.txt, Favicon
   local ordner="$1" gemerkt="$2" f
   for f in Lato-Regular.ttf Lato-Bold.ttf; do
@@ -526,6 +546,8 @@ main() {
     schreibe_konfiguration "$DATEN/config/config.json"
     chown "$BENUTZER:$BENUTZER" "$DATEN/config/config.json"
   fi
+  setze_seitentitel "$DATEN/config/config.json"
+  chown "$BENUTZER:$BENUTZER" "$DATEN/config/config.json"
   [[ -n "${ADMIN_PASSWORT:-}" ]] && { log "Konto des Administrators"; passwort_setzen; }
 
   log "Dienst"
