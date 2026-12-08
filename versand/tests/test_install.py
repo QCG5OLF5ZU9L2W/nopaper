@@ -179,10 +179,11 @@ class Herunterladen(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def archiv(self, name="gokapi-linux_amd64"):
+    def archiv(self, name="gokapi-linux_amd64", inhalt=b"\x7fELF-gokapi"):
         z = os.path.join(self.d, "g.zip")
         with zipfile.ZipFile(z, "w") as f:
-            f.writestr(name, "#!/bin/sh\necho gokapi\n")
+            f.writestr("README.md", "Gokapi")
+            f.writestr(name, inhalt)
         return z, hashlib.sha256(lies(z, "rb")).hexdigest()
 
     def test_richtige_pruefsumme(self):
@@ -205,8 +206,15 @@ class Herunterladen(unittest.TestCase):
         r = bash(f'hole_gokapi "file://{z}" "" "{self.d}/prog"')
         self.assertNotEqual(r.returncode, 0)
 
+    def test_name_mit_fassung_und_unterordner(self):
+        z, h = self.archiv("gokapi-2.2.4_linux-amd64/gokapi-2.2.4_linux-amd64")
+        ziel = os.path.join(self.d, "prog")
+        r = bash(f'hole_gokapi "file://{z}" {h} "{ziel}"')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(lies(os.path.join(ziel, "gokapi"), "rb"), b"\x7fELF-gokapi")
+
     def test_archiv_ohne_programm(self):
-        z, h = self.archiv("liesmich.txt")
+        z, h = self.archiv("gokapi.txt", b"kein Programm")
         r = bash(f'hole_gokapi "file://{z}" {h} "{self.d}/prog"')
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("kein Programm", r.stderr)
@@ -220,19 +228,22 @@ class Herunterladen(unittest.TestCase):
         self.assertEqual(os.listdir(tmp), [])
 
     def test_release_datei(self):
-        self.assertEqual(bash("release_datei amd64").stdout.strip(), "gokapi-linux_amd64.zip")
+        # Namen wie im Release v2.2.4 auf GitHub
+        self.assertEqual(bash("release_datei 2.2.4 amd64").stdout.strip(), "gokapi-2.2.4_linux-amd64.zip")
+        self.assertEqual(bash("release_datei 2.2.4 arm64").stdout.strip(), "gokapi-2.2.4_linux-arm64.zip")
 
     def test_github_sha256(self):
         antwort = json.dumps({"assets": [
-            {"name": "gokapi-linux_arm64.zip", "digest": "sha256:" + "a" * 64},
-            {"name": "gokapi-linux_amd64.zip", "digest": "sha256:" + "b" * 64},
+            {"name": "gokapi-2.2.4_linux-arm64.zip", "digest": "sha256:" + "a" * 64},
+            {"name": "gokapi-2.2.4_linux-amd64.zip", "digest": "sha256:" + "b" * 64},
+            {"name": "gokapi-cli-1.1.3_linux-amd64.zip", "digest": "sha256:" + "c" * 64},
         ]})
-        r = bash(f"curl() {{ printf '%s' '{antwort}'; }}; github_sha256 2.2.4 gokapi-linux_amd64.zip")
+        r = bash(f"curl() {{ printf '%s' '{antwort}'; }}; github_sha256 2.2.4 gokapi-2.2.4_linux-amd64.zip")
         self.assertEqual(r.stdout.strip(), "b" * 64)
 
     def test_github_ohne_digest(self):
-        antwort = json.dumps({"assets": [{"name": "gokapi-linux_amd64.zip"}]})
-        r = bash(f"curl() {{ printf '%s' '{antwort}'; }}; github_sha256 2.2.4 gokapi-linux_amd64.zip")
+        antwort = json.dumps({"assets": [{"name": "gokapi-2.2.4_linux-amd64.zip"}]})
+        r = bash(f"curl() {{ printf '%s' '{antwort}'; }}; github_sha256 2.2.4 gokapi-2.2.4_linux-amd64.zip")
         self.assertEqual(r.stdout.strip(), "")
 
 
@@ -264,7 +275,7 @@ class Ablauf(unittest.TestCase):
         schreibe(osr, 'ID=ubuntu\nVERSION_ID="26.04"\n')
         self.zip = os.path.join(self.tmp.name, "g.zip")
         with zipfile.ZipFile(self.zip, "w") as f:
-            f.writestr("gokapi-linux_amd64", "#!/bin/sh\n")
+            f.writestr("gokapi-2.2.4_linux-amd64", b"\x7fELF")
         self.proto = os.path.join(self.tmp.name, "proto")
         self.env = {
             "VERSAND_OS_RELEASE": osr, "ZIP": self.zip, "PROTO": self.proto,

@@ -22,7 +22,7 @@
 #   PASSWORT_NEU=1                                  Passwort des Administrators bei einer Aktualisierung neu setzen
 set -euo pipefail
 
-VERSION_INSTALLER=0.1.0
+VERSION_INSTALLER=0.1.1
 GOKAPI_FASSUNG="${GOKAPI_FASSUNG:-2.2.4}"
 GOKAPI_SHA256="${GOKAPI_SHA256:-}"
 PORT="${PORT:-53842}"
@@ -87,7 +87,7 @@ frage() {  # $1 Variablenname, $2 Text
 
 # --- Herunterladen und pruefen --------------------------------------------------------------------
 
-release_datei() { echo "gokapi-linux_$1.zip"; }
+release_datei() { echo "gokapi-${1}_linux-${2}.zip"; }  # $1 Fassung, $2 Architektur, z. B. gokapi-2.2.4_linux-amd64.zip
 
 github_sha256() {  # $1 Fassung, $2 Dateiname – SHA-256, die GitHub zur Release-Datei angibt
   curl -fsSL --proto '=https' "https://api.github.com/repos/Forceu/Gokapi/releases/tags/v$1" \
@@ -113,7 +113,12 @@ hole_gokapi() {  # $1 Quelle (URL), $2 erwartete SHA-256, $3 Zielverzeichnis –
   fi
   unzip -q -o "$tmp/gokapi.zip" -d "$tmp/x"
   local bin
-  bin="$(find "$tmp/x" -maxdepth 1 -type f -name 'gokapi*' ! -name '*.zip' | head -1)"
+  # Das Programm am Inhalt erkennen (ELF), nicht am Namen: der Name im Archiv ist je Fassung verschieden.
+  local f
+  bin=""
+  while IFS= read -r -d '' f; do
+    if [[ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" == 7f454c46 ]]; then bin="$f"; break; fi
+  done < <(find "$tmp/x" -maxdepth 3 -type f -name 'gokapi*' -print0 | sort -z)
   if [[ -z "$bin" ]]; then rm -rf "$tmp"; die "im Archiv liegt kein Programm gokapi"; fi
   mkdir -p "$ziel"
   install -m 0755 "$bin" "$ziel/gokapi"
@@ -298,7 +303,7 @@ main() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl unzip python3 >/dev/null
 
   log "Gokapi $GOKAPI_FASSUNG ($arch)"
-  datei="$(release_datei "$arch")"
+  datei="$(release_datei "$GOKAPI_FASSUNG" "$arch")"
   quelle="https://github.com/Forceu/Gokapi/releases/download/v$GOKAPI_FASSUNG/$datei"
   soll="$GOKAPI_SHA256"
   if [[ -z "$soll" ]]; then
