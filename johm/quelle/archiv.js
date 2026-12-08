@@ -9,7 +9,7 @@ const FARBEN = ["#1b6156", "#2f5d8a", "#7a4a12", "#6b3f7a", "#3f6b2a", "#8a3b3b"
 const S = { treffer: [], mark: -1, nr: 0, ladeNr: 0, eins: false, enterWartet: false, person: null, docs: [], gesamt: 0, arten: [],
             artwahl: new Set(), sel: new Map(), liste: false, eingerichtet: true,
             sid: "", vt: {}, vtNr: 0, holen: null, seite: 0, archivFehler: new Set(), gross: null,
-            ansicht: "kacheln", dienstWeg: false, unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArten: new Set(), personen: [] };
+            ansicht: "kacheln", dienstWeg: false, unlesbar: new Set(), hashes: {}, stempel: 0, karten: new Map(), dubletten: new Map(), chipArten: new Set(), personen: [], kartei: null };
 const JE_SEITE = 100;   // J127 (29)
 
 function el(tag, attrs, ...kinder) {
@@ -156,7 +156,7 @@ function waehlen(p) {
   g.replaceChildren("Gewählt: ", el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : "")),
     " ", el("span", { class: "dezent" }, "patid_ext " + p.pid + " · " + zeile2(p) + (p.arzt ? " · " + p.arzt : "")));
   if (neu) { S.sel.clear(); zeigeAuswahl(); $("pakete").hidden = true; $("pakete").replaceChildren(); }   // J127 (14)
-  if (neu) chatLeerenAnzeige();   // J132: der Verlauf bleibt in der Sitzung, die Anzeige gehört zur Person
+  if (neu) { chatLeerenAnzeige(); S.kartei = null; karteiZeile(); karteiLaden(); }   // J132, J133: Anzeige gehört zur Person
   if (!S.personen.some((x) => x.pid === p.pid)) S.personen.push(p);   // (38 h)
   zeigePersonen();
   laden();
@@ -885,13 +885,47 @@ async function paketZeigen(griff) {
 
 // ------------------------------------------------------------ J132: Chat mit John über die Dokumente der Person
 
-const BELEG = new RegExp("\\[D(\\d+)(?:\\s*,?\\s*S\\.?\\s*(\\d+))?\\]", "g");   // [D3 S2], [D3]
+const BELEG = new RegExp("\\[(?:D(\\d+)(?:\\s*,?\\s*S\\.?\\s*(\\d+))?|K(\\d+))\\]", "g");   // [D3 S2], [D3], J133: [K12]
 
 function chatAuf(auf) {
   const an = auf === undefined ? $("chat").hidden : auf;
   $("chat").hidden = !an || !S.person;
   $("chat-auf").setAttribute("aria-expanded", String(!$("chat").hidden));
-  if (!$("chat").hidden) { $("chat").scrollIntoView({ block: "nearest" }); $("chat-frage").focus({ preventScroll: true }); }
+  if (!$("chat").hidden) { $("chat").scrollIntoView({ block: "nearest" }); $("chat-frage").focus({ preventScroll: true }); karteiLaden(); }
+}
+
+// J133: Kartei der Person aus dem Spiegel – Stand über dem Chat, Belege [K<n>] öffnen den Eintrag in einem Fenster.
+function karteiZeile(hinweis) {
+  const k = S.kartei, z = $("chat-kartei"), h = $("chat-kartei-hinweis");
+  if (hinweis !== undefined) { h.textContent = hinweis || ""; h.hidden = !hinweis; }
+  if (!k) { z.textContent = ""; return; }
+  if (k.laedt) { z.textContent = "Kartei wird geladen …"; return; }
+  if (k.fehlt) { z.textContent = ""; h.textContent = k.fehlt; h.hidden = false; return; }
+  z.textContent = "Kartei: " + (k.stand ? "Stand " + k.stand + " · " : "") + k.anzahl + (k.anzahl === 1 ? " Eintrag" : " Einträge");
+  if (k.alt) { h.textContent = "Kartei-Stand " + k.stand + " ist älter als zwei Tage."; h.hidden = false; }
+}
+
+async function karteiLaden() {
+  if (!S.person || $("chat").hidden || (S.kartei && S.kartei.pid === S.person.pid)) return;
+  const pid = S.person.pid;
+  S.kartei = { pid, laedt: true, titel: {} }; karteiZeile("");
+  try {
+    const d = await rufen("kartei", { patient: pid });
+    if (S.person && S.person.pid === pid) { S.kartei = { pid, ...d }; karteiZeile(); }
+  } catch (e) {
+    if (S.person && S.person.pid === pid) { S.kartei = null; karteiZeile(e.message); }
+  }
+}
+
+async function karteiZeigen(k) {
+  if (!S.person) return;
+  $("kartei-kopf").textContent = "K" + k; $("kartei-text").textContent = "Eintrag wird geladen …";
+  $("kartei-dlg").showModal();
+  try {
+    const e = await rufen("kartei_eintrag", { patient: S.person.pid, k });
+    $("kartei-kopf").textContent = "K" + e.k + " · " + e.datum + " · " + e.art + (e.arzt ? " · " + e.arzt : "");
+    $("kartei-text").textContent = e.text || "(ohne Text)";
+  } catch (err) { $("kartei-text").textContent = err.message; }
 }
 
 function chatLeerenAnzeige() { $("chat-verlauf").replaceChildren(); $("chat-erkennung").hidden = true; S.chatNr = (S.chatNr || 0) + 1; }
@@ -907,6 +941,13 @@ function chatText(box, text, quellen) {
   BELEG.lastIndex = 0;
   while ((m = BELEG.exec(text))) {
     teile.push(text.slice(rest, m.index));
+    if (m[3]) {
+      const k = Number(m[3]), t = (S.kartei && S.kartei.titel && S.kartei.titel[m[3]]) || "";
+      teile.push(el("button", { type: "button", class: "beleg", title: t ? "Kartei-Eintrag " + t : "Kartei-Eintrag", onclick: () => karteiZeigen(k) },
+        "K" + m[3] + (t ? " · " + t : "")));
+      rest = BELEG.lastIndex;
+      continue;
+    }
     const q = quellen[m[1]];
     teile.push(q ? el("a", { class: "beleg", href: belegUrl(q, m[2]), target: "_blank", rel: "noopener", title: q.titel + (m[2] ? " · Seite " + m[2] : "") },
       "D" + m[1] + (m[2] ? " S" + m[2] : "")) : m[0]);
@@ -935,7 +976,7 @@ async function chatSenden(ev) {
   S.chatLaeuft = true; $("chat-los").disabled = true;
   const verlauf = $("chat-verlauf");
   verlauf.append(el("div", { class: "chat-frage-bl" }, frage));
-  const text = el("div", {}, "John liest die Dokumente …");
+  const text = el("div", {}, "John liest die Akte …");
   const antwort = el("div", { class: "chat-antwort" }, text);
   verlauf.append(antwort); verlauf.scrollTop = verlauf.scrollHeight;
   $("chat-frage").value = "";
@@ -953,7 +994,10 @@ async function chatSenden(ev) {
         const zeile = puffer.slice(0, i).trim(); puffer = puffer.slice(i + 1);
         if (!zeile) continue;
         const d = JSON.parse(zeile);
-        if (d.art === "start") { quellen = d.quellen || {}; $("chat-erkennung").hidden = !d.erkennung; }
+        if (d.art === "start") {
+          quellen = d.quellen || {}; $("chat-erkennung").hidden = !d.erkennung;
+          if (d.kartei && d.kartei.hinweis) karteiZeile(d.kartei.hinweis);
+        }
         else if (d.art === "text") { roh += d.t; chatText(text, roh, quellen); verlauf.scrollTop = verlauf.scrollHeight; }
         else if (d.art === "fehler") { roh += (roh ? "\n\n" : "") + d.text; chatText(text, roh, quellen); }
       }

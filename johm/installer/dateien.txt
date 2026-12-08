@@ -29,6 +29,7 @@ archiv.py
 archiv_web.py
 versand.py
 archiv_chat.py
+archiv_kartei.py
 archiv.html
 archiv.js
 archiv.css
