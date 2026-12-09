@@ -54,7 +54,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 J127 (48) gebaut. Zwischenspeicher der Archiv-Seite: `?v=archiv-30`.
 
 - **Archiv: Punkt blau bei privat Versicherten (J127 (48)):** Ein einzelner Treffer, dessen Versicherungsart im Spiegel
-  „PKV“ ist, bekommt im Suchfeld einen blauen statt grünen Punkt; beim Überfahren „Genau ein Treffer · privat
+  „PKV“ ist, bekommt im Suchfeld einen blau blinkenden statt grünen Punkt (etwa einmal pro Sekunde, ruhig bei „Bewegung reduzieren“); beim Überfahren „Genau ein Treffer · privat
   versichert“. Mehrere Treffer bleiben gelb, keiner rot. Ohne Versicherungsart im Spiegel bleibt es grün.
 
 ## 0.10.135 (2026-12-09)
