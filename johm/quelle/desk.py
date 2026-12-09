@@ -346,7 +346,7 @@ def recent_texts(c,folder,addr,ctx,days=4,limit=10):
             if text.strip():found[mid or f"{name}/{uid}"]=(at,text[:3000])
     return [t for _,t in sorted(found.values(),key=lambda x:-x[0])[:limit]]
 
-def double_reason(item,revision,extras):
+def double_reason(item,revision,extras,kind=""):
     """J134: a reason for the calendar entry of a double appointment, from the open mail and the last four days."""
     began=time.monotonic()
     with mailbox() as (c,cfg,folder):
@@ -359,7 +359,7 @@ def double_reason(item,revision,extras):
     try:names+=stamm.names_for(ctx["sender"],ctx.get("original",""))
     except Exception:pass
     extras=[x for x in (extras or []) if isinstance(x,dict)][:6]
-    result=appointments.double_reason(ctx.get("original",""),history,extras,names)
+    result=appointments.double_reason(ctx.get("original",""),history,extras,names,str(kind or "")[:60])
     # Count and time only.
     print(f"Doppeltermin-Grund: Verlauf {len(history)} Mails · {int((time.monotonic()-began)*1000)} ms",flush=True)
     return result
@@ -727,7 +727,7 @@ async def _route(req,action):
         elif action=="chat":value=await asyncio.to_thread(discuss,item,p)
         elif action=="double-reason":
             if not appointments.enabled():raise web.HTTPForbidden()
-            value=await asyncio.to_thread(double_reason,item,p.get("revision"),p.get("extras"))
+            value=await asyncio.to_thread(double_reason,item,p.get("revision"),p.get("extras"),p.get("kind"))
         elif action=="history":value=await asyncio.to_thread(mail_trail,item,p.get("revision"))
         elif action=="history-mail":value=await asyncio.to_thread(trail_mail,item,p.get("revision"),p.get("ref"))
         elif action=="forward":

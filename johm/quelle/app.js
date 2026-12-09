@@ -787,7 +787,7 @@ async function loadCalendar(source,days,override,double){
               if(calReasons[index]!==undefined)fill(calReasons[index]);
               else{
                 const hint=document.createElement("small");hint.className="hint";hint.textContent=" John sucht …";hint.title="John sucht einen Grund im Mailverlauf der letzten vier Tage";extraLabel.append(hint);
-                api("double-reason",{id:source.id,revision:source.revision,extras:w.extras||[]})
+                api("double-reason",{id:source.id,revision:source.revision,extras:w.extras||[],kind:w.label||""})
                   .then(r=>{calReasons[index]=(r&&r.reason)||"";hint.remove();fill(calReasons[index]);})
                   .catch(()=>{hint.remove();});
               }

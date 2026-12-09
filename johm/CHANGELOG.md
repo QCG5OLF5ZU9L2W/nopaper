@@ -49,6 +49,15 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 - **Lesen der Terminwünsche: Platz, Protokoll, Vorbehalt** (J139, 2026-12-09): Antwortgrenze 3.000 statt 1.100 Token (eine Verlegung mit vier Wunschtagen brauchte 1.125); Grund eines Fehlschlags im Protokoll (`ABGESCHNITTEN`, `KEIN_JSON`, `FORM`); „vielleicht“ & Co. sind nur im Satz der Absage ein Vorbehalt, echte Bedingungen im ganzen Text.
 
+## 0.10.135 (2026-12-09)
+
+Nachtrag zu J134. Nur offline geprüft. Zwischenspeicher der Seite: `?v=runden-7`.
+
+- **Grund eines Doppeltermins: einfache Anweisung.** Das Modell liest die Mail und nennt ein Stichwort, wofür die Person
+  den Termin möchte (höchstens drei Wörter aus der Mail); ist die Terminart bekannt, nennt es, was dazukommt. Die Seite
+  schickt die Terminart mit. Anlass: Bei „Vorsorge und Kontrolle Tastbefund“ blieb das Feld leer, weil die erste Anweisung
+  zu viel verlangte („zusätzlich … weshalb er länger dauert“, „keine Diagnose …“). Die Belegprüfung bleibt unverändert.
+
 ## 0.10.134 (2026-12-09)
 
 J139 gebaut. Nur offline geprüft (erfundene Mails); die Grenze am Server mit der echten Mail gemessen (1.125 Token).
