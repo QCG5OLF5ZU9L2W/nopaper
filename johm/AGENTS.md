@@ -452,3 +452,16 @@ neu geladen wird; gespeichert wird nichts (J127: nichts im Browser), auch nicht 
 Umsetzung im selben Stand (0.10.127): Knopf „≡“/„◷“ unten rechts in der Leiste; die Jahreszahl steht abweichend von Memories am
 Anfang ihres Jahres statt am Ende des vorigen, weil die Memories-Lage am Bildschirm „2026“ doppelt und jedes Jahr eine Stufe zu
 tief zeigte.
+
+**Nachtrag 2026-12-08, 20:32 (J138, Zeitleiste immer ganz im Bild):** „die zeitleiste darf nicht aus dem bildschirm
+herausragen. sonnst geht der zweck der schnellen navigation verloren“ (Bildschirmfoto: Leiste neben den Kacheln reicht unten
+aus dem Fenster). Ursache: Die Leiste war so hoch wie das Fenster, begann aber erst unter Suche, Versand und Filterzeile; bis
+man so weit gescrollt hatte, lag ihr unteres Ende außerhalb. **Festlegung:** Die Leiste am Fensterrand ist immer genau so hoch,
+wie vom Fenster unter ihrem oberen Rand noch zu sehen ist (bis 12 px über dem unteren Rand); beim Scrollen wächst sie mit, bis
+sie oben anliegt. Die Punkte rücken dabei mit. Die Leisten in den Kästen der Akte sind so hoch wie ihr Kasten, und der Kasten
+ist nie höher als das Fenster.
+Dazu Befund vom selben Tag (Browserkonsole, 20:33): „Content-Security-Policy: … blocked an inline style (style-src-attr)“.
+Die Seite setzte Farben (Punkte der Bereiche in Akte und Raster, J135) als `style`-Attribut; die Sicherheitsregel der Seite
+(`default-src 'self'`) verbietet das, die Punkte blieben farblos. Behoben, ohne die Regel zu lockern: Stilangaben setzt die
+Seite nur noch über das CSSOM (`element.style`), das die Regel erlaubt. Die Prüfung mit dem Browser läuft jetzt mit derselben
+Regel und meldet jeden Verstoß als Fehler.

@@ -98,6 +98,7 @@ window.Zeitleiste = (() => {
       if (this.quelle !== quelle) {
         (this.quelle || window).removeEventListener("scroll", this.beiScroll);
         (quelle || window).addEventListener("scroll", this.beiScroll, { passive: true });
+        if (quelle && this.quelle !== quelle) this.nav.style.height = "";
         this.quelle = quelle;
       }
       this.posten = posten;
@@ -135,6 +136,7 @@ window.Zeitleiste = (() => {
 
     reflowNow() {
       if (!this.nav.isConnected || this.nav.hidden) return;
+      this.passen();
       this.topPadding = this.hv.offsetHeight || 0;
       this.recreate();
       this.adjustNow();
@@ -234,7 +236,18 @@ window.Zeitleiste = (() => {
       return { top1: ticks[idx - 1].topF, top2: ticks[idx].topF, y1: ticks[idx - 1].y, y2: ticks[idx].y };
     }
 
+    passen() {
+      // johm (J138 Nachtrag 20:32): am Fensterrand nie aus dem Bild – so hoch wie unter dem oberen Rand sichtbar
+      if (this.quelle || !this.nav.isConnected || this.nav.hidden) return false;
+      const oben = Math.max(this.nav.getBoundingClientRect().top, 12);
+      const h = Math.max(160, Math.round(window.innerHeight - oben - 12));
+      if (Math.abs(h - this.nav.clientHeight) < 2) return false;
+      this.nav.style.height = h + "px";
+      return true;
+    }
+
     recyclerScrolled() {
+      if (this.passen()) { this.adjustNow(); }
       this.zeigen();
       if (this.ruheTakt) return;
       this.ruheTakt = requestAnimationFrame(() => { this.ruheTakt = 0; this.updateFromRecyclerScroll(); });
