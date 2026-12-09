@@ -4,6 +4,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 
 ## Entschieden, nicht gebaut
 
+- **Dokument aus dem Versand-Dialog ansehen** (J130 (41), 2026-12-09): je Dokument „ansehen“ öffnet die große Vorschau über dem Dialog; Schließen führt zurück, nichts geht verloren.
 - **Zuordnung vor dem Versenden durch die KI prüfen** (J130 (35)–(40), 2026-12-09): auf Wunsch je Dokument Person lesen wie johp (Barcode, NuExtract, Qwen), nur im RAM, Vergleich mit dem Spiegel; „passt nicht“ wird abgewählt (MFA kann zurückholen) und zeigt den gelesenen Namen (Ausnahme, DSB).
 - **AppArmor für qpdf** (J130 (32)–(34), 2026-12-09): Ubuntus Profil `qpdf` verbietet den RAM-Ordner; Installer setzt einen markierten Block in `local/qpdf` wie für Ghostscript; Fehlermeldung von qpdf (ohne Pfade) ins Protokoll.
 - **Versand als eine verschlüsselte PDF mit Wasserzeichen** (J130, versand V17, 2026-12-09): statt ZIP; AES-256, kein PDF/A; Wasserzeichen mit Praxis, Datum, Person, Vorgangsnummer; SHA-256 der Ausgabe im Vermerk. Passwort noch offen.
