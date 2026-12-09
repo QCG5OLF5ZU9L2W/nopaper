@@ -1100,7 +1100,8 @@ class Kalender(unittest.TestCase):
         baum = {"Readme.md": "# Praxis\n\nWillkommen im Kollektiv der Praxis, hier stehen alle Abläufe.\n",
                 "Eine Woche ändern.md": woche,
                 "Praxis-Regelwerk": {"Readme.md": regeln,
-                                     "Mutterschafts RL": {"Readme.md": readme.format(frei="AFÜ 09.12.2026"), "01 Text.md": haupt}},
+                                     "Mutterschafts RL": {"Readme.md": readme.format(frei="AFÜ 09.12.2026"),
+                                                          "01 Text.md": haupt + "\n| MU-01 | Impfung | Influenza ab 2. Trimenon | Mu-RL | AFÜ |\n"}},
                 "Entwurf RL": {"Readme.md": readme.replace("MU-RL", "ZW-RL").format(frei="offen"), "01 Text.md": haupt},
                 "alt": {"Alte Seite.md": "# Alt\n\nVeraltete Woche ändern Anleitung, die nie gelten soll.\n"},
                 ".attachments.12": {"x.md": "# Anhang\n\nWoche ändern als Anhang, nie lesen bitte.\n"}}
@@ -1113,7 +1114,7 @@ class Kalender(unittest.TestCase):
             woche_st = RL.fuer("Wie kann ich eine Woche ändern?", 30000, dav=dav, cfg=cfg)
         status = RL.status()
         self.assertEqual((status["namen"], status["freigegeben"], status["praxis"]), (["ZW-RL", "MU-RL"], 1, 3))
-        self.assertEqual(status["regeln"], 1)
+        self.assertEqual((status["regeln"], status["regeln_frei"]), (2, 1))           # J143 (9): auch unter einer Richtlinie
         self.assertEqual([s["beleg"] for s in st], ["RL MU-RL § 2 Abs. 9–11"])
         self.assertIn("[RL MU-RL § 2 Abs. 9–11] (Fassung: 01.01.2026)", RL.block(st))
         self.assertEqual(woche_st[0]["beleg"], "Praxis: Eine Woche ändern")
@@ -1121,6 +1122,7 @@ class Kalender(unittest.TestCase):
         self.assertNotIn("Fassung", RL.block(woche_st[:1]))
         texte = " ".join(s["text"] for s in RL._stand["stuecke"])
         self.assertNotIn("Geheimregel", texte)                                     # Regelzeile nie als Text
+        self.assertNotIn("MU-01", texte)                                           # auch nicht im Text einer Richtlinie
         self.assertIn("Vorbemerkung", texte)                                       # der übrige Text der Seite schon
         self.assertNotIn("Veraltete", texte)                                       # „alt“ übergangen
         self.assertNotIn("Anhang", texte)                                          # versteckter Ordner übergangen
@@ -1185,6 +1187,17 @@ class Kalender(unittest.TestCase):
         RL._stand["vokabel"] = {"vorsorg", "untersuch", "schwanger"}
         self.assertEqual(RL.teile("vorsorgeuntersuch"), ["vorsorg", "untersuch"])
         self.assertIn("(zu dieser Frage nichts gefunden", RL.NICHTS)
+        # J143 (7): ein einzelner Absatz eines gelieferten Abschnitts ist geliefert und bekommt den Link; ein Punkt,
+        # dessen Beleg im nächsten Punkt derselben Aufzählung steht, ist belegt.
+        abschnitt = [{"marke": "Mu-RL § 2 Abs. 1–8", "beleg": "RL Mu-RL § 2 Abs. 1–8", "link": "https://nc.example.org/f/9",
+                      "text": "§ 2\n(1) a\n\n(2) Influenza\n\n(8) vier Wochen"}]
+        formen = RL.formen(abschnitt)
+        self.assertEqual(formen["RL Mu-RL § 2 Abs. 2"], "https://nc.example.org/f/9")
+        self.assertNotIn("RL Mu-RL § 2 Abs. 3", formen)
+        antwort = ("1. **Influenza:**\n\n   - ab dem zweiten Trimenon.\n\n   - bei Grundleiden im ersten Trimenon. [RL Mu-RL § 2 Abs. 2]\n\n"
+                   "2. **Pertussis:**\n\n   - im dritten Trimenon.\n\nSiehe [RL Mu-RL § 2 Abs. 8–9] und [RL Mu-RL § 2 Abs. 3].")
+        self.assertEqual(RL.pruefen(antwort, list(formen), []), (1, ["[RL Mu-RL § 2 Abs. 3]"]))
+        self.assertIn("RL Mu-RL § 2 Abs. 2", RL.links(abschnitt))
 
     def test_richtlinien_im_ersten_entwurf(self):
         # J141 (7): der erste Entwurf (mail.py) bekommt Regelwerk und Richtlinien; Fehler halten ihn nicht auf.

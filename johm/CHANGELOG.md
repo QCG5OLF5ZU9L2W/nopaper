@@ -55,6 +55,17 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Das ganze Kollektiv** (J142, 2026-12-09): John beachtet alle Seiten der Ordner aus `/admin` (Vorgabe `.Kollektive/Praxis`) auf jeder Ebene; Praxisseiten ohne eigene Freigabe, Richtlinien und Regelzeilen nur freigegeben; Regelzeilen nie als Text. Gebaut in 0.10.143.
 - **Keine Fachaussage ohne Beleg** (J143, 2026-12-09): „nichts gefunden“ wird dem Modell gesagt; Prüfung im Code nach jeder Antwort im Archiv-Chat und im Chat zur Mail mit Hinweis bei unbelegten Fachaussagen und fremden Belegen; Belege als Link auf die Seite in Nextcloud; Suche zerlegt zusammengesetzte Wörter. Gebaut in 0.10.144.
 
+## 0.10.145 (2026-12-09)
+
+Nachtrag zu J143 (AGENTS.md Abschnitt 8 Punkt 20).
+
+- **Absatzgenaue Belege als Link:** `richtlinien.formen` liefert alle zulässigen Schreibweisen eines Abschnitts (ganz, ohne
+  Absätze, je enthaltenem Absatz); Prüfung und Links nutzen sie. Ein nicht gelieferter Absatz bleibt fremd.
+- **Aufzählungen:** Ein Punkt gilt als belegt, wenn einer der nächsten drei Punkte derselben Aufzählung einen Beleg trägt.
+- **Regelzeilen aus jeder Seite**, auch unter einer Richtlinie, nie als Text; Protokoll nennt die Kurznamen der Richtlinien.
+- **Abgeschnittene Antworten (J143 (10)):** Token der Eingabe und Ausgabe und `done_reason` ins Protokoll; bei „length“
+  Hinweis „⚠ Antwort abgeschnitten …“ unter der Antwort im Archiv-Chat.
+
 ## 0.10.144 (2026-12-09)
 
 J143 gebaut. Zwischenspeicher: Archiv-Seite `?v=archiv-35`, johm Mail `app.js?v=runden-9`.

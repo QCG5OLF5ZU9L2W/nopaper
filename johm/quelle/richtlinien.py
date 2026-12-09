@@ -172,7 +172,8 @@ def nachlesen(dav, pfade, frist=60):
             r = _stand["richtlinien"]
             print(f"Wissen: {len(pfade)} Ordner · {len(_seiten)} Seiten · {_stand['praxis']} Praxisseiten · "
                   f"{len(r)} Richtlinien · {sum(1 for x in r if x['frei'])} freigegeben · {len(_stand['stuecke'])} Abschnitte · "
-                  f"{len(_stand['regeln'])} Regeln · {sum(1 for z in _stand['regeln'] if _regel_frei(z))} Regeln freigegeben",
+                  f"{len(_stand['regeln'])} Regeln · {sum(1 for z in _stand['regeln'] if _regel_frei(z))} Regeln freigegeben"
+                  + (" · Richtlinien: " + ", ".join(f"{x['kurz']} ({'frei' if x['frei'] else 'offen'})" for x in r)[:300] if r else ""),
                   flush=True)
 
 
@@ -211,6 +212,14 @@ def _aufbauen():
     for href, (_e, text, fileid) in sorted(_seiten.items()):
         ordner = _ordnerpfad(href)
         link = (_stand.get("basis", "") + "/f/" + fileid) if fileid and re.fullmatch(r"\d+", fileid) else ""
+        titel = _titel(text, href)
+        # J143 (9): Regelzeilen aus jeder Seite, auch aus Seiten unter einer Richtlinie, und nie als Text.
+        _t, rows = regelwerk.parse(text)
+        for row in rows:
+            row["seite"] = row.get("seite") or titel
+            row["link"] = link
+        regeln.extend(rows)
+        text = "\n".join(z for z in text.splitlines() if not regelwerk.ROW.match(z.strip()))
         heim = max((o for o in richtlinien if ordner == o or ordner.startswith(o + "/")), key=len, default=None)
         if heim is not None:
             rl = richtlinien[heim]
@@ -220,16 +229,7 @@ def _aufbauen():
                 st.update(themen=rl["themen"], beleg="RL " + st["marke"], klein=st["text"].casefold(), link=link)
                 stuecke.append(st)
             continue
-        titel, zeilen = _titel(text, href), []
-        _t, rows = regelwerk.parse(text)
-        for row in rows:
-            row["seite"] = row.get("seite") or titel
-            row["link"] = link
-        regeln.extend(rows)
-        for z in text.splitlines():
-            if not regelwerk.ROW.match(z.strip()):
-                zeilen.append(z)
-        rest = "\n".join(zeilen)
+        rest = text
         if len(re.sub(r"[\s|:#*-]", "", rest)) < 20:
             continue
         praxis += 1
@@ -480,26 +480,73 @@ def _norm(b):
     return re.sub(r"\s+", " ", b).strip().casefold()
 
 
+def formen(stuecke):
+    """J143 (7): alle Schreibweisen, unter denen ein gelieferter Abschnitt belegt werden darf – der Beleg selbst, ohne
+    Absätze („RL Mu-RL § 2“) und je Absatz, den der Abschnitt enthält („RL Mu-RL § 2 Abs. 2“). -> {form: link}."""
+    out = {}
+    for st in stuecke:
+        b = st.get("beleg") or "RL " + st["marke"]
+        link = st.get("link", "")
+        out.setdefault(b, link)
+        grund = re.sub(r" Abs\. [0-9a-z–-]+$", "", b)
+        out.setdefault(grund, link)
+        for n in re.findall(r"(?m)^\((\d+[a-z]?)\)", st.get("text", "")):
+            out.setdefault(f"{grund} Abs. {n}", link)
+    return out
+
+
+def _passt(b, gel):
+    """Beleg b passt zu einer gelieferten Form: gleich oder gekürzt; nennt b Absätze, muss der erste davon geliefert sein."""
+    if " abs. " in b:
+        erster = re.sub(r"(abs\. [0-9a-z]+)\s*(?:–|-|bis|,|und).*$", r"\1", b)
+        return b in gel or erster in gel
+    return any(g == b or g.startswith(b + " ") or (b.startswith(g) and not b[len(g):len(g) + 1].isalnum()) for g in gel)
+
+
 def pruefen(antwort, geliefert=(), regeln=()):
     """J143 (2), (3): (unbelegt, fremd). Unbelegt: Zeilen mit einer Fachaussage (Quelle, Frist, Abstand, SSW …) ohne
-    Beleg in derselben Zeile oder im selben Absatz. Fremd: Belege [RL …], [Praxis: …], [SS-02], die nicht geliefert
-    wurden (Kürzungen eines gelieferten Belegs zählen als geliefert). Belege auf Kartei und Dokumente prüft der Aufrufer."""
+    Beleg in derselben Zeile, im selben Absatz oder in den nächsten drei Zeilen desselben Punkts (J143 (7)). Fremd:
+    Belege [RL …], [Praxis: …], [SS-02], die nicht geliefert wurden; ein einzelner Absatz eines gelieferten Abschnitts
+    gilt als geliefert. Belege auf Kartei und Dokumente prüft der Aufrufer."""
     gel = {_norm(x) for x in geliefert}
     ids = {_norm(x) for x in regeln}
     unbelegt = 0
-    for absatz in re.split(r"\n\s*\n", antwort or ""):
-        absatz_belegt = bool(BELEG.search(absatz))
-        for zeile in absatz.splitlines():
-            z = zeile.strip()
-            if not z or z.startswith("#") or (len(z) < 60 and z.endswith(":")):
-                continue
-            if FACH.search(z) and not BELEG.search(z) and not absatz_belegt:
-                unbelegt += 1
+    zeilen = (antwort or "").splitlines()
+    absatz_nr, nr = [], 0
+    for z in zeilen:
+        if not z.strip():
+            nr += 1
+        absatz_nr.append(nr)
+    belegte_absaetze = {absatz_nr[i] for i, z in enumerate(zeilen) if BELEG.search(z)}
+    punkt = re.compile(r"^\s*(?:[-*•+]|\d+[.)])\s")
+    for i, roh in enumerate(zeilen):
+        z = roh.strip()
+        if not z or z.startswith("#") or (len(z) < 60 and z.endswith(":")) or not FACH.search(z):
+            continue
+        if BELEG.search(z) or absatz_nr[i] in belegte_absaetze:
+            continue
+        # J143 (7): ein Aufzählungspunkt, dessen Beleg in einem der nächsten drei Punkte derselben Aufzählung steht
+        gedeckt = False
+        if punkt.match(roh):
+            gesehen = 0
+            for nachher in zeilen[i + 1:]:
+                if not nachher.strip():
+                    continue
+                if not punkt.match(nachher) or re.match(r"^\d+[.)]\s", nachher.strip()) and not re.match(r"^\d+[.)]\s", z):
+                    break
+                if BELEG.search(nachher):
+                    gedeckt = True
+                    break
+                gesehen += 1
+                if gesehen >= 3:
+                    break
+        if not gedeckt:
+            unbelegt += 1
     fremd = []
     for m in BELEG.finditer(antwort or ""):
         b = _norm(m.group(1))
         if b.startswith("rl ") or b.startswith("praxis:"):
-            if not any(g == b or g.startswith(b) or b.startswith(g) for g in gel):
+            if not _passt(b, gel):
                 fremd.append(m.group(0))
         elif re.fullmatch(r"[a-z]{1,4}-\d{1,3}", b) and b not in ids:
             fremd.append(m.group(0))
@@ -520,11 +567,9 @@ def warnung(unbelegt, fremd):
 
 
 def links(stuecke=(), regel_ids=()):
-    """J143 (6): Beleg -> Link auf die Seite in Nextcloud (/f/<fileid>); nur für gelieferte Abschnitte und Regeln."""
-    out = {}
-    for st in stuecke:
-        if st.get("link"):
-            out[st.get("beleg") or "RL " + st["marke"]] = st["link"]
+    """J143 (6), (7): Beleg -> Link auf die Seite in Nextcloud (/f/<fileid>), in allen Schreibweisen aus formen();
+    nur für gelieferte Abschnitte und Regeln."""
+    out = {b: u for b, u in formen(stuecke).items() if u}
     ids = {str(i).casefold() for i in regel_ids}
     for row in _stand["regeln"]:
         if row.get("link") and row["id"].casefold() in ids:
