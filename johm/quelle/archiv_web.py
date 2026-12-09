@@ -436,7 +436,7 @@ async def holen(s, k):
         typ, daten = await asyncio.to_thread(_ganz_holen, neu)
     if sitzungen().lebt(s) and sitzungen().platz(s, len(daten)):
         s.dateien[k] = (typ, daten)
-        s.hashes[k] = __import__("hashlib").sha256(daten).hexdigest()[:20]   # (38 i)
+        s.hashes[k] = __import__("hashlib").sha256(daten).hexdigest()   # (38 i), vollständig für V17d
     return typ, daten
 
 
@@ -683,10 +683,38 @@ async def versand_pruefen(req):
     return web.json_response({"dokumente": len(ergebnis) - len(fehlen), "fehlen": fehlen})
 
 
+async def _fusszeilen(s, gruppen_fertig):
+    """V17d: je Dokument die Fußzeilen seiner Seiten – SHA-256 der Originaldatei, aus der die Seite stammt."""
+    import hashlib
+    m = len(gruppen_fertig)
+    alle, originale = [], []
+    for j, (_d, pdf, ks) in enumerate(gruppen_fertig, 1):
+        zeilen, eigene = [], []
+        for k in ks:
+            _typ, roh = await holen(s, k)
+            sha = hashlib.sha256(roh).hexdigest()
+            eigene.append(sha)
+            einzel = await _versand_pdf(s, k)
+            zeilen += [sha] * max(1, archiv.pdf_seiten(einzel) if einzel else 1)
+        n = archiv.pdf_seiten(pdf) or len(zeilen)
+        zeilen = (zeilen + [zeilen[-1]] * n)[:n]
+        alle.append([f"Original SHA-256: {zeilen[i]} · Dokument {j} von {m}, Seite {i + 1} von {n}" for i in range(n)])
+        originale.append(eigene)
+    return alle, originale
+
+
+def _heute():
+    from zoneinfo import ZoneInfo
+    return __import__("datetime").datetime.now(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y")
+
+
 async def versenden(req):
-    """J130 (1)–(9), (20)–(29): die Auswahl als PDF/A (je Dokument eine) in einer ZIP an den Versanddienst, Code von
-    johm, Zeile im Spiegel; Link und Code nur in dieser Antwort (J130 (4)). Was sich nicht umwandeln lässt, geht nicht
-    mit und wird genannt."""
+    """J130, versand V17, V17a–d: die Auswahl als eine PDF (ab 50 MB in Teilen) – diagonal ganz leicht das
+    Wasserzeichen (Praxis, Datum, Person, Vorgangsnummer), unten je Seite die SHA-256 des Originals, Eigenschaften
+    gesetzt, AES-256 mit einem eigenen Passwort je Sendung (nur in dieser Antwort, nirgends gespeichert). Abrufcode wie
+    bisher von johm, Zeile im Spiegel je Teil. Erst werden alle Teile gebaut, dann hochgeladen."""
+    import hashlib
+    import shutil
     beginn = time.monotonic()
     p = await _koerper(req)
     s = _sitzung(req, p)
@@ -697,25 +725,64 @@ async def versenden(req):
     cfg = versand.einstellungen()
     if not cfg:
         raise archiv.Fehler(503, "Versand nicht eingerichtet (Adresse des Versanddienstes oder Schlüssel fehlt).", "VERSAND_FEHLT")
+    if not shutil.which("qpdf"):
+        raise archiv.Fehler(503, "Die PDF kann nicht verschlüsselt werden: das Programm qpdf fehlt auf dem Server "
+                                 "(apt install qpdf). Es wurde nichts bereitgestellt.", "QPDF_FEHLT")
     ergebnis = await _als_pdfa(s, gruppen)
-    fertig = [(d, pdf) for d, pdf in ergebnis if pdf]
+    fertig = [(d, pdf, ks) for (d, pdf), (_d2, ks) in zip(ergebnis, gruppen) if pdf]
     if not fertig:
-        raise archiv.Fehler(422, "Keines der Dokumente ließ sich in PDF/A umwandeln; es wurde nichts bereitgestellt.",
+        raise archiv.Fehler(422, "Keines der Dokumente ließ sich in eine PDF umwandeln; es wurde nichts bereitgestellt.",
                             "NICHTS_UMWANDELBAR")
-    groesse = sum(len(pdf) for _d, pdf in fertig)
+    groesse = sum(len(pdf) for _d, pdf, _k in fertig)
     if groesse > versand.MAX_PAKET:
-        raise archiv.Fehler(413, "Die Auswahl ist zu groß für ein Paket.", "PAKET_ZU_GROSS")
-    namen = versand.dateinamen([(d.get("datum"), d.get("art"), "pdf") for d, _pdf in fertig])
-    paket = versand.zip_bauen(list(zip(namen, [pdf for _d, pdf in fertig])))
+        raise archiv.Fehler(413, "Die Auswahl ist zu groß für einen Versand.", "PAKET_ZU_GROSS")
+    fuesse, originale = await _fusszeilen(s, fertig)
+    info_person = await asyncio.to_thread(versand.person, pid)
     r = versand.regeln()
+    praxis = (r.get("kopf") or ["der Praxis"])[0]
+    name = info_person.get("name") or "die Patientin / den Patienten"
+    datum, vorgang = _heute(), versand.vorgangsnummer()
+    plan = versand.teile_planen([(len(pdf), len(fuesse[i])) for i, (_d, pdf, _k) in enumerate(fertig)])
+    n = len(plan)
+    passwort = versand.code_erzeugen(r["zeichen"], r["laenge"])          # V17a: Passwort der PDF, je Sendung
+    gebaut = []
+    for i, teil in enumerate(plan, 1):
+        stuecke, zeilen, shas = [], [], []
+        for idx, a, b in teil:
+            pdf = fertig[idx][1]
+            ganz_dok = (a, b) == (1, len(fuesse[idx]))
+            stuecke.append(pdf if ganz_dok else await asyncio.to_thread(versand.seiten_auswaehlen, pdf, a, b))
+            zeilen += fuesse[idx][a - 1:b]
+            shas += [x for x in originale[idx] if x not in shas]
+        ganz = stuecke[0] if len(stuecke) == 1 else await asyncio.to_thread(archiv.pdf_zusammen, stuecke)
+        if not ganz:
+            raise archiv.Fehler(500, "Die PDF ließ sich nicht zusammenfügen; es wurde nichts bereitgestellt.", "PDF_ZUSAMMEN")
+        teil_text = f" · Teil {i} von {n}" if n > 1 else ""
+        diagonal = f"Bereitgestellt von {praxis} am {datum} für {name} · Vorgang {vorgang}{teil_text}"
+        info = {"Title": versand.pdf_name(i, n)[:-4], "Author": praxis, "Subject": f"Vorgang {vorgang}{teil_text}",
+                "Keywords": f"Bereitgestellt am {datum} für {name}"}
+        try:
+            aus = await asyncio.to_thread(versand.ausgabe_pdf, ganz, diagonal, zeilen, info, passwort)
+        except versand.Fehler as f:
+            raise archiv.Fehler(f.status, f.text, f.code) from None
+        gebaut.append((aus, shas))
     code = versand.code_erzeugen(r["zeichen"], r["laenge"])
-    hoch = await asyncio.to_thread(versand.hochladen, cfg, paket, r["downloads"], r["tage"], code)
-    del paket
-    await asyncio.to_thread(versand.vermerken, pid, hoch, code)
-    versand.protokoll("versendet", len(namen), groesse, beginn)
-    return web.json_response({"link": hoch["link"], "code": code, "dateien": len(namen), "fehlen": _fehlen(ergebnis),
-                              "griff": versand.griff(hoch["kennung"]),
-                              "bis": hoch["ablauf"].replace(tzinfo=__import__("datetime").timezone.utc).isoformat()})
+    teile = []
+    for i, (aus, shas) in enumerate(gebaut, 1):
+        hoch = await asyncio.to_thread(versand.hochladen, cfg, aus, r["downloads"], r["tage"], code,
+                                       datei_name=versand.pdf_name(i, n), typ="application/pdf")
+        await asyncio.to_thread(versand.vermerken, pid, hoch, code)
+        versand.vermerk_vorgang(vorgang, i, n, hoch["kennung"], hashlib.sha256(aus).hexdigest(), shas)
+        teile.append({"teil": i, "link": hoch["link"], "griff": versand.griff(hoch["kennung"]),
+                      "bis": hoch["ablauf"].replace(tzinfo=__import__("datetime").timezone.utc).isoformat(),
+                      "groesse": len(aus)})
+    links = [t["link"] for t in teile]
+    for t in teile:
+        s.vorgaenge[t["griff"]] = links                                # Mail und Abholschein nennen alle Teile
+    versand.protokoll("versendet", len(fertig), sum(len(a) for a, _s in gebaut), beginn, f"{n} Teil" + ("e" if n > 1 else ""))
+    return web.json_response({"link": links[0], "links": links, "code": code, "pdf_passwort": passwort,
+                              "vorgang": vorgang, "teile": n, "dateien": len(fertig), "fehlen": _fehlen(ergebnis),
+                              "griff": teile[0]["griff"], "bis": teile[0]["bis"]})
 
 
 def _iso(t):
@@ -793,7 +860,8 @@ async def versand_mail(req):
     an = versand.adresse_pruefen(p.get("an"))
     box = _erstes_postfach(req)
     info = await asyncio.to_thread(versand.person, pid)
-    betreff, text = versand.texte(info["name"], x["link"], versand.ortszeit(x["bis"]), versand.regeln()["downloads"])
+    links = s.vorgaenge.get(x["griff"]) or [x["link"]]                 # V17c: alle Teile in einer Mail
+    betreff, text = versand.texte(info["name"], "\n".join(links), versand.ortszeit(x["bis"]), versand.regeln()["downloads"])
     try:
         absender, hinweis = await asyncio.to_thread(versand.mail_senden, box, an, betreff, text)
     except versand.CodeInMail:
@@ -811,7 +879,8 @@ async def abholschein(req):
     info = await asyncio.to_thread(versand.person, pid)
     r = versand.regeln()
     bis = versand.ortszeit(x["bis"])
-    _betreff, text = versand.texte(info["name"], x["link"], bis, r["downloads"])
+    links = s.vorgaenge.get(x["griff"]) or [x["link"]]                 # V17c: alle Teile auf einem Schein
+    _betreff, text = versand.texte(info["name"], "\n".join(links), bis, r["downloads"])
     qr = await asyncio.to_thread(versand.qr_svg, x["link"])
     versand.protokoll("abholschein erzeugt", 1 if qr else 0)
     return web.json_response({"kopf": r["kopf"], "text": text, "link": x["link"], "code": x["code"], "bis": bis,

@@ -12,6 +12,7 @@ Anzahl, Bytes, Dauer, HTTP-Status und Fehlercode, nie Link, Code, Dateinamen ode
 import datetime as dt
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -271,6 +272,265 @@ def zip_bauen(dateien):
     return puffer.getvalue()
 
 
+# ---------------------------------------------------------------- Eine verschlüsselte PDF (versand V17, V17a–d)
+
+TEIL_MAX = 50 << 20                              # V17c: Teile zu höchstens 50 MB
+TEIL_PLANUNG = 0.9                               # Platz für Wasserzeichen, Fußzeile und Verschlüsselung
+ZEICHENBREITE = 0.6                              # Helvetica: Ziffern und a–e 0,556 em; mit Reserve, damit nichts abgeschnitten wird
+VORGANG_ZEICHEN = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def vorgangsnummer():
+    """V17 (4): z. B. „V-7K3F-Q9XZ“ – kennzeichnet die Ausgabe, nicht die Person."""
+    z = "".join(secrets.choice(VORGANG_ZEICHEN) for _ in range(8))
+    return f"V-{z[:4]}-{z[4:]}"
+
+
+def pdf_name(i, n):
+    """V17c: „Dokumente.pdf“ oder „Dokumente Teil 2 von 3.pdf“."""
+    return "Dokumente.pdf" if n == 1 else f"Dokumente Teil {i} von {n}.pdf"
+
+
+def _pdf_text(s):
+    """Text für ein PDF-Literal mit Helvetica/WinAnsi: Klammern und Backslash maskiert, außerhalb cp1252 „?“."""
+    roh = str(s).encode("cp1252", "replace")
+    out = []
+    for b in roh:
+        c = chr(b)
+        if c in "()\\":
+            out.append("\\" + c)
+        elif b < 32 or b > 126:
+            out.append("\\%03o" % b)
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+def _pdf_info_text(s):
+    """Text für das Info-Verzeichnis als UTF-16BE mit BOM (Umlaute, beliebige Namen)."""
+    return "<FEFF" + str(s).encode("utf-16-be").hex().upper() + ">"
+
+
+def _umbrechen(text, breite):
+    """Fußzeile für schmale Seiten in Zeilen zu höchstens `breite` Zeichen – zuerst an „ · “, lange Stücke
+    (die Prüfsumme) hart. Breite Seiten: eine Zeile."""
+    if len(text) <= breite:
+        return [text]
+    zeilen = []
+    for stueck in text.split(" · "):
+        while len(stueck) > breite:
+            zeilen.append(stueck[:breite])
+            stueck = stueck[breite:]
+        if zeilen and len(zeilen[-1]) + 3 + len(stueck) <= breite and stueck:
+            zeilen[-1] += " · " + stueck
+        elif stueck:
+            zeilen.append(stueck)
+    return zeilen
+
+
+def seiten_masse(pdf, lauf=None):
+    """[(breite, hoehe, drehung)] je Seite in Punkten, mit pdfinfo; None bei Fehler."""
+    import shutil
+    import subprocess
+    import archiv
+    lauf = lauf or subprocess.run
+    prog = shutil.which("pdfinfo")
+    n = archiv.pdf_seiten(pdf)
+    if not prog or not n:
+        return None
+    with archiv.ram_ordner() as ordner:
+        ein = os.path.join(ordner, "ein.pdf")
+        with open(ein, "wb") as f:
+            f.write(pdf)
+        r = lauf([prog, "-f", "1", "-l", str(n), ein], capture_output=True, timeout=60)
+    text = (getattr(r, "stdout", b"") or b"").decode("latin-1")
+    groesse = {int(m.group(1)): (float(m.group(2)), float(m.group(3)))
+               for m in re.finditer(r"^Page\s+(\d+)\s+size:\s+([\d.]+)\s+x\s+([\d.]+)", text, re.M)}
+    drehung = {int(m.group(1)): int(float(m.group(2))) % 360 for m in re.finditer(r"^Page\s+(\d+)\s+rot:\s+([-\d.]+)", text, re.M)}
+    if sorted(groesse) != list(range(1, n + 1)):
+        return None
+    return [(groesse[i][0], groesse[i][1], drehung.get(i, 0)) for i in range(1, n + 1)]
+
+
+def stempel_pdf(masse, diagonal, fuesse):
+    """V17 (4), V17d: eine PDF mit je einer Seite pro Zielseite – diagonal ganz leicht das Wasserzeichen, unten klein die
+    Fußzeile der Seite. Helvetica (eine der 14 Standardschriften, nicht eingebettet), Deckkraft 12 % mit „Multiply“,
+    damit nichts vom Inhalt verdeckt wird. Die Seite wird so gebaut, wie man sie sieht (Drehung berücksichtigt)."""
+    objekte = {1: "<< /Type /Catalog /Pages 2 0 R >>",
+               3: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+               4: "<< /Type /ExtGState /ca 0.12 /CA 0.12 /BM /Multiply >>",
+               5: "<< /Type /ExtGState /ca 0.75 /CA 0.75 >>"}
+    kinder = []
+    nr = 6
+    for (b, h, dreh), fuss in zip(masse, fuesse):
+        # sichtbare Größe; für 90/270 vertauscht. Gezeichnet wird im Seitensystem, gedreht wie die Anzeige.
+        sb, sh = (h, b) if dreh in (90, 270) else (b, h)
+        diag_len = math.hypot(sb, sh)
+        groesse_d = max(8.0, min(34.0, 0.8 * diag_len / (0.52 * max(len(diagonal), 1))))
+        breite_d = 0.52 * groesse_d * len(diagonal)
+        winkel = math.atan2(sh, sb)
+        cx, cy = sb / 2, sh / 2
+        cos, sin = math.cos(winkel), math.sin(winkel)
+        x0 = cx - cos * breite_d / 2 + sin * groesse_d / 3
+        y0 = cy - sin * breite_d / 2 - cos * groesse_d / 3
+        groesse_f = max(3.5, min(6.0, 0.94 * sb / (ZEICHENBREITE * max(len(fuss), 1))))
+        zeilen = _umbrechen(fuss, max(8, int(0.94 * sb / (ZEICHENBREITE * groesse_f))))
+        # Abbildung sichtbares System -> Seitensystem
+        abb = {0: "1 0 0 1 0 0", 90: f"0 1 -1 0 {b} 0", 180: f"-1 0 0 -1 {b} {h}", 270: f"0 -1 1 0 0 {h}"}[dreh]
+        inhalt = (f"q {abb} cm "
+                  f"q /G1 gs 0.25 g BT /F1 {groesse_d:.2f} Tf {cos:.5f} {sin:.5f} {-sin:.5f} {cos:.5f} {x0:.2f} {y0:.2f} Tm "
+                  f"({_pdf_text(diagonal)}) Tj ET Q "
+                  + "".join(f"q /G2 gs 0.35 g BT /F1 {groesse_f:.2f} Tf "
+                            f"{max(1.0, (sb - ZEICHENBREITE * groesse_f * len(z)) / 2):.2f} "
+                            f"{max(2.0, groesse_f * 0.6) + (len(zeilen) - 1 - n) * groesse_f * 1.15:.2f} Td "
+                            f"({_pdf_text(z)}) Tj ET Q " for n, z in enumerate(zeilen))
+                  + "Q").encode("latin-1")
+        objekte[nr] = (f"<< /Length {len(inhalt)} >>\nstream\n".encode("latin-1") + inhalt + b"\nendstream")
+        objekte[nr + 1] = (f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {b:.2f} {h:.2f}] /Rotate {dreh} "
+                           f"/Resources << /Font << /F1 3 0 R >> /ExtGState << /G1 4 0 R /G2 5 0 R >> >> /Contents {nr} 0 R >>")
+        kinder.append(f"{nr + 1} 0 R")
+        nr += 2
+    objekte[2] = f"<< /Type /Pages /Kids [{' '.join(kinder)}] /Count {len(kinder)} >>"
+    aus = io.BytesIO()
+    aus.write(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    lage = {}
+    for i in sorted(objekte):
+        lage[i] = aus.tell()
+        o = objekte[i]
+        aus.write(f"{i} 0 obj\n".encode() + (o if isinstance(o, bytes) else o.encode("latin-1")) + b"\nendobj\n")
+    xref = aus.tell()
+    groesste = max(objekte)
+    aus.write(f"xref\n0 {groesste + 1}\n0000000000 65535 f \n".encode())
+    for i in range(1, groesste + 1):
+        aus.write((f"{lage[i]:010d} 00000 n \n" if i in lage else "0000000000 65535 f \n").encode())
+    aus.write(f"trailer\n<< /Size {groesste + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return aus.getvalue()
+
+
+def info_anhaengen(pdf, info):
+    """V17 (4): Titel, Autor, Betreff, Stichwörter als Nachtrag (inkrementelle Aktualisierung) an eine PDF mit
+    klassischer Querverweistabelle (so schreibt qpdf mit --object-streams=disable)."""
+    start = pdf.rfind(b"startxref")
+    m_alt = re.search(rb"startxref\s+(\d+)", pdf[start:])
+    t = pdf.rfind(b"trailer", 0, start)
+    if start < 0 or not m_alt or t < 0:
+        raise ValueError("keine klassische Querverweistabelle")
+    trailer = pdf[t:start]
+    groesse = int(re.search(rb"/Size\s+(\d+)", trailer).group(1))
+    wurzel = re.search(rb"/Root\s+(\d+\s+\d+\s+R)", trailer).group(1)
+    kennung = re.search(rb"/ID\s*(\[[^\]]*\])", trailer)
+    werte = " ".join(f"/{k} {_pdf_info_text(v)}" for k, v in info.items())
+    basis = pdf if pdf.endswith(b"\n") else pdf + b"\n"
+    obj = f"{groesse} 0 obj\n<< {werte} /Producer (johm) >>\nendobj\n".encode("latin-1")
+    lage = len(basis)
+    xref = lage + len(obj)
+    nachtrag = (obj + f"xref\n0 1\n0000000000 65535 f \n{groesse} 1\n{lage:010d} 00000 n \n".encode()
+                + b"trailer\n<< /Size " + str(groesse + 1).encode() + b" /Root " + wurzel + b" /Info "
+                + f"{groesse} 0 R".encode() + b" /Prev " + m_alt.group(1)
+                + ((b" /ID " + kennung.group(1)) if kennung else b"") + b" >>\nstartxref\n" + str(xref).encode() + b"\n%%EOF\n")
+    return basis + nachtrag
+
+
+def ausgabe_pdf(pdf, diagonal, fuesse, info, passwort, lauf=None):
+    """V17: Wasserzeichen und Fußzeilen über jede Seite legen (qpdf --overlay), Eigenschaften setzen, mit AES-256
+    verschlüsseln (Passwort zum Öffnen, ohne Einschränkungen; das zweite Passwort ist zufällig und wird verworfen).
+    Nur im RAM-Ordner. Fehler: Fehler mit Code für die MFA."""
+    import shutil
+    import subprocess
+    import archiv
+    lauf = lauf or subprocess.run
+    prog = shutil.which("qpdf")
+    beginn = time.monotonic()
+    if not prog:
+        protokoll("pdf", 0, len(pdf), beginn, "QPDF_FEHLT")
+        raise Fehler(503, "Die PDF kann nicht verschlüsselt werden: das Programm qpdf fehlt auf dem Server "
+                          "(apt install qpdf). Es wurde nichts bereitgestellt.", "QPDF_FEHLT")
+    masse = seiten_masse(pdf)
+    if not masse or len(masse) != len(fuesse):
+        protokoll("pdf", 0, len(pdf), beginn, "SEITEN")
+        raise Fehler(500, "Die Seiten der PDF ließen sich nicht lesen; es wurde nichts bereitgestellt.", "PDF_SEITEN")
+    umgebung = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    with archiv.ram_ordner() as ordner:
+        ein, stempel, mitte, info_pdf, aus = (os.path.join(ordner, n) for n in
+                                              ("ein.pdf", "stempel.pdf", "mitte.pdf", "info.pdf", "aus.pdf"))
+        with open(ein, "wb") as f:
+            f.write(pdf)
+        with open(stempel, "wb") as f:
+            f.write(stempel_pdf(masse, diagonal, fuesse))
+        r = lauf([prog, "--object-streams=disable", ein, "--overlay", stempel, "--to=1-z", "--from=1-z", "--", mitte],
+                 capture_output=True, timeout=300, env={**umgebung, "TMPDIR": ordner})
+        if getattr(r, "returncode", 1) not in (0, 3) or not os.path.exists(mitte):
+            protokoll("pdf", 0, len(pdf), beginn, "QPDF_OVERLAY_" + str(getattr(r, "returncode", "?")))
+            raise Fehler(500, "Das Wasserzeichen ließ sich nicht setzen; es wurde nichts bereitgestellt.", "PDF_STEMPEL")
+        with open(mitte, "rb") as f:
+            zwischen = f.read()
+        with open(info_pdf, "wb") as f:
+            f.write(info_anhaengen(zwischen, info))
+        eigner = secrets.token_urlsafe(24)
+        r = lauf([prog, "--encrypt", passwort, eigner, "256", "--", info_pdf, aus],
+                 capture_output=True, timeout=300, env={**umgebung, "TMPDIR": ordner})
+        daten = None
+        if getattr(r, "returncode", 1) in (0, 3) and os.path.exists(aus):
+            with open(aus, "rb") as f:
+                daten = f.read()
+    if not daten or daten[:5] != b"%PDF-" or b"/Encrypt" not in daten:
+        protokoll("pdf", 0, len(pdf), beginn, "QPDF_VERSCHLUESSELN")
+        raise Fehler(500, "Die PDF ließ sich nicht verschlüsseln; es wurde nichts bereitgestellt.", "PDF_VERSCHLUESSELN")
+    protokoll("pdf verschlüsselt", len(fuesse), len(daten), beginn)
+    return daten
+
+
+def teile_planen(einheiten, grenze=None):
+    """V17c: einheiten = [(größe in Byte, seiten)] je Dokument in Reihenfolge. Ergebnis: Teile als Listen von
+    (index, erste_seite, letzte_seite) – an Dokumentgrenzen; ein Dokument wird nur über Seiten geteilt, wenn es allein
+    größer ist als die Grenze (geschätzt über die mittlere Größe je Seite)."""
+    ziel = (grenze or TEIL_MAX) * TEIL_PLANUNG
+    teile, aktuell, summe = [], [], 0
+    for i, (groesse, seiten) in enumerate(einheiten):
+        if groesse > ziel and seiten > 1:
+            if aktuell:
+                teile.append(aktuell)
+                aktuell, summe = [], 0
+            je = max(1, int(ziel // max(1, groesse / seiten)))
+            for a in range(1, seiten + 1, je):
+                teile.append([(i, a, min(seiten, a + je - 1))])
+            continue
+        if aktuell and summe + groesse > ziel:
+            teile.append(aktuell)
+            aktuell, summe = [], 0
+        aktuell.append((i, 1, seiten))
+        summe += groesse
+    if aktuell:
+        teile.append(aktuell)
+    return teile
+
+
+def seiten_auswaehlen(pdf, erste, letzte, lauf=None):
+    """Seiten erste..letzte einer PDF als neue PDF (qpdf --pages), für Dokumente über der Grenze."""
+    import shutil
+    import subprocess
+    import archiv
+    lauf = lauf or subprocess.run
+    prog = shutil.which("qpdf")
+    with archiv.ram_ordner() as ordner:
+        ein, aus = os.path.join(ordner, "ein.pdf"), os.path.join(ordner, "aus.pdf")
+        with open(ein, "wb") as f:
+            f.write(pdf)
+        r = lauf([prog, "--empty", "--pages", ein, f"{erste}-{letzte}", "--", aus], capture_output=True, timeout=300,
+                 env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": ordner})
+        if getattr(r, "returncode", 1) not in (0, 3) or not os.path.exists(aus):
+            raise Fehler(500, "Ein großes Dokument ließ sich nicht teilen; es wurde nichts bereitgestellt.", "PDF_TEILEN")
+        with open(aus, "rb") as f:
+            return f.read()
+
+
+def vermerk_vorgang(vorgang, teil, n, kennung, sha_teil, originale):
+    """V17 (5), V17c, V17d: was zur Ausgabe gehört – Vorgang, Teil, Paket, SHA-256 des Teils und der Originale; ohne
+    Person, Link, Code oder Passwort (die Person ergibt sich über das Paket im Spiegel)."""
+    print(f"Versand: vorgang {vorgang} teil {teil}/{n} · paket {kennung} · sha256 {sha_teil} · originale "
+          + ",".join(originale), flush=True)
+
+
 # ---------------------------------------------------------------- Gokapi
 
 def _oeffner(cfg):
@@ -278,22 +538,22 @@ def _oeffner(cfg):
     return build_opener(ProxyHandler({}), HTTPSHandler(context=tls))
 
 
-def multipart(felder, datei_name, datei):
+def multipart(felder, datei_name, datei, typ="application/zip"):
     grenze = "johm-" + uuid.uuid4().hex
     teile = []
     for k, v in felder:
         teile.append(f'--{grenze}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     teile.append(f'--{grenze}\r\nContent-Disposition: form-data; name="file"; filename="{datei_name}"\r\n'
-                 f"Content-Type: application/zip\r\n\r\n".encode() + datei + b"\r\n")
+                 f"Content-Type: {typ}\r\n\r\n".encode() + datei + b"\r\n")
     teile.append(f"--{grenze}--\r\n".encode())
     return b"".join(teile), "multipart/form-data; boundary=" + grenze
 
 
-def hochladen(cfg, paket, downloads, tage, code, oeffner=None):
+def hochladen(cfg, paket, downloads, tage, code, oeffner=None, datei_name=ZIP_NAME, typ="application/zip"):
     """Genau ein Aufruf `POST /api/files/add` (J130 (1)). Liefert {"kennung", "link", "ablauf" (UTC, datetime)}."""
     beginn = time.monotonic()
     koerper, art = multipart([("allowedDownloads", str(downloads)), ("expiryDays", str(tage)), ("password", code)],
-                             ZIP_NAME, paket)
+                             datei_name, paket, typ)
     anfrage = Request(cfg["adresse"] + "/api/files/add", data=koerper, method="POST",
                       headers={"apikey": cfg["schluessel"], "Content-Type": art, "Accept": "application/json"})
     try:

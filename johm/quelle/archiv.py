@@ -872,6 +872,7 @@ class Sitzung:
     def __init__(self, sid, konto, tag):
         self.sid, self.konto, self.tag = sid, konto, tag
         self.letzte = time.monotonic()
+        self.vorgaenge = {}       # versand V17c: Griff eines Teils -> Links aller Teile, nur im RAM
         self.listen = {}      # (pid, arten, von, bis) -> Antwort von dokumente()
         self.dateien = {}     # kennung -> (typ, bytes)
         self.vorschauen = {}  # (kennung, groesse) -> png
@@ -987,7 +988,7 @@ class Sitzungen:
         p = len(s.personen)
         s.listen.clear(); s.dateien.clear(); s.vorschauen.clear(); s.texte.clear(); s.anzeigen.clear(); s.unlesbar.clear(); s.alias.clear(); s.generation.clear(); s.archiv_fehler.clear()
         s.hashes.clear(); s.aenderung.clear(); s.seiten.clear(); s.chats.clear(); s.kartei.clear()
-        s.personen.clear(); s.holen.clear()
+        s.personen.clear(); s.holen.clear(); s.vorgaenge.clear()
         print(f"Archiv: Sitzung verworfen {grund} · {p} Personen · {n} Dateien · {b} B", flush=True)
 
     def platz(self, s, n):
