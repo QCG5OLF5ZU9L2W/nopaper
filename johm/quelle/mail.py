@@ -112,7 +112,7 @@ def guideline_part(subject, body, used):
         import richtlinien
         part += richtlinien.prompt_teil(richtlinien.fuer(subject+" "+body[:4000], ENTWURF_GESAMT-used-len(part)), intern=False)
     except Exception as e:
-        print("Richtlinien:", type(e).__name__, flush=True)
+        print("Wissen:", type(e).__name__, flush=True)
     return part
 
 

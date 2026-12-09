@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "guidelines_path", "guidelines_max", "day_blocks", "chat_thinking", "control_weeks", "mail_texts", "rounds", "round_weeks", "round_restart_days",
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "guidelines_path", "guidelines_max", "knowledge_paths", "day_blocks", "chat_thinking", "control_weeks", "mail_texts", "rounds", "round_weeks", "round_restart_days",
             "visitplan_source", "visitplan_links", "visitplan_ignored", "versand_regeln")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
@@ -148,6 +148,11 @@ def validate(cfg):
     guides = cfg.get("guidelines_path", ".Kollektive/Praxis/Richtlinien")
     if not isinstance(guides, str) or len(guides) > 200 or any(ord(ch) < 32 for ch in guides) or ".." in guides.split("/"):
         fail("Richtlinien: Ordner in den Dateien des Kontos, z. B. .Kollektive/Praxis/Richtlinien, höchstens 200 Zeichen, ohne „..“.")
+    roots = cfg.get("knowledge_paths", [".Kollektive/Praxis"])
+    if not isinstance(roots, list) or len(roots) > 20 or any(
+            not isinstance(r, str) or not r.strip() or len(r) > 200 or any(ord(ch) < 32 for ch in r) or ".." in r.split("/")
+            for r in roots):
+        fail("Wissen der Praxis: höchstens 20 Ordner in den Dateien des Kontos, je höchstens 200 Zeichen, ohne „..“, einer je Zeile.")
     most = cfg.get("guidelines_max", 30000)
     if type(most) is not int or not 2000 <= most <= 60000:
         fail("Richtlinien: höchstens 2.000 bis 60.000 Zeichen je Aufruf.")
@@ -387,4 +392,24 @@ def check(cfg, password, days=14):
         lines.append(f"Terminart {kind['label']}: {sum(1 for s in slots if s['title'] in wanted)} freie Plätze")
     if not slots:
         lines.append("Achtung: John findet keinen einzigen freien Platz. Raster und Kalender prüfen.")
+    # J142: jeder Ordner, den John beachten soll, muss erreichbar sein; dazu, was John darin findet (nur Zahlen).
+    import richtlinien
+    roots = richtlinien.pfade(cfg)
+    for root in roots:
+        body = b'<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>'
+        try:
+            dav.request("PROPFIND", richtlinien._url(dav, root), body, {"Depth": "0", "Content-Type": "application/xml"})
+        except Exception:
+            lines.append(f"Achtung: Wissen der Praxis – Ordner {root} ist für das Konto von John nicht erreichbar.")
+    if roots:
+        try:
+            richtlinien.nachlesen(dav, roots, frist=0)
+            st = richtlinien.status()
+            lines.append(f"Wissen der Praxis: {st['seiten']} Seiten, davon {st['praxis']} Praxisseiten · "
+                         f"{st['richtlinien']} Richtlinien ({st['freigegeben']} freigegeben) · "
+                         f"{st['regeln']} Regeln ({st['regeln_frei']} freigegeben)")
+        except Exception as e:
+            lines.append(f"Wissen der Praxis: nicht gelesen ({type(e).__name__})")
+    else:
+        lines.append("Wissen der Praxis: aus (kein Ordner eingetragen)")
     return lines
