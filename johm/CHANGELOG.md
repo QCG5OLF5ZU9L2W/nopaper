@@ -47,6 +47,19 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.132 (2026-12-09)
+
+Nur offline geprüft.
+
+- **Dokument aus dem Versand-Dialog ansehen (J130 (41)):** „ansehen“ je Dokument öffnet die große Vorschau über dem
+  Dialog, blättert durch die Auswahl; Schließen führt zurück, Prüfergebnis und Haken bleiben.
+- **Rufname (J130 (42)):** Der gelesene Vorname passt, wenn er einer der Vornamen in der Kartei ist (und umgekehrt) –
+  „andere Person“ bei mehreren Vornamen im Spiegel war ein Fehlalarm.
+- **Kein „Interner Fehler“ beim Prüfen (J130 (43), (43a)):** Ursache waren sehr große Seitenbilder beim Barcode
+  (`DecompressionBombError`). Barcode-Stufen über der Bildgrenze werden ausgelassen, Barcode-Fehler halten das Lesen
+  nicht an (auch in johp); scheitert das Lesen trotzdem, heißt es „keine Person lesbar (Lesen fehlgeschlagen)“.
+  Protokoll mit Fehlerart und Codezeile.
+
 ## 0.10.131 (2026-12-09)
 
 Nur offline geprüft (im Browser mit erfundenen Antworten), nicht mit den Modellen auf llm.

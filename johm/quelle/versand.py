@@ -734,6 +734,14 @@ def identitaet(pid, verbindung=None):
             "vorname": str(vorname or "").strip(), "geburtsdatum": geb}
 
 
+def vornamen_passen(gelesen, spiegel):
+    """J130 (42): Rufname aus mehreren Vornamen – passt, wenn alle gelesenen Vornamen unter denen im Spiegel sind
+    oder umgekehrt (Bindestrich wie Leerzeichen, Schreibweise wie johp.woerter)."""
+    import johp
+    a, b = set(johp.woerter(gelesen).split()), set(johp.woerter(spiegel).split())
+    return bool(a and b) and (a <= b or b <= a)
+
+
 def zuordnung_bewerten(car, ident):
     """J130 (37): „passt“, „passt_nicht“ oder „keine“ – sicher heißt Barcode oder beide Modelle gleich (johp
     `einigkeit` barcode, sicher, bild). Bei „passt_nicht“ die gelesene Person (39), sonst nichts Gelesenes."""
@@ -750,7 +758,7 @@ def zuordnung_bewerten(car, ident):
         gelesen = {"nachname": p.get("nachname", ""), "vorname": p.get("vorname", ""), "geburtsdatum": p.get("geburtsdatum", "")}
     tag = lambda x: (johp.datum(x).isoformat() if johp.datum(x) else str(x or "")[:10])
     gleich = (johp.namenskern(gelesen["nachname"]) == johp.namenskern(ident["nachname"])
-              and johp.namenskern(gelesen["vorname"]) == johp.namenskern(ident["vorname"])
+              and vornamen_passen(gelesen["vorname"], ident["vorname"])
               and tag(gelesen["geburtsdatum"]) == tag(ident["geburtsdatum"]))
     if gleich:
         return {"ergebnis": "passt", "stufe": stufe}

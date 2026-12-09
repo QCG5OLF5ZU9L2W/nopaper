@@ -377,3 +377,4 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 .vd-teile{margin:4px 0 8px 18px;font-size:13px}.vd-teile code{word-break:break-all}
 /* J130 (35)–(40) */
 .vd-liste li.zo-passt .vd-zo{color:#1b6156}.vd-liste li.zo-keine .vd-zo{color:#8a6d00}.vd-liste li.zo-nicht{color:#9a1c1c}.vd-liste li.zo-nicht .vd-zo strong{color:#9a1c1c}.vd-trotzdem{margin-left:6px;font-size:13px;color:#415c55}
+.vd-ansehen{background:none;border:0;padding:0;color:#1b6156;text-decoration:underline;cursor:pointer;font:inherit}.vd-ansehen:hover{color:#0f3f38}
