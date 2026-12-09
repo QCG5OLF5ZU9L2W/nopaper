@@ -373,3 +373,8 @@ Wasserzeichen mit Vorgangsnummer kennzeichnet dagegen die **Ausgabe**; beides zu
 Original. Die Prüfsumme des Originals ist für jede Ausgabe desselben Dokuments gleich und verrät nichts über den Inhalt.
 johm vermerkt je Vorgang zusätzlich die Prüfsummen der Originale (neben der SHA-256 jedes ausgegebenen Teils, V17c);
 die Prüfsummen rechnet johm schon beim Holen (J127 (38 i)), künftig vollständig statt der ersten 20 Zeichen.
+
+**Umsetzung V17, V17a–d in johm 0.10.129** (Freigabe vom 2026-12-09: „bau“). Gebaut in johm (`versand.py`,
+`archiv_web.py`, siehe J130); am Versanddienst ändert sich nichts außer dem Dateinamen und dem Typ der Pakete
+(`Dokumente.pdf`, `application/pdf`). Abweichungen siehe J130: Passwort der PDF gibt die MFA per SMS weiter (Gateway
+folgt mit J131 (2)), Vermerk im Protokoll von johm, neue Abhängigkeit `qpdf` auf llm.

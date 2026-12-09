@@ -43,6 +43,21 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.129 (2026-12-09)
+
+Nur offline geprüft. Neue Abhängigkeit: **`qpdf`** (`apt install qpdf`) – ohne qpdf stellt „Versenden“ nichts bereit.
+
+- **Versand als eine verschlüsselte PDF statt ZIP (J130, versand V17, V17a–d):** alle gewählten Dokumente in einer PDF;
+  diagonal ganz leicht das Wasserzeichen „Bereitgestellt von <Praxis> am <Datum> für <Name> · Vorgang <Nummer>“; unten
+  auf jeder Seite die vollständige SHA-256 der Originaldatei, aus der die Seite stammt („Dokument j von m, Seite k von
+  l“); Titel, Autor, Betreff (Vorgang) und Stichwörter in den Eigenschaften; AES-256 mit einem eigenen Passwort je
+  Sendung, ohne Einschränkungen (Drucken, Kopieren, Vorlesen erlaubt). Das Passwort steht nur im Ergebnis des Dialogs,
+  nirgends gespeichert. Über 50 MB nummerierte Teile („Dokumente Teil i von n.pdf“, „Teil i von n“ im Wasserzeichen),
+  derselbe Abrufcode und dasselbe Passwort; Mail und Abholschein nennen alle Teile.
+- Vermerk je Teil im Protokoll: Vorgang, Teil, Paket, SHA-256 des Teils und der Originale – ohne Person, Link, Code,
+  Passwort.
+- Prüfsummen der Dateien beim Holen jetzt vollständig (J127 (38 i)).
+
 ## 0.10.128 (2026-12-08)
 
 J138 Nachtrag 20:32. Nur offline geprüft (erfundene Daten). Cache-Schlüssel der Seite: `?v=archiv-25`.

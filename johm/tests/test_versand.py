@@ -366,21 +366,24 @@ class Versenden(unittest.TestCase):
         self.s.dateien.update({"A" * 20: ("application/pdf", pdf_seite("red")), "B" * 20: ("application/pdf", pdf_seite("green")),
                                "C" * 20: ("application/pdf", pdf_seite("blue")), "D" * 20: ("image/tiff", b"II*\x00kaputt")})
         self.hoch, self.vermerkt, self.pdfa = [], [], []
-        alt = (versand.einstellungen, versand.hochladen, versand.vermerken, versand.regeln, versand.pdfa)
+        alt = (versand.einstellungen, versand.hochladen, versand.vermerken, versand.regeln, versand.pdfa, versand.person)
         self.addCleanup(lambda: (setattr(versand, "einstellungen", alt[0]), setattr(versand, "hochladen", alt[1]),
                                  setattr(versand, "vermerken", alt[2]), setattr(versand, "regeln", alt[3]),
-                                 setattr(versand, "pdfa", alt[4])))
+                                 setattr(versand, "pdfa", alt[4]), setattr(versand, "person", alt[5])))
+        versand.person = lambda pid: {"name": "Jürgen Groß", "email": ""}
         versand.einstellungen = lambda: CFG
-        versand.regeln = lambda cfg=None: {"downloads": 1, "tage": 5, "zeichen": ["ziffern"], "laenge": 14}
+        versand.regeln = lambda cfg=None: {"downloads": 1, "tage": 5, "zeichen": ["ziffern"], "laenge": 14,
+                                           "kopf": ["Praxis Muster & Partner", "Musterstraße 1"]}
 
         def pdfa(pdf):
             self.pdfa.append(pdf)
-            return b"%PDF-1.7 pdfaid:part=2 " + str(len(self.pdfa)).encode()
+            return pdf                                  # echte PDF bleibt echt; Ghostscript gibt es im Test nicht
         versand.pdfa = pdfa
 
-        def hochladen(cfg, paket, downloads, tage, code):
-            self.hoch.append((paket, downloads, tage, code))
-            return {"kennung": "K" * 32, "link": "https://abholung.example.org/d?id=" + "K" * 32,
+        def hochladen(cfg, paket, downloads, tage, code, datei_name="Dokumente.zip", typ="application/zip"):
+            self.hoch.append((paket, downloads, tage, code, datei_name, typ))
+            k = chr(ord("K") + len(self.hoch) - 1) * 32
+            return {"kennung": k, "link": "https://abholung.example.org/d?id=" + k,
                     "ablauf": dt.datetime(2026, 12, 13, 10, 0)}
         versand.hochladen = hochladen
         versand.vermerken = lambda pid, paket, code: self.vermerkt.append((pid, paket["kennung"], code))
@@ -392,21 +395,104 @@ class Versenden(unittest.TestCase):
 
     ALLE = ["A" * 20, "B" * 20, "C" * 20, "D" * 20]
 
-    def test_je_dokument_eine_pdfa_serie_in_eine_unlesbares_weg(self):
-        r = koerper(self.rufen(patient="99001", dateien=self.ALLE, gesehen=True))
+    def pdf_text(self, pdf, passwort):
+        import subprocess
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+            f.write(pdf)
+            f.flush()
+            ohne = subprocess.run(["pdftotext", f.name, "-"], capture_output=True)
+            mit = subprocess.run(["pdftotext", "-upw", passwort, f.name, "-"], capture_output=True, text=True)
+            info = subprocess.run(["pdfinfo", "-upw", passwort, f.name], capture_output=True, text=True).stdout
+        return ohne.returncode, re.sub(r"\s+", " ", mit.stdout), info
+
+    def test_eine_verschluesselte_pdf_mit_wasserzeichen_und_pruefsummen(self):
+        """V17, V17a, V17d: eine PDF statt ZIP, AES-256, Wasserzeichen, SHA-256 des Originals je Seite."""
+        import hashlib
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            r = koerper(asyncio.run(self.w.versenden(Anfrage({"sitzung": self.s.sid, "patient": "99001",
+                                                               "dateien": self.ALLE, "gesehen": True}))))
         self.assertEqual(len(self.hoch), 1)
-        paket, downloads, tage, code = self.hoch[0]
-        self.assertEqual((downloads, tage), (1, 5))
+        paket, downloads, tage, code, name, typ = self.hoch[0]
+        self.assertEqual((downloads, tage, name, typ), (1, 5, "Dokumente.pdf", "application/pdf"))
         self.assertTrue(code.isdigit() and len(code) == 14)
-        z = zipfile.ZipFile(io.BytesIO(paket))
-        self.assertEqual(z.namelist(), ["2026-11-03 Labor.pdf", "2026-10-01 Sonographie.pdf"])
-        self.assertTrue(all(z.read(n).startswith(b"%PDF-1.7 pdfaid") for n in z.namelist()))
-        self.assertEqual(len(self.pdfa), 2)                                  # Serie B+C ist eine PDF
-        self.assertEqual(self.archiv.pdf_seiten(self.pdfa[1]), 2)
+        self.assertTrue(paket.startswith(b"%PDF-") and b"/Encrypt" in paket)
+        pw = r["pdf_passwort"]
+        self.assertTrue(pw.isdigit() and len(pw) == 14 and pw != code)
+        fehler_ohne, text, info = self.pdf_text(paket, pw)
+        self.assertNotEqual(fehler_ohne, 0)                                   # ohne Passwort nicht lesbar
+        self.assertIn("AES-256", info)
+        self.assertIn("Pages: 3", re.sub(r"\s+", " ", info))                # A + Serie B, C
+        self.assertRegex(r["vorgang"], r"^V-[2-9A-Z]{4}-[2-9A-Z]{4}$")
+        self.assertIn(r["vorgang"], info)                                     # Eigenschaften
+        self.assertIn("Praxis Muster & Partner", info)
+        for k in ("A", "B", "C"):
+            sha = hashlib.sha256(self.s.dateien[k * 20][1]).hexdigest()
+            self.assertIn("OriginalSHA-256:" + sha, text.replace(" ", ""))  # V17d: je Seite das Original (schmal: umbrochen)
+        self.assertIn("Dokument 2 von 2, Seite 2 von 2", text)
+        self.assertEqual(r["teile"], 1)
+        self.assertEqual(r["links"], [r["link"]])
         self.assertEqual(r["dateien"], 2)
         self.assertEqual(r["fehlen"], [{"datum": "09.09.2026", "art": "Fax", "beschreibung": "kaputt"}])
         self.assertEqual(self.vermerkt, [("99001", "K" * 32, code)])
         self.assertEqual(r["code"], code)
+        # Vermerk: Vorgang, Prüfsummen; nie Passwort, Code, Link oder Name
+        zeilen = [z for z in log.getvalue().splitlines() if z.startswith("Versand: vorgang")]
+        self.assertEqual(len(zeilen), 1)
+        self.assertIn(hashlib.sha256(paket).hexdigest(), zeilen[0])
+        for geheim in (pw, code, r["link"], "Jürgen", "99001"):
+            self.assertNotIn(geheim, log.getvalue())
+
+    def test_teile_zu_hoechstens_der_grenze(self):
+        """V17c: über der Grenze mehrere Teile mit Nummer, dasselbe Passwort und derselbe Code für alle."""
+        alt = versand.TEIL_MAX
+        self.addCleanup(setattr, versand, "TEIL_MAX", alt)
+        with STILL:
+            self.rufen("versand_pruefen", patient="99001", dateien=self.ALLE[:3])
+        a, bc = (len(x) for x in self.pdfa)                                   # Dokument A, Serie B+C
+        versand.TEIL_MAX = int(bc * 1.05 / versand.TEIL_PLANUNG) + 1          # jedes Dokument passt allein, beide nicht
+        self.assertLess(versand.TEIL_MAX * versand.TEIL_PLANUNG, a + bc)
+        with STILL:
+            r = koerper(self.rufen(patient="99001", dateien=self.ALLE[:3], gesehen=True))
+        self.assertEqual(r["teile"], 2)
+        self.assertEqual([h[4] for h in self.hoch], ["Dokumente Teil 1 von 2.pdf", "Dokumente Teil 2 von 2.pdf"])
+        self.assertEqual(len({h[3] for h in self.hoch}), 1)                   # ein Abrufcode
+        self.assertEqual(len(r["links"]), 2)
+        for paket, *_ in self.hoch:
+            _f, text, info = self.pdf_text(paket, r["pdf_passwort"])          # ein Passwort für alle Teile
+            self.assertIn(r["vorgang"], info)
+        self.assertIn("Teil 2 von 2", self.pdf_text(self.hoch[1][0], r["pdf_passwort"])[2])
+        self.assertEqual(len(self.vermerkt), 2)
+        self.assertTrue(all(v == r["links"] for v in self.s.vorgaenge.values()))
+
+    def test_abholschein_nennt_alle_teile(self):
+        """V17c: Mail und Abholschein mit den Links aller Teile."""
+        alt = (versand.TEIL_MAX, versand.pakete)
+        self.addCleanup(lambda: (setattr(versand, "TEIL_MAX", alt[0]), setattr(versand, "pakete", alt[1])))
+        with STILL:
+            self.rufen("versand_pruefen", patient="99001", dateien=self.ALLE[:3])
+        a, bc = (len(x) for x in self.pdfa)
+        versand.TEIL_MAX = int(bc * 1.05 / versand.TEIL_PLANUNG) + 1
+        with STILL:
+            r = koerper(self.rufen(patient="99001", dateien=self.ALLE[:3], gesehen=True))
+        erster = {"griff": r["griff"], "link": r["links"][0], "code": r["code"],
+                  "bis": dt.datetime(2026, 12, 13, 10, 0), "angelegt": dt.datetime(2026, 12, 9, 3, 0)}
+        versand.pakete = lambda pid, verbindung=None: [erster]
+        with STILL:
+            schein = koerper(self.rufen("abholschein", patient="99001", griff=r["griff"]))
+        for link in r["links"]:
+            self.assertIn(link, schein["text"])
+        self.assertNotIn(r["pdf_passwort"], json.dumps(schein))               # das Passwort steht nie auf dem Schein
+
+    def test_ohne_qpdf_nichts(self):
+        import shutil
+        alt = shutil.which
+        self.addCleanup(setattr, shutil, "which", alt)
+        shutil.which = lambda n, *a, **k: None if n == "qpdf" else alt(n, *a, **k)
+        with self.assertRaises(self.archiv.Fehler) as f:
+            self.rufen(patient="99001", dateien=self.ALLE, gesehen=True)
+        self.assertEqual(f.exception.code, "QPDF_FEHLT")
+        self.assertEqual(self.hoch, [])
 
     def test_pruefen_vorab_und_kein_doppeltes_umwandeln(self):
         r = koerper(self.rufen("versand_pruefen", patient="99001", dateien=self.ALLE))
@@ -463,6 +549,61 @@ class Versenden(unittest.TestCase):
                      "/johm/archiv/api/paket"):
             self.assertIn(pfad, routen)
         self.assertLess(routen.index("/johm/archiv/api/paket"), routen.index("/johm/archiv/{name:.*}"))
+
+
+class EinePdf(unittest.TestCase):
+    """versand V17, V17c: Bausteine der Ausgabe."""
+
+    def test_name_und_vorgang(self):
+        self.assertEqual(versand.pdf_name(1, 1), "Dokumente.pdf")
+        self.assertEqual(versand.pdf_name(2, 3), "Dokumente Teil 2 von 3.pdf")
+        nummern = {versand.vorgangsnummer() for _ in range(50)}
+        self.assertEqual(len(nummern), 50)
+        self.assertTrue(all(re.fullmatch(r"V-[2-9A-Z]{4}-[2-9A-Z]{4}", x) and not set("01IO") & set(x[2:]) for x in nummern))
+
+    def test_text_fuer_pdf(self):
+        self.assertEqual(versand._pdf_text("a(b)c\\"), "a\\(b\\)c\\\\")
+        self.assertEqual(versand._pdf_text("Groß"), "Gro\\337")
+        self.assertEqual(versand._pdf_text("Ωmega"), "?mega")
+
+    def test_teile_planen(self):
+        mb = 1 << 20
+        self.assertEqual(versand.teile_planen([(10 * mb, 2), (10 * mb, 3)]), [[(0, 1, 2), (1, 1, 3)]])
+        self.assertEqual(versand.teile_planen([(30 * mb, 2), (30 * mb, 3)]), [[(0, 1, 2)], [(1, 1, 3)]])
+        # ein Dokument über der Grenze wird über Seiten geteilt, die anderen bleiben ganz
+        teile = versand.teile_planen([(5 * mb, 1), (120 * mb, 12), (5 * mb, 1)])
+        self.assertEqual(teile[0], [(0, 1, 1)])
+        seiten = [x for t in teile[1:-1] for x in t]
+        self.assertEqual([(a, b) for _i, a, b in seiten], [(1, 4), (5, 8), (9, 12)])
+        self.assertEqual(teile[-1], [(2, 1, 1)])
+        self.assertEqual(versand.teile_planen([(60 * mb, 1)]), [[(0, 1, 1)]])   # eine Seite lässt sich nicht teilen
+
+    def test_gedrehte_seite_und_eigenschaften(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            ein = d + "/ein.pdf"
+            with open(ein, "wb") as f:
+                f.write(pdf_seite("white"))
+            subprocess.run(["qpdf", ein, "--rotate=+90:1", "--", d + "/rot.pdf"], check=True)
+            with open(d + "/rot.pdf", "rb") as f:
+                rot = f.read()
+        masse = versand.seiten_masse(rot)
+        self.assertEqual(masse[0][2], 90)
+        with STILL:
+            aus = versand.ausgabe_pdf(rot, "Bereitgestellt von Praxis am 09.12.2026 für Jürgen Groß · Vorgang V-AAAA-BBBB",
+                                      ["Original SHA-256: " + "e" * 64 + " · Dokument 1 von 1, Seite 1 von 1"],
+                                      {"Title": "Dokumente", "Subject": "Vorgang V-AAAA-BBBB", "Keywords": "für Jürgen Groß"},
+                                      "pw-123456789")
+        _f, text, info = Versenden.pdf_text(None, aus, "pw-123456789")
+        self.assertIn("Page rot: 90", re.sub(r"\s+", " ", info))
+        self.assertIn("Keywords: für Jürgen Groß", re.sub(r"\s+", " ", info))
+        self.assertIn("e" * 64, text.replace(" ", ""))
+
+    def test_fussseiten_passen_nicht(self):
+        with STILL, self.assertRaises(versand.Fehler) as f:
+            versand.ausgabe_pdf(pdf_seite("white"), "x", ["a", "b"], {}, "pw")
+        self.assertEqual(f.exception.code, "PDF_SEITEN")
 
 
 class PdfA(unittest.TestCase):

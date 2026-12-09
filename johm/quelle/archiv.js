@@ -1050,7 +1050,7 @@ function versandOeffnen() {
   if (!S.sel.size || !S.person) return;
   const p = S.person;
   $("vd-frage").hidden = false; $("vd-ergebnis").hidden = true;
-  $("vd-link").textContent = ""; $("vd-code").textContent = "";
+  $("vd-link").textContent = ""; $("vd-code").textContent = ""; $("vd-pdfpw").textContent = ""; $("vd-teile").replaceChildren();
   $("vd-gesehen").checked = false; $("vd-los").disabled = true; $("vd-status").textContent = "";
   const liste = $("vd-liste");
   liste.replaceChildren(el("li", {}, el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : ""))));
@@ -1096,7 +1096,8 @@ async function versandLos() {
   $("vd-los").disabled = true; $("vd-status").textContent = "Paket wird gepackt und hochgeladen …";
   try {
     const r = await rufen("versenden", { patient: S.person.pid, dateien: ks, gesehen: $("vd-gesehen").checked });
-    ergebnisZeigen(r, r.dateien + (r.dateien > 1 ? " Dokumente" : " Dokument") + " als PDF/A · ");
+    ergebnisZeigen(r, r.dateien + (r.dateien > 1 ? " Dokumente" : " Dokument") + " in "
+      + (r.teile > 1 ? r.teile + " PDF-Teilen" : "einer PDF") + " · Vorgang " + r.vorgang + " · ");
     const m = (r.fehlen || []).length;
     fehltListe($("vd-fehlt"), r.fehlen, "Nicht im Paket, weil nicht umwandelbar (" + m + "):");
     paketeLaden();
@@ -1108,6 +1109,13 @@ async function versandLos() {
 function ergebnisZeigen(r, vorne) {
   $("vd-frage").hidden = true; $("vd-ergebnis").hidden = false;
   $("vd-link").textContent = r.link; $("vd-code").textContent = r.code;
+  // versand V17a: das Passwort der PDF gibt es nur jetzt; bei „Code erneut anzeigen“ fehlt es
+  $("vd-pdfpw").textContent = r.pdf_passwort || "– nicht mehr anzeigbar –";
+  $("vd-pdfpw-kopie").disabled = !r.pdf_passwort;
+  const links = r.links || [r.link];
+  $("vd-teile").hidden = links.length < 2;
+  $("vd-teile").replaceChildren(...(links.length > 1 ? links.map((l, i) => el("li", {}, "Teil " + (i + 1) + " von " + links.length + ": ", el("code", {}, l))) : []));
+  $("vd-link").parentElement.hidden = links.length > 1;
   $("vd-bis").textContent = (vorne || "") + "abholbar bis " + datumZeit(r.bis);
   S.vdGriff = r.griff || "";
   mailVorschlag();
@@ -1427,6 +1435,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("vd-gesehen").addEventListener("change", (e) => { $("vd-los").disabled = !(S.vdBereit && e.target.checked); });
   $("vd-los").addEventListener("click", versandLos);
   $("vd-link-kopie").addEventListener("click", (e) => kopieren("vd-link", e.target));
+  $("vd-pdfpw-kopie").addEventListener("click", (e) => kopieren("vd-pdfpw", e.target));
   $("vd-code-kopie").addEventListener("click", (e) => kopieren("vd-code", e.target));
   $("vd-an").addEventListener("input", anPruefen);
   $("chat-auf").addEventListener("click", () => chatAuf());
@@ -1438,7 +1447,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("vd-druck").addEventListener("click", drucken);
   window.addEventListener("afterprint", scheinLeeren);
   // J130 (4): Link und Code stehen nur, solange der Dialog offen ist
-  $("versand-dlg").addEventListener("close", () => { $("vd-link").textContent = ""; $("vd-code").textContent = "";
+  $("versand-dlg").addEventListener("close", () => { $("vd-link").textContent = ""; $("vd-code").textContent = ""; $("vd-pdfpw").textContent = "";
     S.vdNr = (S.vdNr || 0) + 1; S.vdBereit = false; fehltListe($("vd-fehlt"), []); $("vd-pruefung").replaceChildren();
     S.vdMailNr = (S.vdMailNr || 0) + 1; S.vdGriff = ""; $("vd-an").value = ""; $("vd-mail-status").textContent = ""; });
   zeigeAuswahl();

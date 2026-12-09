@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-25"><link rel="stylesheet" href="archiv.css?v=archiv-25"><script src="zeitleiste.js?v=archiv-25" defer></script><script src="archiv.js?v=archiv-25" defer></script></head>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Archiv · John</title><link rel="stylesheet" href="style.css?v=archiv-26"><link rel="stylesheet" href="archiv.css?v=archiv-26"><script src="zeitleiste.js?v=archiv-26" defer></script><script src="archiv.js?v=archiv-26" defer></script></head>
 <body><header><strong>John</strong><span>Archiv</span><a href="/johm/">Postfächer</a><a href="/">Zum Chat</a></header>
 <div class="seite">
 <section id="anruf" class="anruf" aria-label="Anruf" hidden>
@@ -91,14 +91,16 @@
 </div>
 <dialog id="versand-dlg" class="versand-dlg" aria-label="Versenden"><form method="dialog" class="vd-zu"><button class="schliessen" aria-label="Schließen">×</button></form>
   <div id="vd-frage"><h2>Auswahl versenden</h2>
-    <p>Die ausgewählten Dokumente werden als ein Paket zum einmaligen Abholen bereitgestellt. Die Patientin bekommt den Link per Mail und den Code getrennt davon. Jedes Dokument geht als PDF/A; Bildserien als eine PDF je Dokument.</p>
+    <p>Die ausgewählten Dokumente werden als <strong>eine verschlüsselte PDF</strong> zum einmaligen Abholen bereitgestellt (ab 50 MB in nummerierten Teilen). Jede Seite trägt ein ganz leichtes Wasserzeichen (Praxis, Datum, Name, Vorgangsnummer) und unten die Prüfsumme des Originals. Die Patientin bekommt den Link per Mail, den Abholcode und das Passwort der PDF getrennt davon.</p>
     <ul id="vd-liste" class="vd-liste"></ul>
     <div id="vd-pruefung" class="vd-pruefung" aria-live="polite"></div>
     <label class="vd-ok"><input id="vd-gesehen" type="checkbox"> Ich habe alle ausgewählten Dokumente angesehen; sie gehören zu dieser Person.</label>
     <p class="vd-knoepfe"><button id="vd-los" type="button" disabled>Paket bereitstellen</button> <span id="vd-status" class="status"></span></p></div>
   <div id="vd-ergebnis" hidden><h2>Paket bereitgestellt</h2>
     <p><strong>Link</strong> – per Mail (unten) oder auf dem Abholschein:</p><p class="vd-wert"><code id="vd-link"></code> <button type="button" id="vd-link-kopie" class="umriss">Kopieren</button></p>
+    <ol id="vd-teile" class="vd-teile" hidden></ol>
     <p><strong>Code</strong> – getrennt weitergeben, nie per Mail:</p><p class="vd-wert"><code id="vd-code" class="vd-code"></code> <button type="button" id="vd-code-kopie" class="umriss">Kopieren</button></p>
+    <p><strong>Passwort der PDF</strong> – per SMS an die Patientin; wird nirgends gespeichert und kann später nicht mehr angezeigt werden:</p><p class="vd-wert"><code id="vd-pdfpw" class="vd-code"></code> <button type="button" id="vd-pdfpw-kopie" class="umriss">Kopieren</button></p>
     <p id="vd-bis" class="dezent"></p>
     <div id="vd-fehlt" class="vd-pruefung" hidden></div>
     <div class="vd-weiter">
