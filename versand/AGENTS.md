@@ -362,3 +362,14 @@ Dokumentgrenzen (ein Dokument wird nur dann über Seiten geteilt, wenn es allein
 Paket mit eigenem Abruf (V5), Dateiname `Dokumente Teil <i> von <n>.pdf`, im Wasserzeichen zusätzlich „Teil i von n“;
 alle Teile tragen dieselbe Vorgangsnummer. johm vermerkt die SHA-256 jedes Teils. Bei einem Teil heißt die Datei nur
 `Dokumente.pdf`. Offen: ob die Links aller Teile in einer SMS bzw. Mail stehen oder auf einer Sammelseite.
+
+**Nachtrag 2026-12-09, 03:24 – Prüfsumme des Originals auf jeder Seite** (Verantwortlicher: „SHA-256: dadurch, dass wir
+die Input haben hashen wir diese und schreiben den SHA auf die jeweilige PDF Seite“; **entschieden, nicht gebaut**;
+ergänzt V17 (5)). (V17d) Jede Seite der PDF trägt die **SHA-256 der Originaldatei**, aus der sie stammt (die Datei, wie
+sie aus dem Praxisarchiv kam, vor jeder Umwandlung). Sie steht klein und vollständig (64 Zeichen) in einer Fußzeile am
+unteren Rand, nicht im diagonalen Wasserzeichen: „Original SHA-256: <64 Zeichen> · Dokument j von m, Seite k von l“.
+Zweck: Jede Seite lässt sich gegen das Original im Archiv prüfen (Herkunft und Unverfälschtheit des Inhalts). Das
+Wasserzeichen mit Vorgangsnummer kennzeichnet dagegen die **Ausgabe**; beides zusammen: welche Ausgabe, aus welchem
+Original. Die Prüfsumme des Originals ist für jede Ausgabe desselben Dokuments gleich und verrät nichts über den Inhalt.
+johm vermerkt je Vorgang zusätzlich die Prüfsummen der Originale (neben der SHA-256 jedes ausgegebenen Teils, V17c);
+die Prüfsummen rechnet johm schon beim Holen (J127 (38 i)), künftig vollständig statt der ersten 20 Zeichen.
