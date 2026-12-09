@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 EDITABLE = ("mode", "mailboxes", "calendars", "free_titles", "appointment_types", "doctors", "hold_hours",
-            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "day_blocks", "chat_thinking", "control_weeks", "mail_texts", "rounds", "round_weeks", "round_restart_days",
+            "default_days", "max_days_mfa", "extra_holidays", "forward_recipients", "fachgebiet", "freed_color", "late_color", "double_extras", "visitplan_types", "followup_links", "privacy_url", "pregnancy_from", "pregnancy_to", "medical_reply", "pregnancy_info_url", "pregnancy_info_text", "calendar_copy", "background_minutes", "rules_path", "guidelines_path", "guidelines_max", "day_blocks", "chat_thinking", "control_weeks", "mail_texts", "rounds", "round_weeks", "round_restart_days",
             "visitplan_source", "visitplan_links", "visitplan_ignored", "versand_regeln")
 RASTER = re.compile(r"[^\s:]{1,15}:")
 ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}")
@@ -145,6 +145,12 @@ def validate(cfg):
     rules = cfg.get("rules_path", ".Kollektive/Praxis/Praxis-Regelwerk")
     if not isinstance(rules, str) or len(rules) > 200 or any(ord(ch) < 32 for ch in rules) or ".." in rules.split("/"):
         fail("Regelwerk: Ordner in den Dateien des Kontos, z. B. .Kollektive/Praxis/Praxis-Regelwerk, höchstens 200 Zeichen, ohne „..“.")
+    guides = cfg.get("guidelines_path", ".Kollektive/Praxis/Richtlinien")
+    if not isinstance(guides, str) or len(guides) > 200 or any(ord(ch) < 32 for ch in guides) or ".." in guides.split("/"):
+        fail("Richtlinien: Ordner in den Dateien des Kontos, z. B. .Kollektive/Praxis/Richtlinien, höchstens 200 Zeichen, ohne „..“.")
+    most = cfg.get("guidelines_max", 30000)
+    if type(most) is not int or not 2000 <= most <= 60000:
+        fail("Richtlinien: höchstens 2.000 bis 60.000 Zeichen je Aufruf.")
     link = cfg.get("pregnancy_info_url", "")
     if not isinstance(link, str) or len(link) > 300 or (link and not re.fullmatch(r"https://[^\s<>\"']+", link)):
         fail("Infolink Schwangerschaft: eine Adresse, die mit https:// beginnt, höchstens 300 Zeichen.")

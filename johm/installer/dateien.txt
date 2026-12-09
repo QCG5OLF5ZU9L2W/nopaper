@@ -13,6 +13,7 @@ admin.py
 anhaenge.py
 nachruecker.py
 regelwerk.py
+richtlinien.py
 admin.html
 admin.js
 app.js

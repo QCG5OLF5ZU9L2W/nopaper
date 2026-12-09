@@ -94,10 +94,34 @@ def reply_address(msg):
     return None
 
 
+# J141: Platz für Regelwerk und Richtlinien im ersten Entwurf (Zeichen; mit Mail und Antwort in num_ctx 32768).
+ENTWURF_GESAMT = 60000
+
+
+def guideline_part(subject, body, used):
+    """J141 (7): freigegebene Praxisregeln (J89) und passende Abschnitte freigegebener Richtlinien für den ersten
+    Entwurf; ohne Regelwerk oder Richtlinien leer. Fehler halten den Entwurf nie auf."""
+    part = ""
+    try:
+        import appointments
+        import regelwerk
+        part += regelwerk.prompt_for(appointments.client(), appointments.settings(), subject+" "+body[:4000], internal=False)
+    except Exception as e:
+        print("Regelwerk:", type(e).__name__, flush=True)
+    try:
+        import richtlinien
+        part += richtlinien.prompt_teil(richtlinien.fuer(subject+" "+body[:4000], ENTWURF_GESAMT-used-len(part)), intern=False)
+    except Exception as e:
+        print("Richtlinien:", type(e).__name__, flush=True)
+    return part
+
+
 def model_result(msg, body, rules):
+    system = RULES+"\nPraxiswissen:\n"+rules
+    system += guideline_part(str(msg.get("Subject","")), body, len(system)+len(body))
     payload = {"model":MODEL, "stream":False, "think":False, "format":SCHEMA,
                "options":{"temperature":0.1,"num_ctx":32768,"num_predict":850},
-               "messages":[{"role":"system","content":RULES+"\nPraxiswissen:\n"+rules},
+               "messages":[{"role":"system","content":system},
                            {"role":"user","content":json.dumps({"betreff":str(msg.get("Subject","")),
                             "nachricht":body},ensure_ascii=False)}]}
     req = Request(API+"/api/chat", data=json.dumps(payload).encode(), headers={"Content-Type":"application/json"})

@@ -235,7 +235,11 @@ function renderSystem() {
     el("label", {}, [el("input", {type: "checkbox", checked: s.chat_thinking !== false, on: {change: e => { s.chat_thinking = e.target.checked; changed(); }}}),
       " Denkmodus im Chatfeld (J98; John denkt vor jeder Antwort im Chat nach: versteht mehr, antwortet aber langsamer; Arbeit im Hintergrund immer ohne) ", source("chat_thinking")]),
     el("label", {}, ["Regelwerk der Praxis (J89; Ordner des Kollektivs in den Dateien des Nextcloud-Kontos von John; leer = aus) ",
-      el("input", {type: "text", maxlength: 200, size: 60, value: s.rules_path ?? ".Kollektive/Praxis/Praxis-Regelwerk", on: {input: e => { s.rules_path = e.target.value.trim(); changed(); }}}), source("rules_path")])]);
+      el("input", {type: "text", maxlength: 200, size: 60, value: s.rules_path ?? ".Kollektive/Praxis/Praxis-Regelwerk", on: {input: e => { s.rules_path = e.target.value.trim(); changed(); }}}), source("rules_path")]),
+    el("label", {}, ["Richtlinien im Wortlaut (J141; Ordner mit einer Unterseite je Richtlinie, Readme.md mit Steckbrief und Freigabe; leer = aus) ",
+      el("input", {type: "text", maxlength: 200, size: 60, value: s.guidelines_path ?? ".Kollektive/Praxis/Richtlinien", on: {input: e => { s.guidelines_path = e.target.value.trim(); changed(); }}}), source("guidelines_path")]),
+    el("label", {}, ["Richtlinien: höchstens Zeichen je Aufruf (J141; 2.000–60.000, Vorgabe 30.000) ",
+      el("input", {type: "number", min: 2000, max: 60000, step: 1000, value: s.guidelines_max ?? 30000, on: {input: e => { s.guidelines_max = Number(e.target.value); changed(); }}}), source("guidelines_max")])]);
 }
 function renderWaitlist() {
   return section("Nachrückliste", "Wie John Nachrücker an VisitPlan übergibt. Die Texte der Mails zur Nachrückliste stehen unter Mailvorlagen.", [visitplanField()]);

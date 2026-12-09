@@ -53,6 +53,23 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Anruf-Tab: Terminsuche wie in johm Mail, Button „Termin buchen“** (J140 (8)–(12), 2026-12-09): Wochenansicht nach J20 mit Filtern, Farben, Tooltip und Doppeltermin; Terminart und Tage statt von–bis; Platz anklicken, dann „Termin buchen“; die Wochenansicht wird ein gemeinsamer Baustein für johm Mail und den Anruf-Tab; Termine und Buchen auch auf der gewöhnlichen Archiv-Seite (J140 (13)), Telefon dort aus dem Spiegel. Grundsatz (J140 (14)): Der Anruf-Tab ist die Archiv-Seite mit Automatik; Funktionen gibt es immer auf beiden. Gebaut in 0.10.141.
 - **Richtlinien im Wortlaut** (J141, 2026-12-09): Richtlinien (erste: Mutterschafts-Richtlinie) als Unterseiten im Kollektiv, Freigabe je Richtlinie im Steckbrief; John sucht passende Abschnitte (BM25, Wortteile) und gibt sie ganz mit – im ersten Entwurf, im Chat zur Mail und im Archiv-Chat; Platz nach Bedarf (Archiv-Chat mindestens 6.000, höchstens 30.000 Zeichen), Beleg `[RL …]`; Praxisregel geht vor; der erste Entwurf und der Archiv-Chat bekommen auch das Regelwerk.
 
+## 0.10.142 (2026-12-09)
+
+J141 gebaut. Zwischenspeicher: `/johm/admin` `?v=richtlinien-1`.
+
+- **Richtlinien im Wortlaut (J141):** Neues Modul `richtlinien.py` liest den Ordner `guidelines_path` (Vorgabe
+  `.Kollektive/Praxis/Richtlinien`, leer = aus) im Kollektiv: je Richtlinie ein Unterordner mit `Readme.md` (Steckbrief,
+  „Freigabe der Praxis“) und Seiten in Markdown; „alt“ wird übergangen; nur freigegebene Richtlinien. Seiten im
+  Arbeitsspeicher, `PROPFIND` höchstens einmal je Minute, `GET` nur bei neuem ETag. Zerlegt an Überschriften und
+  Absatzgrenzen (bis 4.000 Zeichen), Marke wie `Mu-RL § 2 Abs. 9–11b` mit Fassung. Suche BM25 mit Wortteilen.
+- **Wo:** erster Entwurf beim Eingang (`mail.py`, jetzt auch mit dem Regelwerk), Chat zur Mail und Antwortvorschlag
+  (`desk.py`, freier Platz bis zur Grenze von 44.000 Zeichen), Archiv-Chat (Regelwerk und Richtlinien, mindestens 6.000
+  Zeichen, Vorrang bei einer reinen Richtlinienfrage, Kartei-Wörter ordnen nach; Beleg `[RL …]` bzw. `[SS-02]`).
+  Höchstens `guidelines_max` Zeichen (Vorgabe 30.000, `/admin`). In Antworten an Patientinnen keine Marken.
+- **Protokoll:** „Richtlinien: n Richtlinien · m freigegeben · k Abschnitte“ und je Aufruf „Richtlinien: n Abschnitte ·
+  z Zeichen“; nie Frage oder Inhalt. Fehler beim Lesen nur als Fehlerart; der Aufruf läuft dann ohne Richtlinien.
+- Installation und Prüfung: `richtlinien.py` in `dateien.txt` und `fuss.sh`.
+
 ## 0.10.141 (2026-12-09)
 
 J140 (8)–(14) gebaut. Zwischenspeicher: Archiv-Seite `?v=archiv-34`, johm Mail `?v=runden-8`.

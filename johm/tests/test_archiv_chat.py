@@ -237,6 +237,39 @@ class Route(unittest.TestCase):
         self.rufen("chat_leeren", patient="99001")
         self.assertNotIn("99001", self.s.chats)
 
+    def test_regelwerk_und_richtlinien_im_chat(self):
+        """J141: Regeln und Richtlinien gehen mit; passt ein Dokument, bekommen die Auszüge Platz, sonst haben die
+        Richtlinien Vorrang; alles zusammen bleibt unter GESAMT; Abschnitte immer ganz."""
+        stueck = lambda n, laenge: {"marke": f"MU-RL § {n}", "fassung": "01.01.2026", "text": "R" * laenge}
+        rl = [stueck(2, 9000), stueck(3, 9000), stueck(4, 9000)]
+        gefragt = []
+        alt = (archiv_chat.richtlinien_fuer, archiv_chat.regeln_fuer)
+        self.addCleanup(lambda: (setattr(archiv_chat, "richtlinien_fuer", alt[0]), setattr(archiv_chat, "regeln_fuer", alt[1])))
+        archiv_chat.richtlinien_fuer = lambda frage, extra="": gefragt.append(extra) or list(rl)
+        archiv_chat.regeln_fuer = lambda frage: "[SS-02] Vorsorge: alle 4 Wochen (Quelle: Mu-RL; freigegeben: Dr. A)"
+        self.rufen(patient="99001", frage="Was steht zu Kalium?")
+        inhalt = self.gesehen[0][1][-1]["content"]
+        self.assertIn("REGELWERK DER PRAXIS (freigegebene Regeln):\n[SS-02]", inhalt)
+        self.assertIn("RICHTLINIEN (Wortlaut, je Abschnitt Marke und Fassung):\n[RL MU-RL § 2] (Fassung: 01.01.2026)", inhalt)
+        self.assertLess(inhalt.index("RICHTLINIEN"), inhalt.index("FRAGE DER MFA"))
+        self.assertIn("[RL Mu-RL § 2 Abs. 9]", self.gesehen[0][1][0]["content"])                  # Anweisung kennt die Marke
+        self.assertEqual(len(gefragt), 2)                                               # zweiter Lauf mit Kartei-Wörtern
+        summe = sum(len(b["content"]) for b in self.gesehen[0][1][1:])
+        self.assertLessEqual(summe, archiv_chat.GESAMT + 2000)
+        self.assertEqual(inhalt.count("R" * 9000), inhalt.count("[RL MU-RL"))           # Abschnitte nur ganz
+        # Reine Richtlinienfrage (kein Wort in den Dokumenten): Auszüge nur ihr Mindestmaß, Richtlinien Vorrang.
+        self.rufen(patient="99001", frage="Wann ist das Glukose-Screening vorgesehen?")
+        inhalt2 = self.gesehen[1][1][-1]["content"]
+        self.assertEqual(inhalt2.count("[RL MU-RL"), 3)
+        auszuege = inhalt2.split("AUSZÜGE:\n", 1)[1].split("\n\nREGELWERK", 1)[0]
+        self.assertLessEqual(len(auszuege), archiv_chat.DOKS_MIN + 200)
+        # Ohne Richtlinien und Regeln bleibt alles wie vorher.
+        archiv_chat.richtlinien_fuer = lambda frage, extra="": []
+        archiv_chat.regeln_fuer = lambda frage: ""
+        self.rufen(patient="99001", frage="Was steht zu Kalium?")
+        self.assertNotIn("RICHTLINIEN (Wortlaut", self.gesehen[2][1][-1]["content"])
+        self.assertNotIn("REGELWERK DER PRAXIS", self.gesehen[2][1][-1]["content"])
+
     def test_texterkennung_laeuft_noch(self):
         self.s.holen["99001"] = {"fertig": True, "seiten": 5, "erkannt": 2}
         self.assertTrue(self.rufen(patient="99001", frage="Kalium?").zeilen[0]["erkennung"])

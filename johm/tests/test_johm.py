@@ -1059,6 +1059,110 @@ class Kalender(unittest.TestCase):
         self.assertEqual(gefragt[3:], ["PROPFIND"])
         self.assertEqual(R.prompt_for(dav, {"rules_path": ""}, "egal"), "")       # aus
 
+    def test_richtlinien_im_wortlaut(self):
+        # J141: Unterseite je Richtlinie mit Steckbrief; nur freigegebene; Abschnitte ganz, nach Wortgewicht; Ordner „alt“
+        # wird übergangen; neu gelesen nur bei neuem ETag; Protokoll nur Zahlen.
+        import richtlinien as RL
+        RL._ordner.clear(); RL._stand.update(geprueft={}, pfad="", stuecke=[], richtlinien=[], df={}, laenge=1.0)
+        readme = ("# Muster-Richtlinie\n\n| Steckbrief | |\n|---|---|\n| Kurzname | MU-RL |\n| Fassung | 01.01.2026 |\n"
+                  "| Themen | Schwangerschaft |\n| Freigabe der Praxis | {frei} |\n")
+        haupt = ("# Muster-Richtlinie – Text\n\n## § 2 Vorsorge\n\n(9) Ultraschall-Screening 8 + 0 bis 11 + 6 SSW.\n\n"
+                 "(11) Screening auf Schwangerschaftsdiabetes zwischen 24 + 0 und 27 + 6 SSW.\n\n"
+                 "## § 7 Wochenbett\n\n(1) Eine Untersuchung in der ersten Woche nach der Geburt.\n")
+        dateien = {"MU": {"Readme.md": readme.format(frei="Dr. Muster, 10.12.2026"), "01 Text.md": haupt},
+                   "ZWEI": {"Readme.md": readme.replace("MU-RL", "ZW-RL").format(frei="offen"), "01 Text.md": haupt},
+                   "alt": {"Readme.md": readme.format(frei="ja"), "01 Text.md": haupt}}
+        etag = {"wert": '"1"'}
+        gefragt = []
+        basis = "/remote.php/dav/files/john/.Kollektive/Praxis/Richtlinien/"
+
+        def antwort(eintraege, selbst):
+            zeilen = "".join(f"<d:response><d:href>{h}</d:href><d:propstat><d:prop><d:getetag>{etag['wert']}</d:getetag>"
+                             f"<d:resourcetype>{'<d:collection/>' if o else ''}</d:resourcetype></d:prop></d:propstat></d:response>"
+                             for h, o in eintraege)
+            return (f'<d:multistatus xmlns:d="DAV:"><d:response><d:href>{selbst}</d:href></d:response>{zeilen}</d:multistatus>').encode(), {}
+
+        def anfrage(methode, url, body=None, headers=None):
+            pfad = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+            gefragt.append(methode)
+            if methode == "PROPFIND" and pfad == basis:
+                return antwort([(basis + n + "/", True) for n in dateien], basis)
+            if methode == "PROPFIND":
+                ordner = pfad[len(basis):].strip("/")
+                return antwort([(basis + ordner + "/" + urllib.parse.quote(n), False) for n in dateien[ordner]], pfad)
+            ordner, name = pfad[len(basis):].split("/", 1)
+            return dateien[ordner][name].encode(), {}
+
+        dav = types.SimpleNamespace(base="https://nc.example.org", cfg={"username": "john"}, request=anfrage)
+        aus = io.StringIO()
+        with contextlib.redirect_stdout(aus):
+            st = RL.fuer("Wann ist das Screening auf Schwangerschaftsdiabetes?", 30000, dav=dav, cfg={})
+        self.assertEqual(RL.status()["namen"], ["MU-RL", "ZW-RL"])                   # „alt“ übergangen
+        self.assertEqual((RL.status()["freigegeben"], {s["marke"] for s in st}), (1, {"MU-RL § 2 Abs. 9–11"}))
+        self.assertIn("24 + 0 und 27 + 6 SSW", RL.block(st))
+        self.assertIn("[RL MU-RL § 2 Abs. 9–11] (Fassung: 01.01.2026)", RL.block(st))
+        self.assertIn("2 Richtlinien · 1 freigegeben · 2 Abschnitte", aus.getvalue())
+        self.assertIn("Richtlinien: 1 Abschnitte", aus.getvalue())
+        self.assertNotIn("Screening", aus.getvalue())                                   # keine Inhalte im Protokoll
+        self.assertNotIn("Wann", aus.getvalue())
+        # Wortteile zählen; Wörter, die nirgends stehen, ergeben nichts; zu wenig Platz ergibt nichts.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual([s["marke"] for s in RL.fuer("diabetes?", 30000, dav=dav, cfg={})], ["MU-RL § 2 Abs. 9–11"])
+            self.assertEqual(RL.fuer("Wann kommt das Labor?", 30000, dav=dav, cfg={}), [])
+            self.assertEqual(RL.fuer("diabetes", 2500, dav=dav, cfg={}), [])                   # unter MIN_SONST
+            self.assertEqual(RL.fuer("diabetes", 30000, dav=dav, cfg={"guidelines_path": ""}), [])   # aus
+        # Innerhalb einer Minute kein PROPFIND; danach nur Ordner prüfen, GET nur bei neuem ETag.
+        vorher = len(gefragt)
+        with contextlib.redirect_stdout(io.StringIO()):
+            RL.fuer("Wochenbett", 30000, dav=dav, cfg={})
+        self.assertEqual(len(gefragt), vorher)
+        RL._stand["geprueft"].clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual([s["marke"] for s in RL.fuer("Wochenbett", 30000, dav=dav, cfg={})], ["MU-RL § 7 Abs. 1"])
+        self.assertNotIn("GET", gefragt[vorher:])
+        # Ganze Abschnitte: was nicht ganz passt, fällt weg (kuerzen); Satz für die Patientin ohne Marken-Regel.
+        self.assertEqual(RL.kuerzen(st, 10), [])
+        self.assertIn("ohne Marken", RL.prompt_teil(st, intern=False))
+        self.assertIn("Dazu finde ich nichts in den Richtlinien", RL.prompt_teil(st))
+        self.assertEqual(RL.prompt_teil([]), "")
+        # Lange Abschnitte werden an Absatzgrenzen geteilt, nie über STUECK hinaus (außer ein einzelner Block).
+        lang = "## § 3 Lang\n\n" + "\n\n".join(f"({i}) " + "Wort " * 300 for i in range(1, 8))
+        teile = RL.zerlegen(lang, "MU-RL", "x")
+        self.assertGreater(len(teile), 1)
+        self.assertTrue(all(len(t["text"]) <= RL.STUECK + 100 for t in teile))
+        self.assertEqual(teile[0]["marke"], "MU-RL § 3 Abs. 1–2")
+
+    def test_richtlinien_im_ersten_entwurf(self):
+        # J141 (7): der erste Entwurf (mail.py) bekommt Regelwerk und Richtlinien; Fehler halten ihn nicht auf.
+        import ast
+        quelle = (ROOT / "quelle" / "mail.py").read_text(encoding="utf-8")
+        baum = ast.parse(quelle)
+        teile = [n for n in baum.body if (isinstance(n, ast.FunctionDef) and n.name == "guideline_part")
+                 or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "ENTWURF_GESAMT")]
+        raum = {}
+        exec(compile(ast.Module(body=teile, type_ignores=[]), "mail.py", "exec"), raum)
+        gesehen = []
+        stueck = {"marke": "MU-RL § 2 Abs. 11", "fassung": "01.01.2026", "text": "Wortlaut"}
+        alt = {k: sys.modules.get(k) for k in ("richtlinien", "regelwerk")}
+        self.addCleanup(lambda: [sys.modules.__setitem__(k, v) if v else sys.modules.pop(k, None) for k, v in alt.items()])
+        import richtlinien as RL
+        client = A.client
+        A.client = lambda: None
+        self.addCleanup(setattr, A, "client", client)
+        sys.modules["richtlinien"] = types.SimpleNamespace(
+            fuer=lambda frage, platz: gesehen.append(platz) or [stueck], prompt_teil=RL.prompt_teil)
+        sys.modules["regelwerk"] = types.SimpleNamespace(prompt_for=lambda *a, **k: "\nRegelwerk der Praxis: [SS-02] …")
+        teil = raum["guideline_part"]("Termin", "Wann ist der Zuckertest?", 1000)
+        self.assertIn("[SS-02]", teil)
+        self.assertIn("RICHTLINIEN", teil)
+        self.assertIn("ohne Marken", teil)                                           # Antwort an die Patientin
+        self.assertEqual(gesehen, [raum["ENTWURF_GESAMT"] - 1000 - len("\nRegelwerk der Praxis: [SS-02] …")])
+        sys.modules["richtlinien"] = types.SimpleNamespace(fuer=lambda *a: 1 / 0, prompt_teil=RL.prompt_teil)
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            self.assertEqual(raum["guideline_part"]("", "x", 0), "\nRegelwerk der Praxis: [SS-02] …")
+        self.assertIn("Richtlinien: ZeroDivisionError", aus.getvalue())
+        self.assertIn("guideline_part(str(msg.get(\"Subject\",\"\")), body", quelle)
+
     def test_zwei_postfaecher_verdraengen_sich_nicht(self):
         # 0.10.32: verschiedene Suchzeiträume (zwei Postfächer) luden denselben Kalender immer wieder neu.
         C.drop_copy()
