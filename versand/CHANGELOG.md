@@ -13,6 +13,8 @@ Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `A
 
 ## Entschieden, nicht gebaut
 
+- **V17 entschieden (2026-12-09):** Passwort der PDF je Sendung per SMS, nur PDF (Originale nur auf ausdrücklichen
+  Wunsch, anderer Weg), Teile zu höchstens 50 MB mit Nummer („Teil i von n“), dieselbe Vorgangsnummer.
 - **Eine verschlüsselte PDF statt ZIP (V17, 2026-12-09):** alle Dokumente in einer PDF (öffnet auf jedem Gerät
   direkt), AES-256 mit Passwort, kein PDF/A; diagonales, ganz leichtes Wasserzeichen mit Praxis, Datum, Person und
   Vorgangsnummer; johm vermerkt die SHA-256 der Ausgabe. Offen: Passwort (Vorschlag Dokumenten-Passwort je Person bei der
