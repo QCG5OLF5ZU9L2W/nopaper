@@ -19,6 +19,7 @@ from aiohttp import web
 import archiv
 import archiv_chat
 import archiv_kartei
+import richtlinien
 import anruf
 import versand
 
@@ -1157,11 +1158,26 @@ async def chat(req):
     wahl = archiv_kartei.einstellung()
     liste = archiv_chat.dokument_liste(s, archiv_chat.dokumente_der_person(s, pid))
     kartei_platz, belegt = platz(frage, verlauf, liste)
+    # J141: Regelwerk und Richtlinien. Passt eine Richtlinie, bekommt sie mindestens MIN_ARCHIV Zeichen (vorab von den
+    # Auszügen abgezogen, nie von der Kartei); passt kein Dokument zur Frage, haben die Richtlinien Vorrang.
+    regeln = await asyncio.to_thread(archiv_chat.regeln_fuer, frage)
+    belegt += len(regeln)
+    rl = await asyncio.to_thread(archiv_chat.richtlinien_fuer, frage)
+    reserve = min(richtlinien.MIN_ARCHIV, sum(len(x["text"]) + len(x["marke"]) + 40 for x in rl)) if rl else 0
+    vorrang = bool(rl) and not archiv_chat.wort_treffer(s, pid, frage)
+    kartei_platz = max(0, min(kartei_platz, archiv_chat.GESAMT - belegt - archiv_chat.DOKS_MIN - reserve))
     kartei_text, info = archiv_kartei.kontext(kartei_, kartei_platz, wahl["diagnosen"], wahl["knapp"])
-    doks, auszuege = archiv_chat.auswahl(s, pid, frage, seiten=seiten, zeichen=max(
-        archiv_chat.DOKS_MIN, min(archiv_chat.ZEICHEN_GESAMT, archiv_chat.GESAMT - belegt - len(kartei_text))))
+    if rl:
+        rl = await asyncio.to_thread(archiv_chat.richtlinien_fuer, frage, kartei_text[:richtlinien.KARTEI_WOERTER])
+    doks_zeichen = archiv_chat.DOKS_MIN if vorrang else max(
+        archiv_chat.DOKS_MIN, min(archiv_chat.ZEICHEN_GESAMT, archiv_chat.GESAMT - belegt - len(kartei_text) - reserve))
+    doks, auszuege = archiv_chat.auswahl(s, pid, frage, seiten=seiten, zeichen=doks_zeichen)
+    rl = richtlinien.kuerzen(rl, max(reserve, archiv_chat.GESAMT - belegt - len(kartei_text)
+                                     - sum(len(a["text"]) for a in auszuege)))
+    if rl:
+        richtlinien.melden(rl)
     botschaften = archiv_chat.nachrichten(s, pid, frage, doks, auszuege, verlauf, kartei_text,
-                                          archiv_kartei.stand_text(kartei_))
+                                          archiv_kartei.stand_text(kartei_), regeln, richtlinien.block(rl))
     stand = s.holen.get(pid) or {}
     erkennung = not stand.get("fertig") or stand.get("erkannt", 0) < stand.get("seiten", 0)
     res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store",

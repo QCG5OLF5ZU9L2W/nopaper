@@ -74,7 +74,7 @@ PYTHONPATH="$tmp:$base" /usr/bin/python3 -c 'import desk;desk.make_app()'
 if [[ $mode == --check ]]; then echo "Leseprüfung erfolgreich. Kalenderkonfiguration: $cfg"; exit 0; fi
 release="$target/$(sha256sum "$0" | cut -c1-24)"
 install -d -o root -g root -m 0755 "$target" "$release" "$(dirname "$drop")"
-for file in lesehilfe.json reading.py wording.py mail.py appointments.py caldav_slots.py desk.py outbound.py admin.py anhaenge.py nachruecker.py regelwerk.py stamm.py archiv.py archiv_web.py versand.py archiv_chat.py archiv_kartei.py anruf.py anruf_termine.py archiv.html archiv.js zeitleiste.js wochen.js archiv.css app.js index.html admin.html admin.js style.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
+for file in lesehilfe.json reading.py wording.py mail.py appointments.py caldav_slots.py desk.py outbound.py admin.py anhaenge.py nachruecker.py regelwerk.py richtlinien.py stamm.py archiv.py archiv_web.py versand.py archiv_chat.py archiv_kartei.py anruf.py anruf_termine.py archiv.html archiv.js zeitleiste.js wochen.js archiv.css app.js index.html admin.html admin.js style.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
 # Johp-Testseite (johp/AGENTS.md P3, P4).
 for file in johp.py johp_web.py johp_stamm.py johp.html johp.js johp.css; do install -m 0644 "$tmp/$file" "$release/$file"; done
 # J40: which commit of main this release comes from.
@@ -90,7 +90,7 @@ import sys
 from pathlib import Path
 release, base = sys.argv[1:]
 sys.path[:0] = [release, base]
-for name in ("reading.py","wording.py","mail.py","desk.py", "appointments.py", "caldav_slots.py", "outbound.py", "admin.py", "anhaenge.py", "nachruecker.py", "regelwerk.py", "stamm.py", "archiv.py", "archiv_web.py", "versand.py", "archiv_chat.py", "archiv_kartei.py", "anruf.py", "anruf_termine.py", "archiv.html", "archiv.js", "zeitleiste.js", "wochen.js", "archiv.css", "index.html", "admin.html", "admin.js", "style.css", "app.js"):
+for name in ("reading.py","wording.py","mail.py","desk.py", "appointments.py", "caldav_slots.py", "outbound.py", "admin.py", "anhaenge.py", "nachruecker.py", "regelwerk.py", "richtlinien.py", "stamm.py", "archiv.py", "archiv_web.py", "versand.py", "archiv_chat.py", "archiv_kartei.py", "anruf.py", "anruf_termine.py", "archiv.html", "archiv.js", "zeitleiste.js", "wochen.js", "archiv.css", "index.html", "admin.html", "admin.js", "style.css", "app.js"):
     (Path(release) / name).read_bytes()
 for name in ("johp.py", "johp_web.py", "johp_stamm.py", "johp.html", "johp.js", "johp.css"):
     (Path(release) / name).read_bytes()

@@ -555,6 +555,12 @@ def discuss(item,p):
     material=json.dumps({"betreff":ctx["subject"],"original":ctx["original"][:8000] if fax else ctx["original"],"pdf_anhaenge":fax,"entwurf":draft},ensure_ascii=False)
     if sum(len(h["content"]) for h in history)+len(material)+len(prompt)+len(instruction)>44000:
         raise ValueError("Vorgang zu lang. Bitte Rückfragen kürzen oder den Vorgang neu öffnen.")
+    # J141: passende Abschnitte freigegebener Richtlinien im freien Platz bis zur Grenze des Aufrufs.
+    try:
+        import richtlinien
+        frei=44000-(sum(len(h["content"]) for h in history)+len(material)+len(prompt)+len(instruction))
+        prompt+=richtlinien.prompt_teil(richtlinien.fuer(instruction+" "+ctx.get("subject",""),frei),intern=not patient_reply)
+    except Exception as e:print("Richtlinien:",type(e).__name__,flush=True)
     msgs=[{"role":"system","content":prompt},{"role":"user","content":material},*history,{"role":"user","content":instruction}]
     # J98: the answer in the chat field is thought through (setting chat_thinking); only the answer itself is shown.
     try:result=appointments.chat_call({"model":MODEL,"messages":msgs,"stream":False,"options":{"temperature":0.15,"num_ctx":32768}},
