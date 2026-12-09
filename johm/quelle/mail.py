@@ -110,7 +110,9 @@ def guideline_part(subject, body, used):
         print("Regelwerk:", type(e).__name__, flush=True)
     try:
         import richtlinien
-        part += richtlinien.prompt_teil(richtlinien.fuer(subject+" "+body[:4000], ENTWURF_GESAMT-used-len(part)), intern=False)
+        st = richtlinien.fuer(subject+" "+body[:4000], ENTWURF_GESAMT-used-len(part))
+        # J143 (1): nichts gefunden -> ausdrücklich sagen, statt den Block wegzulassen.
+        part += richtlinien.prompt_teil(st, intern=False) if st else "\nWISSEN DER PRAXIS UND RICHTLINIEN: "+richtlinien.NICHTS
     except Exception as e:
         print("Wissen:", type(e).__name__, flush=True)
     return part

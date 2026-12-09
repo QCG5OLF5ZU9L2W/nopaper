@@ -263,12 +263,37 @@ class Route(unittest.TestCase):
         self.assertEqual(inhalt2.count("[RL MU-RL"), 3)
         auszuege = inhalt2.split("AUSZÜGE:\n", 1)[1].split("\n\nREGELWERK", 1)[0]
         self.assertLessEqual(len(auszuege), archiv_chat.DOKS_MIN + 200)
-        # Ohne Richtlinien und Regeln bleibt alles wie vorher.
+        # J143 (1): ohne Treffer steht ausdrücklich „nichts gefunden“ da, kein Regelwerk.
         archiv_chat.richtlinien_fuer = lambda frage, extra="": []
         archiv_chat.regeln_fuer = lambda frage: ""
         self.rufen(patient="99001", frage="Was steht zu Kalium?")
-        self.assertNotIn("WISSEN DER PRAXIS (Seiten", self.gesehen[2][1][-1]["content"])
+        self.assertIn("WISSEN DER PRAXIS (Seiten der Praxis und Richtlinien, je Abschnitt mit Beleg):\n(zu dieser Frage nichts gefunden",
+                      self.gesehen[2][1][-1]["content"])
         self.assertNotIn("REGELWERK DER PRAXIS", self.gesehen[2][1][-1]["content"])
+
+    def test_belege_als_link_und_pruefung(self):
+        """J143 (2), (3), (6): Links für gelieferte Belege im Start; unbelegte Fachaussage und fremder Beleg bekommen
+        einen Hinweis als letzten Text; im Verlauf der Sitzung steht nur die Antwort selbst."""
+        stueck = {"marke": "MU-RL § 2 Abs. 8", "fassung": "01.01.2026", "text": "Abstand vier Wochen.",
+                  "beleg": "RL MU-RL § 2 Abs. 8", "link": "https://nc.example.org/f/4711"}
+        alt = (archiv_chat.richtlinien_fuer, archiv_chat.regeln_fuer, archiv_chat.strom)
+        self.addCleanup(lambda: (setattr(archiv_chat, "richtlinien_fuer", alt[0]), setattr(archiv_chat, "regeln_fuer", alt[1])))
+        archiv_chat.richtlinien_fuer = lambda frage, extra="": [dict(stueck)]
+        archiv_chat.regeln_fuer = lambda frage: ""
+
+        def strom(api, modell, botschaften):
+            self.gesehen.append((modell, botschaften))
+            yield "Im Abstand von vier Wochen [RL MU-RL § 2].\n\nIn den letzten Wochen alle 2 Wochen.\n\nSiehe [RL MU-RL § 9]."
+        archiv_chat.strom = strom
+        r = self.rufen(patient="99001", frage="Wie oft Vorsorge?")
+        self.assertEqual(r.zeilen[0]["wissen"], {"RL MU-RL § 2 Abs. 8": "https://nc.example.org/f/4711"})
+        texte = [z["t"] for z in r.zeilen if z["art"] == "text"]
+        self.assertEqual(len(texte), 2)
+        self.assertIn("⚠ Prüfung durch John: 1 Aussage(n)", texte[1])
+        self.assertIn("[RL MU-RL § 9]", texte[1])                                    # nicht geliefert
+        self.assertNotIn("⚠", self.s.chats["99001"][-1][1])                          # Verlauf ohne Hinweis
+        self.assertEqual(r.zeilen[-1]["art"], "ende")
+
 
     def test_texterkennung_laeuft_noch(self):
         self.s.holen["99001"] = {"fertig": True, "seiten": 5, "erkannt": 2}
