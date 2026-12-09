@@ -319,6 +319,20 @@ systemctl daemon-reload && systemctl restart ollama
 
 In der Spalte PROCESSOR von `ollama ps` steht dann im besten Fall „100% GPU“; ob eine oder zwei Karten belegt sind, zeigt `nvidia-smi`.
 
+**Nachtrag 2026-12-09 (E83 (4)):** Auf dem Rechner von John bleiben zwei Modelle gleichzeitig geladen – das Chatmodell
+(`qwen3.8:27b`, etwa 19 GB) und NuExtract für johp und die Prüfung der Zuordnung vor dem Versenden (etwa 4,6 GB). Qwen
+liegt mit 32768 Token ohnehin auf beiden Karten; mit nur einem geladenen Modell lädt Ollama bei jedem Wechsel neu. In
+`30-gpu.conf` deshalb:
+
+```bash
+sed -i 's/^Environment="OLLAMA_MAX_LOADED_MODELS=1"$/Environment="OLLAMA_MAX_LOADED_MODELS=2"/' /etc/systemd/system/ollama.service.d/30-gpu.conf
+systemctl daemon-reload && systemctl restart ollama
+```
+
+`install.sh` schreibt in `10-nopaper.conf` weiter den Wert 1; `30-gpu.conf` wird danach gelesen und gilt. Steht der Wert
+auch in `override.conf`, gewinnt diese Datei – dort ebenfalls anpassen oder entfernen. Während einer Prüfung zeigt
+`ollama ps` dann beide Modelle.
+
 ## Rechnungspositionen für die Warenwirtschaft
 
 Standardmäßig liest nopaper nur die Kopfdaten einer Rechnung. Mit
