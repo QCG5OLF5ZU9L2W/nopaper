@@ -1228,7 +1228,7 @@ async def chat(req):
     text = "".join(antwort).strip()
     # J143 (2), (3): Prüfung im Code – unbelegte Fachaussagen und nicht gelieferte Belege bekommen einen Hinweis.
     if text and not fehler:
-        warnung = richtlinien.warnung(*richtlinien.pruefen(text, [x.get("beleg") or "RL " + x["marke"] for x in rl], ids))
+        warnung = richtlinien.warnung(*richtlinien.pruefen(text, list(richtlinien.formen(rl)), ids))
         if warnung:
             try:
                 await zeile({"art": "text", "t": warnung})

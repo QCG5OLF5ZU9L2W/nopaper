@@ -583,7 +583,7 @@ def discuss(item,p):
         try:
             import richtlinien
             ids=richtlinien.regel_ids(regel_teil)
-            text=text.rstrip()+richtlinien.warnung(*richtlinien.pruefen(text,[x.get("beleg") or "RL "+x["marke"] for x in stuecke],ids))
+            text=text.rstrip()+richtlinien.warnung(*richtlinien.pruefen(text,list(richtlinien.formen(stuecke)),ids))
             links=richtlinien.links(stuecke,ids)
         except Exception as e:print("Wissen:",type(e).__name__,flush=True)
     return {"text":bounded(text,8000,"Antwort von John"),"patientReply":bool(patient_reply),"links":links}

@@ -286,7 +286,8 @@ class Route(unittest.TestCase):
             yield "Im Abstand von vier Wochen [RL MU-RL § 2].\n\nIn den letzten Wochen alle 2 Wochen.\n\nSiehe [RL MU-RL § 9]."
         archiv_chat.strom = strom
         r = self.rufen(patient="99001", frage="Wie oft Vorsorge?")
-        self.assertEqual(r.zeilen[0]["wissen"], {"RL MU-RL § 2 Abs. 8": "https://nc.example.org/f/4711"})
+        self.assertEqual(r.zeilen[0]["wissen"], {"RL MU-RL § 2 Abs. 8": "https://nc.example.org/f/4711",
+                                                  "RL MU-RL § 2": "https://nc.example.org/f/4711"})
         texte = [z["t"] for z in r.zeilen if z["art"] == "text"]
         self.assertEqual(len(texte), 2)
         self.assertIn("⚠ Prüfung durch John: 1 Aussage(n)", texte[1])
