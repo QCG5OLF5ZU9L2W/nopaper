@@ -128,7 +128,7 @@ async def guard(req, handler, identity, allowed, hosts):
     except ValueError:
         res = web.json_response({"fehler": "Ungültige Anfrage."}, status=400)
     except Exception as e:
-        print("Archiv: Seite " + type(e).__name__, flush=True)
+        print("Archiv: Seite " + type(e).__name__ + " " + _stelle(e), flush=True)   # J130 (43): Datei und Zeile
         res = web.json_response({"fehler": "Interner Fehler. Bitte erneut versuchen."}, status=500)
     if not res.prepared:
         res.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
@@ -785,6 +785,18 @@ async def versenden(req):
                               "griff": teile[0]["griff"], "bis": teile[0]["bis"]})
 
 
+def _stelle(e):
+    """Datei und Zeile, an der eine Ausnahme entstand (letzter Rahmen mit eigenem Code), ohne Inhalte."""
+    import os
+    import traceback
+    rahmen = traceback.extract_tb(e.__traceback__)
+    eigene = [r for r in rahmen if "/johm" in r.filename or "quelle" in r.filename] or rahmen
+    if not eigene:
+        return ""
+    r = eigene[-1]
+    return f"{os.path.basename(r.filename)}:{r.lineno}"
+
+
 async def versand_zuordnung(req):
     """J130 (35)–(40): auf Wunsch die Person in den Dokumenten lesen (wie johp, nur im RAM) und mit dem Spiegel
     vergleichen; je Aufruf die Dokumente der übergebenen Kennungen (die Seite schickt eines nach dem anderen)."""
@@ -814,7 +826,12 @@ async def versand_zuordnung(req):
                     datei.write_bytes(pdf)
                     _n, _t, _q, _a, barcode, _h, leser = johp.lesen(datei, Path(ordner), "ablage")
                 return {"barcode": barcode, "leser": leser}
-            car = await asyncio.to_thread(lesen)
+            try:
+                car = await asyncio.to_thread(lesen)
+            except Exception as e:                       # J130 (43): ein Dokument, kein interner Fehler
+                versand.protokoll("zuordnung lesen", 0, beginn=None, code=type(e).__name__ + " " + _stelle(e))
+                out.append({"kennungen": ks, "ergebnis": "keine", "stufe": "lesen_fehlgeschlagen"})
+                continue
         bewertung = versand.zuordnung_bewerten(car, ident)
         del car
         out.append({"kennungen": ks, **bewertung})

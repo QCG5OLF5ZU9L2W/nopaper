@@ -517,6 +517,33 @@ class Versenden(unittest.TestCase):
             self.assertNotIn(name, log.getvalue())                                # Protokoll nur Anzahlen
         self.assertEqual(self.hoch, [])                                           # Prüfen versendet nichts
 
+    def test_lesefehler_ist_keine_person_und_kein_interner_fehler(self):
+        """J130 (43), (43a): z. B. DecompressionBombError – ein Dokument „keine Person lesbar“, Stelle im Protokoll."""
+        import johp
+        alt = (johp.lesen, versand.identitaet)
+        self.addCleanup(lambda: (setattr(johp, "lesen", alt[0]), setattr(versand, "identitaet", alt[1])))
+        versand.identitaet = lambda pid: {"nachname": "Groß", "vorname": "Jürgen", "geburtsdatum": "1970-01-02"}
+
+        class DecompressionBombError(Exception):
+            pass
+
+        def lesen(datei, arbeit, schema="ablage", heute=None):
+            raise DecompressionBombError("Image size (500000000 pixels) exceeds limit")
+        johp.lesen = lesen
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            r = koerper(asyncio.run(self.w.versand_zuordnung(Anfrage({"sitzung": self.s.sid, "patient": "99001", "dateien": ["A" * 20]}))))
+        self.assertEqual(r["dokumente"][0], {"kennungen": ["A" * 20], "ergebnis": "keine", "stufe": "lesen_fehlgeschlagen"})
+        self.assertRegex(log.getvalue(), r"zuordnung lesen 0 .* DecompressionBombError test_versand\.py:\d+")
+        self.assertNotIn("500000000", log.getvalue())                         # nur Art und Stelle, kein Text
+
+    def test_ansehen_aus_dem_dialog(self):
+        """J130 (41)."""
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        self.assertIn("gross(d, false, auswahl, true)", js)
+        self.assertIn("wahl.hidden = g.nurAnsehen;", js)
+        self.assertIn("if (g && !g.nurAnsehen) { umschalten(g.d)", js)
+        self.assertIn("gross(nachbar, schritt < 0, g.liste, g.nurAnsehen)", js)
+
     def test_seite_zuordnung_freiwillig(self):
         html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
         js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
@@ -630,6 +657,19 @@ class ZuordnungBewerten(unittest.TestCase):
         self.assertEqual(versand.zuordnung_bewerten({"leser": _leser("Groß", "Jürgen", "1970-01-02")}, None)["ergebnis"], "keine")
         for x in ("Muster", "Erika"):                                     # bei „keine“ nie etwas Gelesenes
             self.assertNotIn(x, json.dumps(versand.zuordnung_bewerten({"leser": _leser("Muster", "Erika", "1984-03-12", False)}, self.ICH)))
+
+    def test_rufname_aus_mehreren_vornamen(self):
+        """J130 (42)."""
+        self.assertTrue(versand.vornamen_passen("Maria", "Anna Maria Luise"))
+        self.assertTrue(versand.vornamen_passen("Anna-Maria", "Anna Maria"))
+        self.assertTrue(versand.vornamen_passen("Anna Maria Luise", "Maria"))          # Dokument nennt mehr
+        self.assertTrue(versand.vornamen_passen("JÜRGEN", "Juergen"))
+        self.assertFalse(versand.vornamen_passen("Marie", "Anna Maria"))
+        self.assertFalse(versand.vornamen_passen("Anna Petra", "Anna Maria"))        # weder Teil noch Obermenge
+        self.assertFalse(versand.vornamen_passen("", "Anna"))
+        ident = {"nachname": "Groß", "vorname": "Anna Maria Luise", "geburtsdatum": "1970-01-02"}
+        self.assertEqual(versand.zuordnung_bewerten({"leser": _leser("Groß", "Maria", "02.01.1970")}, ident)["ergebnis"], "passt")
+        self.assertEqual(versand.zuordnung_bewerten({"leser": _leser("Groß", "Maria", "03.01.1970")}, ident)["ergebnis"], "passt_nicht")
 
     def test_identitaet_aus_dem_spiegel(self):
         class Cursor:

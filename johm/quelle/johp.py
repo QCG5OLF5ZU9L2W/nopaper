@@ -532,6 +532,15 @@ def barcode_modul():
 BARCODE_STUFEN = (300, 400, 600)  # Befund 2026-12-03: 5 von 214 Barcodes erst mit 400/600 dpi oder anderer Binarisierung
 
 
+def seiten_groesse(pdf, n):
+    """Breite und Höhe der Seite n in Punkten (pdfinfo), None wenn unbekannt."""
+    if not programm("pdfinfo"):
+        return None
+    out = subprocess.run(["pdfinfo", "-f", str(n), "-l", str(n), str(pdf)], capture_output=True, text=True, timeout=60).stdout
+    m = re.search(r"^Page\s+(?:\d+\s+)?size:\s+([\d.]+) x ([\d.]+)", out, re.M)
+    return (float(m[1]), float(m[2])) if m else None
+
+
 def barcode_lesen(pdf, arbeit, seiten, heute=None):
     """P11: sucht PDF417 auf den ersten zwei Seiten, in Stufen: 300, 400, 600 dpi, je mit lokaler und
     globaler Binarisierung von zxing; Schluss beim ersten lesbaren Code. (Angaben oder None, Hinweis oder None)."""
@@ -541,9 +550,14 @@ def barcode_lesen(pdf, arbeit, seiten, heute=None):
     zx, image = modul
     binarisierung = [getattr(getattr(zx, "Binarizer", None), n, None) for n in ("LocalAverage", "GlobalHistogram")]
     binarisierung = [x for x in binarisierung if x is not None] or [None]
+    grenze = getattr(image, "MAX_IMAGE_PIXELS", None)
+    masse = {n: seiten_groesse(pdf, n) for n in range(1, min(seiten, 2) + 1)}
     for dpi in BARCODE_STUFEN:
         hinweis = None
         for n in range(1, min(seiten, 2) + 1):
+            # J130 (43a): Stufen, deren Bild über der Grenze von Pillow läge, auslassen (Grenze bleibt)
+            if grenze and masse.get(n) and masse[n][0] / 72 * dpi * masse[n][1] / 72 * dpi > grenze:
+                continue
             ziel = arbeit / f"barcode{n}"
             subprocess.run(["pdftoppm", "-gray", "-r", str(dpi), "-f", str(n), "-l", str(n), "-singlefile",
                             str(pdf), str(ziel)], capture_output=True, timeout=180, check=True)
@@ -1020,7 +1034,7 @@ def lesen(pdf, arbeit, schema="ablage", heute=None):
         bilder = bilder + [ausschnitt]
     try:
         barcode, barcode_hinweis = barcode_lesen(pdf, arbeit, seiten, heute)
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except Exception:          # J130 (43a): ein Fehler beim Barcode hält das Lesen nicht an
         barcode, barcode_hinweis = None, "BARCODE_FEHLER"
     leser = {}
     for key, lies in LESER.items():

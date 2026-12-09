@@ -614,10 +614,11 @@ function seitenVon(d) {
   return out;
 }
 
-function gross(d, ende) {
-  const liste = sichtbar();
+function gross(d, ende, liste, nurAnsehen) {
+  // J130 (41): aus dem Versand-Dialog mit der Auswahl als Liste und ohne „Zum Versand“
+  liste = liste || sichtbar();
   const seiten = seitenVon(d);
-  S.gross = { d, liste, seiten, i: ende ? seiten.length - 1 : 0, zoom: 1 };
+  S.gross = { d, liste, seiten, i: ende ? seiten.length - 1 : 0, zoom: 1, nurAnsehen: !!nurAnsehen };
   lupeWeg();
   if (!$("gross").open) $("gross").showModal();
   grossZeigen();
@@ -643,6 +644,7 @@ function grossZeigen() {
   $("gross-seite").textContent = (g.seiten.length > 1 ? "Seite " + (g.i + 1) + " von " + g.seiten.length : "")
     + (g.liste.length > 1 && pos >= 0 ? (g.seiten.length > 1 ? " · " : "") + "Dokument " + (pos + 1) + " von " + g.liste.length : "");
   const wahl = $("gross-wahl");
+  wahl.hidden = g.nurAnsehen;
   wahl.textContent = S.sel.has(g.d.schluessel) ? "✓ Zum Versand gewählt" : "Zum Versand";
   wahl.setAttribute("aria-pressed", String(S.sel.has(g.d.schluessel)));
   $("zone-links").hidden = g.i === 0 && !grossNachbar(-1);
@@ -659,7 +661,7 @@ function grossBlaettern(schritt) {
   const i = g.i + schritt;
   if (i >= 0 && i < g.seiten.length) { g.i = i; grossZeigen(); return; }
   const nachbar = grossNachbar(schritt);          // (38 g): nach der letzten Seite das nächste Dokument
-  if (nachbar) gross(nachbar, schritt < 0);
+  if (nachbar) gross(nachbar, schritt < 0, g.liste, g.nurAnsehen);
 }
 
 function zoomSetzen() {
@@ -671,7 +673,7 @@ function zoomSetzen() {
 
 function grossWahl() {
   const g = S.gross;
-  if (g) { umschalten(g.d); grossZeigen(); }
+  if (g && !g.nurAnsehen) { umschalten(g.d); grossZeigen(); }
 }
 
 // ------------------------------------------------------------ Vergrößerung beim Überfahren (J127 (47))
@@ -1056,8 +1058,11 @@ function versandOeffnen() {
   S.vdZuordnung = new Map(); S.vdZoNr = (S.vdZoNr || 0) + 1;   // J130 (35): Ergebnis der freiwilligen Prüfung je Dokument
   $("vd-zuordnung").disabled = false; $("vd-zo-status").textContent = "freiwillig – Versenden geht auch ohne";
   liste.replaceChildren(el("li", {}, el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : ""))));
-  for (const d of S.sel.values()) liste.append(el("li", { "data-schluessel": d.schluessel },
-    d.datum_text + " · " + d.art + " · " + titel(d) + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : ""),
+  const auswahl = [...S.sel.values()];
+  for (const d of auswahl) liste.append(el("li", { "data-schluessel": d.schluessel },
+    d.datum_text + " · " + d.art + " · " + titel(d) + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : "") + " · ",
+    // J130 (41): Vorschau über dem Dialog, Blättern durch die Auswahl, nichts geht verloren
+    el("button", { type: "button", class: "vd-ansehen", onclick: () => gross(d, false, auswahl, true) }, "ansehen"),
     el("span", { class: "vd-zo" })));
   $("versand-dlg").showModal();
   versandPruefen();
@@ -1082,7 +1087,8 @@ function zuordnungZeigen(d) {
   if (z.laeuft) { platz.replaceChildren(" · wird geprüft …"); return; }
   if (z.fehler) { platz.replaceChildren(" · Prüfung nicht möglich: " + z.fehler); return; }
   if (z.ergebnis === "passt") { li.classList.add("zo-passt"); platz.replaceChildren(" · ✓ passt zur Person"); return; }
-  if (z.ergebnis === "keine") { li.classList.add("zo-keine"); platz.replaceChildren(" · keine Person lesbar"); return; }
+  if (z.ergebnis === "keine") { li.classList.add("zo-keine");
+    platz.replaceChildren(" · keine Person lesbar" + (z.stufe === "lesen_fehlgeschlagen" ? " (Lesen fehlgeschlagen)" : "")); return; }
   li.classList.add("zo-nicht");
   const g = z.gelesen || {};
   const haken = el("input", { type: "checkbox", onchange: (e) => { z.trotzdem = e.target.checked; versandPruefen(); } });

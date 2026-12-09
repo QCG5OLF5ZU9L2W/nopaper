@@ -962,5 +962,47 @@ class Einbindung(unittest.TestCase):
                 self.assertNotIn(wort, zeile)
 
 
+
+
+class BarcodeOhneAbbruch(unittest.TestCase):
+    """J130 (43a): zu große Seiten bei hoher Auflösung auslassen; jeder Barcode-Fehler nur „kein Barcode“."""
+
+    def test_stufen_ueber_der_grenze_ausgelassen(self):
+        alt = (johp.barcode_modul, johp.seiten_groesse, johp.programm, johp.subprocess.run)
+        self.addCleanup(lambda: (setattr(johp, "barcode_modul", alt[0]), setattr(johp, "seiten_groesse", alt[1]),
+                                 setattr(johp, "programm", alt[2]), setattr(johp.subprocess, "run", alt[3])))
+        bild = types.SimpleNamespace(MAX_IMAGE_PIXELS=150_000_000)
+        johp.barcode_modul = lambda: (types.SimpleNamespace(BarcodeFormat=types.SimpleNamespace(PDF417=1)), bild)
+        johp.programm = lambda n: "/usr/bin/" + n
+        johp.seiten_groesse = lambda pdf, n: (2384.0, 3370.0)                 # A0: 300 dpi 139 Mio. Pixel (unter 150), 400 dpi 248 Mio. (darüber)
+        aufrufe = []
+        johp.subprocess.run = lambda *a, **k: aufrufe.append(a[0]) or (_ for _ in ()).throw(OSError("gerendert"))
+        with self.assertRaises(OSError):
+            johp.barcode_lesen(Path("/x.pdf"), Path("/tmp"), 1)                # 300 dpi liegt knapp darunter und wird versucht
+        self.assertEqual([c[c.index("-r") + 1] for c in aufrufe], ["300"])
+        aufrufe.clear()
+        johp.seiten_groesse = lambda pdf, n: (5000.0, 5000.0)                 # über der Grenze schon bei 300 dpi
+        self.assertEqual(johp.barcode_lesen(Path("/x.pdf"), Path("/tmp"), 1), (None, None))
+        self.assertEqual(aufrufe, [])
+
+    def test_fehler_beim_barcode_haelt_lesen_nicht_an(self):
+        alt = (johp.barcode_lesen, johp.LESER, johp.text_lesen, johp.bilder_lesen, johp.ausschnitt_lesen, johp.seitenzahl)
+        self.addCleanup(lambda: [setattr(johp, n, v) for n, v in zip(
+            ("barcode_lesen", "LESER", "text_lesen", "bilder_lesen", "ausschnitt_lesen", "seitenzahl"), alt)])
+
+        class DecompressionBombError(Exception):
+            pass
+
+        def bombe(*a, **k):
+            raise DecompressionBombError("zu groß")
+        johp.barcode_lesen = bombe
+        johp.text_lesen = lambda pdf, arbeit: ("", "pdf-text")
+        johp.bilder_lesen = lambda pdf, arbeit, seiten: []
+        johp.ausschnitt_lesen = lambda pdf, arbeit: None
+        johp.seitenzahl = lambda pdf: 1
+        johp.LESER = {}
+        _s, _t, _q, _a, barcode, hinweis, leser = johp.lesen(Path("/x.pdf"), Path("/tmp"))
+        self.assertEqual((barcode, hinweis, leser), (None, "BARCODE_FEHLER", {}))
+
 if __name__ == "__main__":
     unittest.main()
