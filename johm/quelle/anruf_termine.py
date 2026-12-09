@@ -32,20 +32,24 @@ def kontakt(pid):
         with conn.cursor() as q:
             q.execute(versand.SQL_PERSON, (pid,))
             zeilen = q.fetchall()
-        nummern = []
+        nummern, anzeige = [], ""
         try:
             with conn.cursor() as q:
-                q.execute("SELECT nummer FROM telefon WHERE patid_ext = %s", (pid,))
-                nummern = [re.sub(r"\D", "", str(z[0] or "")) for z in q.fetchall()]
+                q.execute("SELECT nummer, typ FROM telefon WHERE patid_ext = %s", (pid,))
+                reihe = sorted(q.fetchall(), key=lambda z: {"mobil": 0, "festnetz": 1}.get(str(z[1] or "").casefold(), 2))
+                nummern = [re.sub(r"\D", "", str(z[0] or "")) for z in reihe]
+                # J140 (13): Vorbelegung auf der Archiv-Seite – eine Mobilnummer vor dem Festnetz, nie ein Fax.
+                anzeige = next((str(z[0]).strip() for z in reihe if str(z[1] or "").casefold() != "fax"
+                                and len(re.sub(r"\D", "", str(z[0] or ""))) >= 6), "")
         except Exception as e:
             protokoll("telefon nicht lesbar", code=type(e).__name__)
     finally:
         conn.close()
     if not zeilen:
-        return {"vorname": "", "nachname": "", "email": "", "telefon": [], "anrede": ""}
+        return {"vorname": "", "nachname": "", "email": "", "telefon": [], "anrede": "", "nummer": ""}
     titel, vorname, vorsatz, nachname, mail = (str(x or "").strip() for x in zeilen[0])
     return {"vorname": vorname, "nachname": " ".join(x for x in (vorsatz, nachname) if x), "email": mail,
-            "telefon": [n for n in nummern if len(n) >= 6],
+            "telefon": [n for n in nummern if len(n) >= 6], "nummer": anzeige,
             "anrede": " ".join(x for x in (titel, vorname, vorsatz, nachname) if x)}
 
 
@@ -119,7 +123,7 @@ def vorhandene(pid, dav=None, jetzt=None, k=None):
             continue
         liste.append(eintrag)
     protokoll("vorhandene", len(sicher), beginn)
-    return {"sicher": sicher, "vielleicht": vielleicht[:8], "monate": 6, "email": k.get("email", "")}
+    return {"sicher": sicher, "vielleicht": vielleicht[:8], "monate": 6, "email": k.get("email", ""), "telefon": k.get("nummer", "")}
 
 
 def arten(cfg):
@@ -131,18 +135,26 @@ def arten(cfg):
     return out
 
 
-def plaetze(art, arzt, von, bis, doppelt=False, dav=None):
-    """J140 (2): freie Plätze im Zeitraum (höchstens 62 Tage), nach Art und Behandler; Doppeltermin als zwei
-    zusammenhängende Plätze im selben Kalender."""
+def zeitraum(cfg):
+    """J140 (10): Vorgabe und Obergrenze der Suche in Tagen, wie in johm Mail (J77)."""
+    hoch = int(cfg.get("max_days_mfa") or 60)
+    return min(int(cfg.get("default_days") or 28), hoch), hoch
+
+
+def plaetze(art, tage, doppelt=False, dav=None, heute=None, arzt=""):
+    """J140 (2), (8)–(10): freie Plätze ab heute für so viele Tage (höchstens die Obergrenze aus /admin), nach
+    Terminart; Doppeltermin als zwei zusammenhängende Plätze im selben Kalender. Jeder Platz im Format der
+    Wochenansicht von johm Mail (J20), mit Farbe (J29) und Raster (J50)."""
     beginn = time.monotonic()
     dav = dav or appointments.client()
     cfg = dav.cfg
+    vorgabe, hoch = zeitraum(cfg)
     try:
-        erster, letzter = dt.date.fromisoformat(str(von)), dt.date.fromisoformat(str(bis))
-    except ValueError:
-        raise ValueError("Zeitraum als JJJJ-MM-TT angeben.") from None
-    if not 0 <= (letzter - erster).days <= 62:
-        raise ValueError("Zeitraum höchstens 62 Tage, „bis“ nicht vor „von“.")
+        tage = vorgabe if tage in (None, "") else int(tage)
+    except (TypeError, ValueError):
+        raise ValueError("Tage als Zahl angeben.") from None
+    if not 1 <= tage <= hoch:
+        raise ValueError(f"Tage zwischen 1 und {hoch} (Obergrenze in /admin).")
     erlaubt = None
     for a in arten(cfg):
         if art and (a["key"] == art or a["label"].casefold() == str(art).casefold()):
@@ -152,8 +164,9 @@ def plaetze(art, arzt, von, bis, doppelt=False, dav=None):
     namen = [d["name"] for d in appointments.doctors(cfg)]
     if arzt and arzt not in namen:
         raise ValueError("Behandler unbekannt.")
+    erster = heute or dt.datetime.now(dav.zone).date()
     jetzt = time.time()
-    frei = [s for s in dav.scan(instant(erster, dav.zone), instant(letzter + dt.timedelta(days=1), dav.zone)) if s["start"] > jetzt]
+    frei = [s for s in dav.scan(instant(erster, dav.zone), instant(erster + dt.timedelta(days=tage + 1), dav.zone)) if s["start"] > jetzt]
     behandler = lambda s: appointments.doctor_of(cfg, s["title"], s["label"]) or s["label"]
     passt = lambda s: (erlaubt is None or s["title"].rstrip(":").casefold() in erlaubt) and (not arzt or behandler(s) == arzt)
     nach_beginn = {}
@@ -165,18 +178,26 @@ def plaetze(art, arzt, von, bis, doppelt=False, dav=None):
             continue
         zweiter = None
         if doppelt:
-            zweiter = next((t for t in nach_beginn.get((s.get("cal"), s["end"]), []) if t["id"] != s["id"]), None)
+            zweiter = next((t for t in nach_beginn.get((s.get("cal"), s["end"]), []) if t["id"] != s["id"]
+                            and t["title"] == s["title"] and behandler(t) == behandler(s)), None)
             if not zweiter:
                 continue
         a = dt.datetime.fromtimestamp(s["start"], dav.zone)
-        b = dt.datetime.fromtimestamp((zweiter or s)["end"], dav.zone)
-        out.append({"id": s["id"] + ("+" + zweiter["id"] if zweiter else ""), "start": s["start"],
-                    "tag": f"{TAGE[a.weekday()]} {a:%d.%m.%Y}", "zeit": f"{a:%H:%M}", "bis": f"{b:%H:%M}",
-                    "behandler": behandler(s), "raster": s["title"].rstrip(":"), "doppelt": bool(zweiter)})
-        if len(out) >= 300:
+        ende = (zweiter or s)["end"]
+        b = dt.datetime.fromtimestamp(ende, dav.zone)
+        woche = a.isocalendar()
+        arzt_s = behandler(s)
+        raster = appointments.raster_label(cfg, s["title"])
+        out.append({"id": s["id"] + ("+" + zweiter["id"] if zweiter else ""), "start": s["start"], "double": bool(zweiter),
+                    "label": f"{TAGE[a.weekday()]} {a:%d.%m.%Y %H:%M}" + (f"–{b:%H:%M} · Doppeltermin" if zweiter else "") + f" · {arzt_s}",
+                    "minutes": (ende - s["start"]) // 60, "doctor": arzt_s, "raster": raster,
+                    "date": a.date().isoformat(), "day": f"{TAGE[a.weekday()]} {a:%d.%m.}", "time": f"{a:%H:%M}",
+                    "weekday": a.isoweekday(), "pm": a.hour >= 12, "kw": woche[1], "week": f"{woche[0]}-{woche[1]:02d}",
+                    "color": s.get("color", "")})
+        if len(out) >= 400:          # wie J20
             break
     protokoll("plaetze", len(out), beginn)
-    return {"plaetze": out}
+    return {"plaetze": out, "tage": tage}
 
 
 def buchen(pid, kennung, start, telefon="", email="", grund="", dav=None, jetzt=None):

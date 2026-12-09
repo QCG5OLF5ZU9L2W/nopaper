@@ -986,7 +986,7 @@ def initial_mail_list():
 
 async def page(req):
     name=req.match_info.get("name","")
-    if name not in ("","app.js","style.css"):raise web.HTTPNotFound()
+    if name not in ("","app.js","wochen.js","style.css"):raise web.HTTPNotFound()
     if not name and boxes.current.get():
         content=(ROOT/"index.html").read_text().replace("Mail-Entwürfe</span>",html.escape(boxes.current.get()["config"]["sender"])+"</span>")
         try:
@@ -996,7 +996,7 @@ async def page(req):
             markup,status="","Postfachliste konnte nicht geladen werden. Bitte auf Aktualisieren klicken."
         content=content.replace("<!--mail-status-->",status).replace("<!--mail-rows-->",markup)
         return web.Response(text=content,content_type="text/html")
-    if name=="app.js":
+    if name in ("app.js","wochen.js"):   # J140 (12): wochen.js teilt die Wochenansicht mit der Archiv-Seite
         return web.Response(body=(ROOT/name).read_bytes(),content_type="application/javascript",charset="utf-8")
     return web.FileResponse(ROOT/(name or "index.html"))
 

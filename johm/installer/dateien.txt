@@ -35,4 +35,5 @@ anruf_termine.py
 archiv.html
 archiv.js
 zeitleiste.js
+wochen.js
 archiv.css
