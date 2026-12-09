@@ -966,7 +966,10 @@ class DAV:
                     # J72: the e-mail of the booked person (VisitPlan template or the line John writes).
                     mail=vp_fields(ev.get("DESCRIPTION","")).get("email","") if is_vp(ev) else next((l.split(":",1)[1].strip() for l in str(ev.get("DESCRIPTION","")).splitlines() if re.match(r"\s*E-Mail:",l)),"")
                     rid=instant(ev.decoded("RECURRENCE-ID"),self.zone) if "RECURRENCE-ID" in ev else None
-                    rows.append(dict(start=a,end=b,title=title,calendar=entry["label"],raster=not entry.get("blocks_only"),path=name,href=href,rid=rid,email=str(mail).strip().casefold()))
+                    # J140: the phone number of the entry, digits only, to find a caller's appointments.
+                    phone=vp_fields(ev.get("DESCRIPTION","")).get("telefon","") if is_vp(ev) else next((l.split(":",1)[1].strip() for l in str(ev.get("DESCRIPTION","")).splitlines() if re.match(r"\s*Telefon:",l)),"")
+                    rows.append(dict(start=a,end=b,title=title,calendar=entry["label"],raster=not entry.get("blocks_only"),path=name,href=href,rid=rid,email=str(mail).strip().casefold(),
+                                     phone=re.sub(r"\D","",str(phone))))
         for r in rows:
             # Free means: an untouched raster entry such as "Termin:" that no block note covers.
             r["free"]=bool(r["raster"] and re.fullmatch(r"[^\s:]{1,12}:",r["title"]) and not self.closed(r["start"]) and not any(r["start"]<b and a<r["end"] for a,b in blocked))

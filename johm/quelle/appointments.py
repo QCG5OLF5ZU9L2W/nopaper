@@ -4435,7 +4435,7 @@ def ai_block(words):
     footer=ai_text(words,"ai_local")+"\n"+ai_text(words,"ai_basis")+("\n"+ai_text(words,"ai_privacy").format(url=url) if url else "")
     return ai_text(words,"ai_note"),footer,url
 
-def ack(cfg,password,recipient,mid,lines,words,links=None):
+def ack(cfg,password,recipient,mid,lines,words,links=None,attachments=()):
     """A mail John sends without a click of staff. It always ends with the AI note before the closing (J43).
     links: (line, [(label, mailto)]) pairs; the plain part keeps the lines, the HTML part adds the links under them (J54)."""
     msg=EmailMessage(policy=policy.SMTP)
@@ -4457,6 +4457,8 @@ def ack(cfg,password,recipient,mid,lines,words,links=None):
         small=block(footer)
         if url:small=small.replace(e(url),'<a href="'+e(url,quote=True)+'">'+e(url)+"</a>",1)
         msg.add_alternative("<html><body><p>"+block(words["hello"])+"</p>"+"".join(body)+"<p>"+block(note)+"</p><p>"+block(words["bye"])+'</p><p style="font-size:smaller">'+small+"</p></body></html>",subtype="html")
+    # J140 (4 b): a calendar file for the patient's own calendar.
+    for data,maintype,subtype,filename in attachments:msg.add_attachment(data,maintype=maintype,subtype=subtype,filename=filename)
     with contextlib.closing(smtplib.SMTP(cfg.get("smtp_host") or cfg["host"],587,timeout=30)) as smtp:
         smtp.starttls(context=ssl.create_default_context())
         smtp.login(cfg["username"],password)

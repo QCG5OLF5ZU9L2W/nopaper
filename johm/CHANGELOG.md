@@ -48,7 +48,27 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 - **Lesen der Terminwünsche: Platz, Protokoll, Vorbehalt** (J139, 2026-12-09): Antwortgrenze 3.000 statt 1.100 Token (eine Verlegung mit vier Wunschtagen brauchte 1.125); Grund eines Fehlschlags im Protokoll (`ABGESCHNITTEN`, `KEIN_JSON`, `FORM`); „vielleicht“ & Co. sind nur im Satz der Absage ein Vorbehalt, echte Bedingungen im ganzen Text.
-- **Anruf-Tab: Termine der Person, Buchen am Telefon, Bestätigung per Mail** (J140, 2026-12-09): kommende Termine der nächsten sechs Monate beim Annehmen; „Termin suchen“ mit gesetzter Person, direkt buchen; Bestätigung per Mail an die Adresse aus dem Spiegel (MFA kann ändern), mit Absage-Link (Antwort nach J31) und ICS-Anhang. SMS erst mit eigenem Gateway.
+- **Anruf-Tab: Termine der Person, Buchen am Telefon, Bestätigung per Mail** (J140, 2026-12-09): kommende Termine der nächsten sechs Monate beim Annehmen; „Termin suchen“ mit gesetzter Person, direkt buchen; Bestätigung per Mail an die Adresse aus dem Spiegel (MFA kann ändern), mit Absage-Link (Antwort nach J31) und ICS-Anhang. SMS erst mit eigenem Gateway. Gebaut in 0.10.137.
+
+## 0.10.137 (2026-12-09)
+
+J140 gebaut. Zwischenspeicher der Archiv-Seite: `?v=archiv-31`.
+
+- **Anruf-Tab: Termine der Person (J140 (1)):** Ist eine Person gewählt, zeigt der Tab unter dem Band ihre Termine der
+  nächsten sechs Monate aus allen Kalendern von John – sicher über vollen Namen (jede Reihenfolge), Mailadresse oder
+  Telefonnummer (letzte acht Ziffern), „vielleicht“ nur über den Nachnamen, höchstens acht. Die Hälften eines
+  Doppeltermins stehen als ein Termin da. Ohne Termin: „Kein Termin in den nächsten 6 Monaten“ mit letztem Besuch.
+- **Termin suchen und buchen (J140 (2)):** Terminart, Behandler, Zeitraum (höchstens 62 Tage), Doppeltermin mit Grund;
+  freie Plätze wie im Kalender, ein Doppeltermin nur als zwei zusammenhängende Plätze im selben Kalender. Buchen setzt
+  den Namen nach J137 aus dem Spiegel, das Telefon des Anrufs (änderbar) und die Mailadresse; nie ein halber
+  Doppeltermin. Nur im Livebetrieb.
+- **Bestätigung per Mail (J140 (3), (4)):** an die Adresse aus dem Spiegel, die MFA kann sie ändern oder die Bestätigung
+  mündlich geben; Text wie die Buchungsbestätigung (Vorlagen aus `/admin`), Absage- und Verlegungslink, Anhang
+  `termin.ics` nur mit Zeit, Ort und „Termin in der Praxis“ (ohne Art und Behandler). Ablage in „Gesendet“; Antworten
+  findet John über den Code wie bei J31/J54.
+- Neues Modul `anruf_termine.py`; Routen `termine_vorhandene`, `termine_auswahl`, `termine_plaetze`, `termine_buchen`,
+  `termine_bestaetigen`. Kalenderzeilen tragen jetzt die Telefonnummer (nur Ziffern); `ack` nimmt Anhänge.
+  Protokoll nur Anzahl, Dauer und Codes. Tests: `johm/tests/test_anruf_termine.py`.
 
 ## 0.10.136 (2026-12-09)
 

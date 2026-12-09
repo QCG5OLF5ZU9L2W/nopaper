@@ -165,7 +165,8 @@ function waehlen(p) {
   if (neu) { S.akte = null; S.akteFilter = { bereich: null, spalte: null }; akteLeeren(); if (S.ansicht === "akte") akteLaden(); }   // J135
   if (!S.personen.some((x) => x.pid === p.pid)) S.personen.push(p);   // (38 h)
   zeigePersonen();
-  laden();
+  const geladen = laden();
+  if (ANRUF.an && neu) Promise.resolve(geladen).then(() => { if (S.person && S.person.pid === p.pid) termineLaden(p); });   // J140
 }
 
 function zeigePersonen() {
@@ -958,9 +959,119 @@ function anrufLeeren(grund) {
   $("bereich").hidden = true;
   $("gewaehlt").textContent = "Noch keine Person gewählt.";
   $("anruf-wahl").hidden = true; anrufBand(null);
+  $("anruf-termine").hidden = true; $("anruf-termine").replaceChildren();   // J140
   ANRUF.geleert = true;
   anrufLeerText(grund);
   sitzungAnlegen().catch(() => { /* beim nächsten Aufruf */ });
+}
+
+// ------------------------------------------------------------ J140: Termine im Anruf-Tab
+
+const TERMINE = { auswahl: null, gebucht: null };
+
+function datumIn(tage) {
+  const d = new Date(Date.now() + tage * 86400000);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function terminZeile(t) {
+  return el("li", {}, t.tag + " " + t.zeit + "–" + t.bis + " · " + (t.raster || "Termin") + " · " + t.behandler + (t.doppelt ? " · Doppeltermin" : "") + " ",
+    t.link ? el("a", { href: t.link, target: "_blank", rel: "noopener" }, "im Kalender") : "");
+}
+
+async function termineLaden(p, nurListe) {
+  const box = $("anruf-termine");
+  box.hidden = false;
+  // Die Liste steht oben in einem eigenen Teil; Suche, Buchung und Bestätigung darunter bleiben beim Neuladen stehen.
+  let liste = box.querySelector(".termine-liste");
+  if (!liste || !nurListe) { liste = el("div", { class: "termine-liste" }); box.replaceChildren(liste); }
+  liste.replaceChildren(el("p", { class: "dezent" }, "Termine werden gesucht …"));
+  let d;
+  try { d = await rufen("termine_vorhandene", { patient: p.pid }); }
+  catch (e) { liste.replaceChildren(el("p", { class: "fehler" }, "Termine: " + e.message), sucheKnopf(p)); return; }
+  if (!S.person || S.person.pid !== p.pid) return;
+  const teile = [el("h3", {}, "Termine in den nächsten " + d.monate + " Monaten")];
+  if (d.sicher.length) teile.push(el("ul", {}, d.sicher.map(terminZeile)));
+  else teile.push(el("p", {}, "Kein Termin in den nächsten " + d.monate + " Monaten" + (p.besuch ? " · letzter Besuch " + p.besuch : "") + "."));
+  if (d.vielleicht.length) teile.push(el("p", { class: "vielleicht" }, "Vielleicht (nur der Nachname passt – bitte prüfen):"), el("ul", { class: "vielleicht" }, d.vielleicht.map(terminZeile)));
+  TERMINE.email = d.email || "";
+  if (!box.querySelector(".suche")) teile.push(sucheKnopf(p));
+  liste.replaceChildren(...teile);
+}
+
+function sucheKnopf(p) {
+  return el("div", { class: "zeile" }, el("button", { type: "button", onclick: () => sucheZeigen(p) }, "Termin suchen"));
+}
+
+async function sucheZeigen(p) {
+  const box = $("anruf-termine");
+  if (!TERMINE.auswahl) {
+    try { TERMINE.auswahl = await rufen("termine_auswahl", {}); } catch (e) { box.append(el("p", { class: "fehler" }, e.message)); return; }
+  }
+  const art = el("select", { "aria-label": "Terminart" }, el("option", { value: "" }, "alle Arten"), TERMINE.auswahl.arten.map((a) => el("option", { value: a.key }, a.label)));
+  const arzt = el("select", { "aria-label": "Behandler" }, el("option", { value: "" }, "alle Behandler"), TERMINE.auswahl.behandler.map((n) => el("option", { value: n }, n)));
+  const von = el("input", { type: "date", value: datumIn(0), "aria-label": "von" });
+  const bis = el("input", { type: "date", value: datumIn(28), "aria-label": "bis" });
+  const doppelt = el("input", { type: "checkbox" });
+  const grund = el("input", { type: "text", maxlength: "60", placeholder: "z. B. Zusatzuntersuchung", "aria-label": "Grund des Doppeltermins", hidden: true });
+  doppelt.addEventListener("change", () => { grund.hidden = !doppelt.checked; });
+  const ergebnis = el("div", {});
+  const form = el("div", { class: "suche" },
+    el("div", { class: "zeile" }, art, arzt, "von", von, "bis", bis),
+    el("div", { class: "zeile" }, el("label", { title: "Zwei Plätze direkt hintereinander beim selben Behandler" }, doppelt, " Doppeltermin"),
+      el("label", {}, grund),
+      el("button", { type: "button", onclick: () => plaetzeSuchen() }, "Suchen")),
+    ergebnis);
+  async function plaetzeSuchen() {
+    ergebnis.replaceChildren(el("p", { class: "dezent" }, "Freie Plätze werden gesucht …"));
+    let d;
+    try { d = await rufen("termine_plaetze", { art: art.value, arzt: arzt.value, von: von.value, bis: bis.value, doppelt: doppelt.checked }); }
+    catch (e) { ergebnis.replaceChildren(el("p", { class: "fehler" }, e.message)); return; }
+    if (!d.plaetze.length) { ergebnis.replaceChildren(el("p", {}, doppelt.checked ? "Kein Doppeltermin frei im Zeitraum." : "Kein freier Platz im Zeitraum.")); return; }
+    const knoepfe = d.plaetze.map((x) => el("button", { type: "button", "aria-pressed": "false", title: x.raster + " · " + x.behandler,
+      onclick: (ev) => { knoepfe.forEach((k) => k.setAttribute("aria-pressed", "false")); ev.currentTarget.setAttribute("aria-pressed", "true"); buchenZeigen(p, x, grund.value, ergebnis); } },
+      x.tag + " " + x.zeit + "–" + x.bis + " · " + x.behandler + (x.doppelt ? " · Doppeltermin" : "")));
+    ergebnis.replaceChildren(el("div", { class: "plaetze" }, knoepfe));
+  }
+  box.querySelector(".suche")?.remove();
+  box.querySelectorAll(".termine-liste .zeile").forEach((z) => z.remove());   // der Knopf „Termin suchen“ hat seine Arbeit getan
+  box.append(form);
+}
+
+function buchenZeigen(p, x, grund, ergebnis) {
+  ergebnis.querySelector(".buchen")?.remove();
+  const nummer = (ANRUF.letzt && ANRUF.letzt.nummer) || "";
+  const tel = el("input", { type: "tel", value: nummer, "aria-label": "Telefon", placeholder: "Telefon" });
+  const mail = el("input", { type: "email", value: TERMINE.email || "", "aria-label": "E-Mail", placeholder: "E-Mail" });
+  const meldung = el("p", {});
+  const knopf = el("button", { type: "button" }, "Buchen");
+  knopf.addEventListener("click", async function terminBuchen() {
+    knopf.disabled = true; meldung.className = ""; meldung.textContent = "Wird gebucht …";
+    let d;
+    try { d = await rufen("termine_buchen", { patient: p.pid, id: x.id, start: x.start, telefon: tel.value, email: mail.value, grund: x.doppelt ? grund : "" }); }
+    catch (e) { meldung.className = "fehler"; meldung.textContent = e.message; knopf.disabled = false; return; }
+    TERMINE.gebucht = d;
+    meldung.className = "ok"; meldung.textContent = "Gebucht: " + d.text + ".";
+    teil.append(bestaetigungZeigen(d));
+    termineLaden(p, true);
+  });
+  const teil = el("div", { class: "buchen" },
+    el("div", { class: "zeile" }, el("strong", {}, x.tag + " " + x.zeit + "–" + x.bis + " · " + x.behandler), " für " + p.nachname + ", " + p.vorname),
+    el("div", { class: "zeile" }, "Telefon", tel, "E-Mail", mail, knopf), meldung);
+  ergebnis.append(teil);
+}
+
+function bestaetigungZeigen(d) {
+  const an = el("input", { type: "email", value: d.email || "", "aria-label": "Bestätigung an" });
+  const meldung = el("p", {});
+  const knopf = el("button", { type: "button" }, "Bestätigung senden");
+  knopf.addEventListener("click", async function bestaetigungSenden() {
+    if (!an.value.trim()) { meldung.className = "fehler"; meldung.textContent = "Keine Mailadresse – Bestätigung mündlich."; return; }
+    knopf.disabled = true;
+    try { const r = await rufen("termine_bestaetigen", { code: d.code, an: an.value.trim() }); meldung.className = "ok"; meldung.textContent = r.hinweis; }
+    catch (e) { meldung.className = "fehler"; meldung.textContent = e.message; knopf.disabled = false; }
+  });
+  return el("div", { class: "zeile" }, d.email ? "Bestätigung per Mail (mit Absage-Link und Kalenderdatei) an" : "Keine Mailadresse im Spiegel – Bestätigung mündlich, oder Adresse eintragen:", an, knopf, meldung);
 }
 
 function anrufBand(d, text) {
