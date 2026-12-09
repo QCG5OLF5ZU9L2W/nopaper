@@ -48,6 +48,13 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.133 (2026-12-09)
+
+Nur offline geprüft (im Browser mit erfundenen Daten).
+
+- **Vergrößerung beim Überfahren im Versand-Dialog (J130 (44)):** Eine halbe Sekunde über einer Dokumentzeile zeigt
+  die erste Seite groß neben dem Dialog; Esc schließt zuerst nur die Vergrößerung; „ansehen“ bleibt zum Blättern.
+
 ## 0.10.132 (2026-12-09)
 
 Nur offline geprüft.

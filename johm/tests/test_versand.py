@@ -544,6 +544,14 @@ class Versenden(unittest.TestCase):
         self.assertIn("if (g && !g.nurAnsehen) { umschalten(g.d)", js)
         self.assertIn("gross(nachbar, schritt < 0, g.liste, g.nurAnsehen)", js)
 
+    def test_ueberfahren_im_dialog(self):
+        """J130 (44): Vergrößerung über dem Dialog, Esc schließt zuerst nur sie, danach zurück in die Seite."""
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        self.assertIn('lupeAnbinden(li, erste.kennung, $("versand-dlg"))', js)
+        self.assertIn("const ebene = rahmen && rahmen.open ? rahmen : document.body;", js)
+        self.assertIn('if (e.key === "Escape" && !$("lupe").hidden) { e.preventDefault(); e.stopPropagation(); lupeWeg(); }', js)
+        self.assertIn('document.body.append($("lupe"))', js)
+
     def test_seite_zuordnung_freiwillig(self):
         html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
         js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
