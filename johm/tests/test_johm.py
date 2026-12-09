@@ -1161,6 +1161,31 @@ class Kalender(unittest.TestCase):
         self.assertEqual(teile[0]["marke"], "MU-RL § 3 Abs. 1–2")
         self.assertEqual(RL.pfade({}), [".Kollektive/Praxis"])                         # Vorgabe: das Kollektiv „Praxis“
 
+    def test_belege_pruefen_und_verlinken(self):
+        # J143: unbelegte Fachaussagen und fremde Belege; Links nur für Geliefertes; Wortteile und Synonyme in der Suche.
+        import richtlinien as RL
+        antwort = ("Eine reguläre Vorsorge umfasst 14 Termine (Rote Liste).\n\n"
+                   "- monatlich bis zur 28. SSW\n- danach alle 2 Wochen\n\n"
+                   "Laut Regel alle 4 Wochen [SS-02].\n\nKalium 4,1 mmol/l [D1 S2].\n\n"
+                   "Pertussis zu Beginn des dritten Trimenons.\n*Beleg:* [IM-01]\n\nSiehe [RL Mu-RL § 9] und [XX-99].")
+        unbelegt, fremd = RL.pruefen(antwort, ["RL Mu-RL § 2 Abs. 8–11"], ["SS-02", "IM-01"])
+        self.assertEqual(unbelegt, 3)                                               # 14 Termine, monatlich, alle 2 Wochen
+        self.assertEqual(fremd, ["[RL Mu-RL § 9]", "[XX-99]"])
+        self.assertEqual(RL.pruefen("Alle vier Wochen [RL Mu-RL § 2].", ["RL Mu-RL § 2 Abs. 8–11"], []), (0, []))  # gekürzt
+        with contextlib.redirect_stdout(io.StringIO()) as aus:
+            satz = RL.warnung(unbelegt, fremd)
+            self.assertEqual(RL.warnung(0, []), "")
+        self.assertIn("⚠ Prüfung durch John: 3 Aussage(n)", satz)
+        self.assertEqual(aus.getvalue().strip(), "Wissen: BELEG_FEHLT 3 · BELEG_FREMD 2")    # nur Zahlen
+        st = [{"marke": "Mu-RL § 2", "beleg": "RL Mu-RL § 2", "link": "https://nc.example.org/f/12"},
+              {"marke": "Praxis: Woche", "beleg": "Praxis: Woche", "link": ""}]
+        RL._stand["regeln"] = [{"id": "IM-01", "link": "https://nc.example.org/f/34"}, {"id": "SS-02", "link": "https://nc.example.org/f/56"}]
+        self.assertEqual(RL.links(st, RL.regel_ids("[IM-01] Impfung …")),
+                         {"RL Mu-RL § 2": "https://nc.example.org/f/12", "IM-01": "https://nc.example.org/f/34"})
+        RL._stand["vokabel"] = {"vorsorg", "untersuch", "schwanger"}
+        self.assertEqual(RL.teile("vorsorgeuntersuch"), ["vorsorg", "untersuch"])
+        self.assertIn("(zu dieser Frage nichts gefunden", RL.NICHTS)
+
     def test_richtlinien_im_ersten_entwurf(self):
         # J141 (7): der erste Entwurf (mail.py) bekommt Regelwerk und Richtlinien; Fehler halten ihn nicht auf.
         import ast

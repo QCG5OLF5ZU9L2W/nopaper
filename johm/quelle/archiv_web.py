@@ -1176,8 +1176,12 @@ async def chat(req):
                                      - sum(len(a["text"]) for a in auszuege)))
     if rl:
         richtlinien.melden(rl)
+    # J143 (1): nichts gefunden -> ausdrücklich sagen, statt den Block wegzulassen.
     botschaften = archiv_chat.nachrichten(s, pid, frage, doks, auszuege, verlauf, kartei_text,
-                                          archiv_kartei.stand_text(kartei_), regeln, richtlinien.block(rl))
+                                          archiv_kartei.stand_text(kartei_), regeln,
+                                          richtlinien.block(rl) if rl else richtlinien.NICHTS)
+    ids = richtlinien.regel_ids(regeln)
+    belege = richtlinien.links(rl, ids)
     stand = s.holen.get(pid) or {}
     erkennung = not stand.get("fertig") or stand.get("erkannt", 0) < stand.get("seiten", 0)
     res = web.StreamResponse(headers={"Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store",
@@ -1188,7 +1192,7 @@ async def chat(req):
         await res.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
 
     await zeile({"art": "start", "quellen": archiv_chat.quellen(s, doks), "erkennung": erkennung,
-                 "seiten": len(auszuege), "hinweis": archiv_chat.HINWEIS,
+                 "seiten": len(auszuege), "hinweis": archiv_chat.HINWEIS, "wissen": belege,
                  "kartei": {"stand": archiv_kartei.stand_text(kartei_), "eintraege": info["eintraege"],
                             "hinweis": archiv_kartei.hinweis(kartei_, info)}})
     loop = asyncio.get_running_loop()
@@ -1222,6 +1226,14 @@ async def chat(req):
             except (ConnectionResetError, RuntimeError):
                 fehler = "ABGEBROCHEN"
     text = "".join(antwort).strip()
+    # J143 (2), (3): Prüfung im Code – unbelegte Fachaussagen und nicht gelieferte Belege bekommen einen Hinweis.
+    if text and not fehler:
+        warnung = richtlinien.warnung(*richtlinien.pruefen(text, [x.get("beleg") or "RL " + x["marke"] for x in rl], ids))
+        if warnung:
+            try:
+                await zeile({"art": "text", "t": warnung})
+            except (ConnectionResetError, RuntimeError):
+                pass
     if fehler and fehler != "ABGEBROCHEN":
         try:
             await zeile({"art": "fehler", "text": "John ist gerade nicht erreichbar (Modell). Bitte gleich noch einmal fragen."})

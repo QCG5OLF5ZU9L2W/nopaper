@@ -1431,7 +1431,18 @@ async function paketZeigen(griff) {
 
 // ------------------------------------------------------------ J132: Chat mit John über die Dokumente der Person
 
-const BELEG = new RegExp("\\[(?:D(\\d+)(?:\\s*,?\\s*S\\.?\\s*(\\d+))?|K(\\d+))\\]", "g");   // [D3 S2], [D3], J133: [K12]
+// [D3 S2], [D3], J133: [K12], J143 (6): [RL Mu-RL § 2 Abs. 8], [Praxis: Seite], [SS-02] als Link auf die Seite
+const BELEG = new RegExp("\\[(?:D(\\d+)(?:\\s*,?\\s*S\\.?\\s*(\\d+))?|K(\\d+)|(RL [^\\]\\n]+|Praxis: [^\\]\\n]+|[A-Z]{1,4}-\\d{1,3}))\\]", "g");
+
+function wissenLink(b) {
+  // J143 (6): nur Links, die der Server für diese Antwort geliefert hat; ein gekürzter Beleg trifft seinen Abschnitt
+  const w = S.wissen || {}, n = (x) => x.replace(/\s+/g, " ").trim().toLowerCase(), k = n(b);
+  for (const [beleg, url] of Object.entries(w)) {
+    const g = n(beleg);
+    if (g === k || g.startsWith(k) || k.startsWith(g)) return /^https:\/\//.test(url) ? url : "";
+  }
+  return "";
+}
 
 function chatAuf(auf) {
   const an = auf === undefined ? $("chat").hidden : auf;
@@ -1489,6 +1500,12 @@ function belegTeile(text, quellen) {
   BELEG.lastIndex = 0;
   while ((m = BELEG.exec(text))) {
     teile.push(text.slice(rest, m.index));
+    if (m[4]) {
+      const url = wissenLink(m[4]);
+      teile.push(url ? el("a", { class: "beleg", href: url, target: "_blank", rel: "noopener", title: "Seite in der Nextcloud öffnen" }, m[4]) : m[0]);
+      rest = BELEG.lastIndex;
+      continue;
+    }
     if (m[3]) {
       const k = Number(m[3]), t = (S.kartei && S.kartei.titel && S.kartei.titel[m[3]]) || "";
       teile.push(el("button", { type: "button", class: "beleg", title: t ? "Kartei-Eintrag " + t : "Kartei-Eintrag", onclick: () => karteiZeigen(k) },
@@ -1589,7 +1606,7 @@ async function chatSenden(ev) {
         if (!zeile) continue;
         const d = JSON.parse(zeile);
         if (d.art === "start") {
-          quellen = d.quellen || {}; $("chat-erkennung").hidden = !d.erkennung;
+          quellen = d.quellen || {}; $("chat-erkennung").hidden = !d.erkennung; S.wissen = d.wissen || {};
           if (d.kartei && d.kartei.hinweis) karteiZeile(d.kartei.hinweis);
         }
         else if (d.art === "text") { roh += d.t; chatText(text, roh, quellen); verlauf.scrollTop = verlauf.scrollHeight; }

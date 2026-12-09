@@ -535,8 +535,10 @@ def discuss(item,p):
     area=" ".join(str(appointments.settings().get("fachgebiet","") or "").split())[:80]
     if area:prompt+="\nDie Praxis ist eine Praxis für "+area+". Nenne nur Anlässe, Untersuchungen und Vorsorgen dieses Fachgebiets; frage nicht nach anderen."
     # J89: the practice's rule book (Nextcloud collective), only released rules that fit the question.
-    try:prompt+=regelwerk.prompt_for(appointments.client(),appointments.settings(),instruction+" "+ctx.get("subject",""),internal=not patient_reply)
+    regel_teil=""
+    try:regel_teil=regelwerk.prompt_for(appointments.client(),appointments.settings(),instruction+" "+ctx.get("subject",""),internal=not patient_reply)
     except Exception as e:print("Regelwerk:",type(e).__name__,flush=True)
+    prompt+=regel_teil
     # J52: facts about the waiting list when the MFA asks about it, so John answers from them instead of guessing.
     if appointments.WAIT_WORDS.search(instruction) and appointments.enabled():
         prompt+="\n"+appointments.waitlist_facts(ctx,p.get("days"),p.get("override"))
@@ -556,10 +558,13 @@ def discuss(item,p):
     if sum(len(h["content"]) for h in history)+len(material)+len(prompt)+len(instruction)>44000:
         raise ValueError("Vorgang zu lang. Bitte Rückfragen kürzen oder den Vorgang neu öffnen.")
     # J141: passende Abschnitte freigegebener Richtlinien im freien Platz bis zur Grenze des Aufrufs.
+    stuecke=[]
     try:
         import richtlinien
         frei=44000-(sum(len(h["content"]) for h in history)+len(material)+len(prompt)+len(instruction))
-        prompt+=richtlinien.prompt_teil(richtlinien.fuer(instruction+" "+ctx.get("subject",""),frei),intern=not patient_reply)
+        stuecke=richtlinien.fuer(instruction+" "+ctx.get("subject",""),frei)
+        # J143 (1): nichts gefunden -> ausdrücklich sagen, statt den Block wegzulassen.
+        prompt+=richtlinien.prompt_teil(stuecke,intern=not patient_reply) if stuecke else "\nWISSEN DER PRAXIS UND RICHTLINIEN: "+richtlinien.NICHTS
     except Exception as e:print("Wissen:",type(e).__name__,flush=True)
     msgs=[{"role":"system","content":prompt},{"role":"user","content":material},*history,{"role":"user","content":instruction}]
     # J98: the answer in the chat field is thought through (setting chat_thinking); only the answer itself is shown.
@@ -572,7 +577,16 @@ def discuss(item,p):
     # J125: no video consultation in a reply unless the mail asked about one.
     if patient_reply:text=wording.without_video(text,str(ctx.get("subject",""))+"\n"+str(ctx.get("original","")))
     if patient_reply:text=wording.addressed(text if appointments.phone_known(ctx) else wording.with_contact(text,contact),lang,ctx.get("to",""))
-    return {"text":bounded(text,8000,"Antwort von John"),"patientReply":bool(patient_reply)}
+    links={}
+    if not patient_reply:
+        # J143 (2), (3), (6): Prüfung im Code; Belege als Links auf die Seiten in Nextcloud.
+        try:
+            import richtlinien
+            ids=richtlinien.regel_ids(regel_teil)
+            text=text.rstrip()+richtlinien.warnung(*richtlinien.pruefen(text,[x.get("beleg") or "RL "+x["marke"] for x in stuecke],ids))
+            links=richtlinien.links(stuecke,ids)
+        except Exception as e:print("Wissen:",type(e).__name__,flush=True)
+    return {"text":bounded(text,8000,"Antwort von John"),"patientReply":bool(patient_reply),"links":links}
 
 @web.middleware
 async def guard(req,handler):

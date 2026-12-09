@@ -56,8 +56,9 @@ def _voll(dav, href):
 
 
 def _liste(dav, url):
-    """(eigenes ETag, [(href, etag, ist_ordner)]) eines Ordners (Depth 1)."""
-    body = b'<d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>'
+    """(eigenes ETag, [(href, etag, ist_ordner, fileid)]) eines Ordners (Depth 1). J143 (6): fileid für den Link."""
+    body = (b'<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:getetag/><d:resourcetype/>'
+            b'<oc:fileid/></d:prop></d:propfind>')
     roh, _ = dav.request("PROPFIND", url, body, {"Depth": "1", "Content-Type": "application/xml"})
     eigen = urllib.parse.unquote(urllib.parse.urlsplit(url).path).rstrip("/")
     selbst, out = "", []
@@ -68,7 +69,7 @@ def _liste(dav, url):
             selbst = etag
             continue
         ordner = r.find(".//" + D + "resourcetype/" + D + "collection") is not None or href.endswith("/")
-        out.append((href, etag, ordner))
+        out.append((href, etag, ordner, (r.findtext(".//{http://owncloud.org/ns}fileid") or "").strip()))
     return selbst, out
 
 
@@ -113,7 +114,7 @@ def _gehen(dav, url, etag, tiefe, gesehen):
         return False
     selbst, eintraege = _liste(dav, url)
     geaendert, seiten, ordner = False, [], []
-    for href, e, ist_ordner in eintraege:
+    for href, e, ist_ordner, fileid in eintraege:
         if len(gesehen) >= SEITEN_MAX:
             break
         if _uebergehen(_name(href)):
@@ -131,7 +132,7 @@ def _gehen(dav, url, etag, tiefe, gesehen):
         if href in _seiten and e and _seiten[href][0] == e:
             continue
         roh, _ = dav.request("GET", _voll(dav, href))
-        _seiten[href] = (e, roh.decode("utf-8", "replace"))
+        _seiten[href] = (e, roh.decode("utf-8", "replace"), fileid)
         geaendert = True
     _baum[url] = {"etag": etag or selbst, "seiten": seiten, "ordner": ordner}
     return geaendert
@@ -143,6 +144,7 @@ def nachlesen(dav, pfade, frist=60):
         pfade = [pfade]
     pfade = tuple(p for p in pfade if p)
     with _sperre:
+        _stand["basis"] = str(getattr(dav, "base", "") or "").rstrip("/")
         if _stand["pfade"] != pfade:
             _baum.clear(); _seiten.clear()
             _stand.update(geprueft=None, pfade=pfade, stuecke=[], richtlinien=[], regeln=[], df={}, laenge=1.0, praxis=0,
@@ -196,7 +198,7 @@ def _titel(text, href):
 def _aufbauen():
     import regelwerk
     briefe = {}                                         # Ordnerpfad -> Steckbrief
-    for href, (_e, text) in _seiten.items():
+    for href, (_e, text, _f) in _seiten.items():
         if _name(href).casefold() == "readme.md":
             brief = steckbrief(text)
             if ist_steckbrief(brief):
@@ -206,21 +208,23 @@ def _aufbauen():
         richtlinien[ordner] = {"kurz": brief.get("kurzname") or _name(ordner), "frei": freigegeben(brief),
                                "fassung": brief.get("fassung", ""), "themen": woerter(brief.get("themen", ""))}
     stuecke, regeln, praxis = [], [], 0
-    for href, (_e, text) in sorted(_seiten.items()):
+    for href, (_e, text, fileid) in sorted(_seiten.items()):
         ordner = _ordnerpfad(href)
+        link = (_stand.get("basis", "") + "/f/" + fileid) if fileid and re.fullmatch(r"\d+", fileid) else ""
         heim = max((o for o in richtlinien if ordner == o or ordner.startswith(o + "/")), key=len, default=None)
         if heim is not None:
             rl = richtlinien[heim]
             if not rl["frei"] or (_name(href).casefold() == "readme.md" and ordner == heim):
                 continue
             for st in zerlegen(text, rl["kurz"], rl["fassung"]):
-                st.update(themen=rl["themen"], beleg="RL " + st["marke"], klein=st["text"].casefold())
+                st.update(themen=rl["themen"], beleg="RL " + st["marke"], klein=st["text"].casefold(), link=link)
                 stuecke.append(st)
             continue
         titel, zeilen = _titel(text, href), []
         _t, rows = regelwerk.parse(text)
         for row in rows:
             row["seite"] = row.get("seite") or titel
+            row["link"] = link
         regeln.extend(rows)
         for z in text.splitlines():
             if not regelwerk.ROW.match(z.strip()):
@@ -230,9 +234,12 @@ def _aufbauen():
             continue
         praxis += 1
         for st in zerlegen(rest, "", "", praxis_titel=titel):
-            st.update(themen=[], beleg=st["marke"], klein=st["text"].casefold())
+            st.update(themen=[], beleg=st["marke"], klein=st["text"].casefold(), link=link)
             stuecke.append(st)
-    _stand.update(richtlinien=list(richtlinien.values()), stuecke=stuecke, regeln=regeln, df={}, praxis=praxis,
+    vokabel = set()
+    for st in stuecke:
+        vokabel.update(woerter(st["text"]))
+    _stand.update(richtlinien=list(richtlinien.values()), stuecke=stuecke, regeln=regeln, df={}, praxis=praxis, vokabel=vokabel,
                   laenge=(sum(len(s["klein"]) for s in stuecke) / len(stuecke)) if stuecke else 1.0)
 
 
@@ -319,15 +326,41 @@ def woerter(text):
     return list(dict.fromkeys(out))
 
 
+TEIL_GEWICHT = 0.6       # J143 (5): Teile zusammengesetzter Wörter („Vorsorge|untersuchung“)
+PARAGRAF_GEWICHT = 2.0   # J143 (5): der verbindliche Text (Abschnitte mit „§“) vor den Merkblättern
+
+
+# J143 (5): Wörter einer Frage nach der Häufigkeit oder dem Zeitpunkt, die in Richtlinien anders heißen.
+SYNONYME = {"oft": ["abstand", "intervall"], "häufig": ["abstand", "intervall"], "häufigkeit": ["abstand", "intervall"],
+            "rhythmu": ["abstand"], "turnu": ["abstand"], "zeitpunkt": ["zeitraum", "ssw"], "impfung": ["impf"],
+            "zuckertest": ["glukose", "glucose", "diabete"], "kontrolle": ["untersuchung"]}
+
+
+def teile(w):
+    """J143 (5): Teile eines zusammengesetzten Wortes, die selbst als Wort in den Seiten vorkommen (mind. 5 Zeichen)."""
+    vokabel = _stand.get("vokabel") or set()
+    out = []
+    if len(w) >= 9:
+        for i in range(4, len(w) - 4):
+            for t in (w[:i], w[i:], w[i + 1:] if w[i] == "s" else ""):
+                if len(t) >= 5 and t != w and t in vokabel and t not in out:
+                    out.append(t)
+    return out
+
+
 def treffer(frage, extra="", gewicht_extra=0.2):
-    """Stücke nach BM25 (Wortteile zählen), [(punkte, stück)], nur Stücke mit mindestens einem Wort der Frage."""
+    """Stücke nach BM25 (Wortteile zählen), [(punkte, stück)], nur Stücke mit mindestens einem Wort der Frage
+    oder einem Teil davon (J143 (5))."""
     st = _stand["stuecke"]
     if not st:
         return []
-    fw, ew = woerter(frage), [w for w in woerter(extra) if w not in woerter(frage)][:60]
+    fw = woerter(frage)
+    tw = [t for w in fw for t in teile(w) + SYNONYME.get(w, []) if t not in fw]
+    tw = list(dict.fromkeys(tw))
+    ew = [w for w in woerter(extra) if w not in fw and w not in tw][:60]
     n, avg, k1, b = len(st), _stand["laenge"], 1.2, 0.75
     df = _stand["df"]
-    for w in fw + ew:
+    for w in fw + tw + ew:
         if w not in df:
             df[w] = sum(1 for s in st if w in s["klein"])
     out = []
@@ -339,13 +372,13 @@ def treffer(frage, extra="", gewicht_extra=0.2):
                 return 0.0
             idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
             return idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * lang))
-        haupt = sum(gewicht(w) for w in fw)
+        haupt = sum(gewicht(w) for w in fw) + TEIL_GEWICHT * sum(gewicht(w) for w in tw)
         if haupt <= 0:
             continue
         punkte = haupt + gewicht_extra * sum(gewicht(w) for w in ew)
         punkte += 0.5 * sum(1 for w in fw + ew if w in s["themen"])
         if s["marke"].split(" ", 1)[-1].startswith("§"):
-            punkte *= 1.15                                   # der verbindliche Text vor den Merkblättern
+            punkte *= PARAGRAF_GEWICHT
         out.append((punkte, s))
     out.sort(key=lambda x: -x[0])
     return out
@@ -432,6 +465,79 @@ def kuerzen(stuecke, platz):
             out.append(s)
             summe += laenge
     return out
+
+
+# ---------------------------------------------------------------- J143: Prüfung der Antwort im Code
+
+FACH = re.compile(r"(G-?BA|Richtlinie|Mu-?RL|Leitlinie|AWMF|Rote[n]? Liste|Fachgesellschaft|DGGG|\bSSW\b|"
+                  r"Schwangerschaftswoche|Trimenon|Trimester|monatlich|wöchentlich|vierteljährlich|halbjährlich|jährlich|"
+                  r"\bAbst(?:a|ä)nd|\bIntervall|\bFrist|\balle\s+\d|\d+\s*(?:–|-|bis)?\s*\d*\s*(?:Wochen|Monate|Tage)\b|"
+                  r"\b\d+\s+Termine)", re.I)
+BELEG = re.compile(r"\[(RL [^\]]+|Praxis: [^\]]+|[A-Z]{1,4}-\d{1,3}|D\d+(?:\s*,?\s*S\.?\s*\d+)?|K\d+)\]")
+
+
+def _norm(b):
+    return re.sub(r"\s+", " ", b).strip().casefold()
+
+
+def pruefen(antwort, geliefert=(), regeln=()):
+    """J143 (2), (3): (unbelegt, fremd). Unbelegt: Zeilen mit einer Fachaussage (Quelle, Frist, Abstand, SSW …) ohne
+    Beleg in derselben Zeile oder im selben Absatz. Fremd: Belege [RL …], [Praxis: …], [SS-02], die nicht geliefert
+    wurden (Kürzungen eines gelieferten Belegs zählen als geliefert). Belege auf Kartei und Dokumente prüft der Aufrufer."""
+    gel = {_norm(x) for x in geliefert}
+    ids = {_norm(x) for x in regeln}
+    unbelegt = 0
+    for absatz in re.split(r"\n\s*\n", antwort or ""):
+        absatz_belegt = bool(BELEG.search(absatz))
+        for zeile in absatz.splitlines():
+            z = zeile.strip()
+            if not z or z.startswith("#") or (len(z) < 60 and z.endswith(":")):
+                continue
+            if FACH.search(z) and not BELEG.search(z) and not absatz_belegt:
+                unbelegt += 1
+    fremd = []
+    for m in BELEG.finditer(antwort or ""):
+        b = _norm(m.group(1))
+        if b.startswith("rl ") or b.startswith("praxis:"):
+            if not any(g == b or g.startswith(b) or b.startswith(g) for g in gel):
+                fremd.append(m.group(0))
+        elif re.fullmatch(r"[a-z]{1,4}-\d{1,3}", b) and b not in ids:
+            fremd.append(m.group(0))
+    return unbelegt, list(dict.fromkeys(fremd))
+
+
+def warnung(unbelegt, fremd):
+    """J143 (2): Satz unter der Antwort; leer, wenn alles belegt ist. Protokoll nur Zahlen."""
+    if not unbelegt and not fremd:
+        return ""
+    print(f"Wissen: BELEG_FEHLT {unbelegt} · BELEG_FREMD {len(fremd)}", flush=True)
+    teile_ = []
+    if unbelegt:
+        teile_.append(f"{unbelegt} Aussage(n) zu Fristen, Abständen, Untersuchungen oder Quellen ohne Beleg aus den Unterlagen der Praxis")
+    if fremd:
+        teile_.append("Belege, die John nicht geliefert hat: " + ", ".join(fremd[:5]))
+    return "\n\n⚠ Prüfung durch John: " + "; ".join(teile_) + " – nicht belegt, nicht verwenden."
+
+
+def links(stuecke=(), regel_ids=()):
+    """J143 (6): Beleg -> Link auf die Seite in Nextcloud (/f/<fileid>); nur für gelieferte Abschnitte und Regeln."""
+    out = {}
+    for st in stuecke:
+        if st.get("link"):
+            out[st.get("beleg") or "RL " + st["marke"]] = st["link"]
+    ids = {str(i).casefold() for i in regel_ids}
+    for row in _stand["regeln"]:
+        if row.get("link") and row["id"].casefold() in ids:
+            out[row["id"]] = row["link"]
+    return out
+
+
+def regel_ids(text):
+    return re.findall(r"\[([A-Z]{1,4}-\d{1,3})\]", text or "")
+
+
+NICHTS = ("(zu dieser Frage nichts gefunden – nenne keine Regeln, Fristen, Abstände, Untersuchungen, Abläufe oder Quellen "
+          "aus eigenem Wissen; sage „Dazu finde ich nichts in den Unterlagen der Praxis.“)")
 
 
 REGEL_INTERN = ("\nWISSEN DER PRAXIS UND RICHTLINIEN (Abschnitte aus den Seiten der Praxis – Abläufe, Anleitungen, Hinweise – "

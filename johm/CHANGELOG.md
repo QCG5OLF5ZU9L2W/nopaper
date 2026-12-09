@@ -53,6 +53,20 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Anruf-Tab: Terminsuche wie in johm Mail, Button „Termin buchen“** (J140 (8)–(12), 2026-12-09): Wochenansicht nach J20 mit Filtern, Farben, Tooltip und Doppeltermin; Terminart und Tage statt von–bis; Platz anklicken, dann „Termin buchen“; die Wochenansicht wird ein gemeinsamer Baustein für johm Mail und den Anruf-Tab; Termine und Buchen auch auf der gewöhnlichen Archiv-Seite (J140 (13)), Telefon dort aus dem Spiegel. Grundsatz (J140 (14)): Der Anruf-Tab ist die Archiv-Seite mit Automatik; Funktionen gibt es immer auf beiden. Gebaut in 0.10.141.
 - **Richtlinien im Wortlaut** (J141, 2026-12-09): Richtlinien (erste: Mutterschafts-Richtlinie) als Unterseiten im Kollektiv, Freigabe je Richtlinie im Steckbrief; John sucht passende Abschnitte (BM25, Wortteile) und gibt sie ganz mit – im ersten Entwurf, im Chat zur Mail und im Archiv-Chat; Platz nach Bedarf (Archiv-Chat mindestens 6.000, höchstens 30.000 Zeichen), Beleg `[RL …]`; Praxisregel geht vor; der erste Entwurf und der Archiv-Chat bekommen auch das Regelwerk.
 - **Das ganze Kollektiv** (J142, 2026-12-09): John beachtet alle Seiten der Ordner aus `/admin` (Vorgabe `.Kollektive/Praxis`) auf jeder Ebene; Praxisseiten ohne eigene Freigabe, Richtlinien und Regelzeilen nur freigegeben; Regelzeilen nie als Text. Gebaut in 0.10.143.
+- **Keine Fachaussage ohne Beleg** (J143, 2026-12-09): „nichts gefunden“ wird dem Modell gesagt; Prüfung im Code nach jeder Antwort im Archiv-Chat und im Chat zur Mail mit Hinweis bei unbelegten Fachaussagen und fremden Belegen; Belege als Link auf die Seite in Nextcloud; Suche zerlegt zusammengesetzte Wörter. Gebaut in 0.10.144.
+
+## 0.10.144 (2026-12-09)
+
+J143 gebaut. Zwischenspeicher: Archiv-Seite `?v=archiv-35`, johm Mail `app.js?v=runden-9`.
+
+- **„Nichts gefunden“ (J143 (1)):** Ohne passenden Abschnitt bekommt das Modell den Satz „zu dieser Frage nichts
+  gefunden – nenne keine Regeln, Fristen … aus eigenem Wissen“; Anweisung im Archiv-Chat schließt Allgemeinwissen aus.
+- **Prüfung im Code (J143 (2)–(4)):** `richtlinien.pruefen` zählt Zeilen mit Fachaussage ohne Beleg und nicht gelieferte
+  Belege; `richtlinien.warnung` hängt „⚠ Prüfung durch John: …“ an die Antwort (Archiv-Chat als letzter Text, Chat zur Mail
+  im Text). Protokoll „Wissen: BELEG_FEHLT n · BELEG_FREMD m“.
+- **Suche (J143 (5)):** Wortteile (0,6), Entsprechungen für Häufigkeit und Zeitpunkt, Paragrafen doppelt.
+- **Belege als Link (J143 (6)):** `oc:fileid` je Seite; `[RL …]`, `[Praxis: …]`, `[IM-01]` als Link auf
+  `<Nextcloud>/f/<fileid>` in `archiv.js` (Start-Ereignis `wissen`) und `app.js` (Feld `links`), nur für gelieferte Belege.
 
 ## 0.10.143 (2026-12-09)
 

@@ -232,10 +232,25 @@ async function loadReading(source){
     if(mention)pregnancy("uncertain",mention+" im Text erwähnt · Bitte Original prüfen.");
   }
 }
+// J143 (6): Belege [SS-02], [RL …], [Praxis: …] als Link auf die Seite in Nextcloud, wenn der Server einen geliefert hat.
+const WISSEN_BELEG=/\[(RL [^\]\n]+|Praxis: [^\]\n]+|[A-Z]{1,4}-\d{1,3})\]/g;
+function wissenUrl(links,b){
+  const n=x=>x.replace(/\s+/g," ").trim().toLowerCase(),k=n(b);
+  for(const [beleg,url] of Object.entries(links||{})){const g=n(beleg);if((g===k||g.startsWith(k)||k.startsWith(g))&&/^https:\/\//.test(url))return url;}
+  return "";
+}
 function renderThread(){
   el("history").replaceChildren();
   for(const m of thread){
-    const p=document.createElement("p");p.textContent=(m.role==="user"?"MFA: ":"John: ")+m.content;el("history").append(p);
+    const p=document.createElement("p");p.append(m.role==="user"?"MFA: ":"John: ");
+    let rest=0,t;WISSEN_BELEG.lastIndex=0;
+    while(m.links&&(t=WISSEN_BELEG.exec(m.content))){
+      const url=wissenUrl(m.links,t[1]);if(!url)continue;
+      p.append(m.content.slice(rest,t.index));
+      const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener";a.textContent=t[1];a.title="Seite in der Nextcloud öffnen";p.append(a);
+      rest=WISSEN_BELEG.lastIndex;
+    }
+    p.append(m.content.slice(rest));el("history").append(p);
   }
 }
 function isDoneCommand(){
@@ -267,7 +282,7 @@ async function chat(mode){
     if(r.text.split(slotToken).length!==2)throw new Error("John konnte die Terminauswahl nicht in die Überarbeitung übernehmen. Der bisherige Entwurf enthält die gewählten Termine.");
     r.text=r.text.replace(slotToken,draftBlock);
   }else if(draftBlock){r.text=r.text.replaceAll(slotToken,draftBlock);}
-  thread.push({role:"user",content:question},{role:"assistant",content:r.text});renderThread();el("question").value="";
+  thread.push({role:"user",content:question},{role:"assistant",content:r.text,links:r.links||{}});renderThread();el("question").value="";
   if("calendar" in r && item.calendarEnabled)loadCalendar(item,Number(el("caldays").value)||undefined,r.calendar,null);
   if(r.waitlist){const go=waitOpeners.get(r.waitlist.index);if(go)await go(r.waitlist.prefs);else notice("Bitte zuerst „Passende Termine“ laden, dann erneut „auf die Nachrückliste“.");}
   if(mode==="revise" || r.patientReply){el("draft").value=r.text;dirty=true;saveKey=null;notice(!picks.size && el("wishes").querySelector(".slots button")?"Vorschlag aktualisiert. Termine bitte unter „Passende Termine“ anklicken, sie werden in den Text eingefügt.":"Vorschlag aktualisiert. Bitte vor dem Speichern prüfen.");}
