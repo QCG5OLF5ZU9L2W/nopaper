@@ -50,6 +50,19 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Lesen der Terminwünsche: Platz, Protokoll, Vorbehalt** (J139, 2026-12-09): Antwortgrenze 3.000 statt 1.100 Token (eine Verlegung mit vier Wunschtagen brauchte 1.125); Grund eines Fehlschlags im Protokoll (`ABGESCHNITTEN`, `KEIN_JSON`, `FORM`); „vielleicht“ & Co. sind nur im Satz der Absage ein Vorbehalt, echte Bedingungen im ganzen Text.
 - **Anruf-Tab: Termine der Person, Buchen am Telefon, Bestätigung per Mail** (J140, 2026-12-09): kommende Termine der nächsten sechs Monate beim Annehmen; „Termin suchen“ mit gesetzter Person, direkt buchen; Bestätigung per Mail an die Adresse aus dem Spiegel (MFA kann ändern), mit Absage-Link (Antwort nach J31) und ICS-Anhang. SMS erst mit eigenem Gateway. Gebaut in 0.10.137.
 
+## 0.10.138 (2026-12-09)
+
+Fehler aus 0.10.137 behoben (Befund vom 2026-12-09: „Termine: Kalender nicht erreichbar“ und beim Klick auf „Termin
+suchen“ „Interner Fehler“).
+
+- **`anruf_termine.py` wurde nicht installiert:** Das Modul war im Installationsskript, fehlte aber in der Liste, die
+  `fuss.sh` ins Release-Verzeichnis kopiert und vor dem Umschalten prüft. Jetzt in beiden Listen; die Startprüfung
+  importiert das Modul ausdrücklich. Ein Test stellt sicher, dass jede Programmdatei aus `dateien.txt` auch kopiert
+  und geprüft wird.
+- **Meldungen der Termin-Routen:** Ein fehlendes Modul heißt jetzt „Termine nicht verfügbar: Modul fehlt in der
+  Installation“, nicht mehr „Kalender nicht erreichbar“; jeder andere Fehler steht mit Art und Datei:Zeile (ohne
+  Werte) im Protokoll („Anruf-Termine: Fehler …“). Auch die Auswahl der Terminarten fängt ihre Fehler ab.
+
 ## 0.10.137 (2026-12-09)
 
 J140 gebaut. Zwischenspeicher der Archiv-Seite: `?v=archiv-31`.

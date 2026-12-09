@@ -196,5 +196,21 @@ class Bestaetigen(unittest.TestCase):
             AT.bestaetigen("GIBTSNICHT", "erika@example.org", "praxis@example.org")
 
 
+
+class Installation(unittest.TestCase):
+    def test_jede_programmdatei_wird_installiert(self):
+        """0.10.138: anruf_termine.py war im Paket, aber nicht in der Liste, die ins Release-Verzeichnis kopiert."""
+        import re
+        from pathlib import Path
+        inst = Path(__file__).resolve().parents[1] / "installer"
+        fuss = (inst / "fuss.sh").read_text(encoding="utf-8")
+        kopiert = set(re.findall(r"[\w.-]+", next(l for l in fuss.splitlines() if l.startswith("for file in lesehilfe.json"))))
+        geprueft = set(re.findall(r'"([\w.-]+)"', next(l for l in fuss.splitlines() if l.startswith('for name in ("reading.py"'))))
+        johp = {"johp.py", "johp_web.py", "johp_stamm.py", "johp.html", "johp.js", "johp.css"}
+        for name in (inst / "dateien.txt").read_text(encoding="utf-8").split():
+            if name.endswith((".py", ".html", ".js", ".css")) and name not in johp | {"probe.py"}:
+                self.assertIn(name, kopiert, name)
+                self.assertIn(name, geprueft, name)
+
 if __name__ == "__main__":
     unittest.main()

@@ -1048,10 +1048,20 @@ def _termine():
     import anruf_termine      # erst beim Aufruf: zieht Mail- und Kalenderteil von johm nach
     return anruf_termine
 
-def _fehler_als_satz(e):
+def _fehler_als_satz(e, schritt=""):
     if isinstance(e, archiv.Fehler):
         raise e
-    raise archiv.Fehler(400, str(e) if isinstance(e, ValueError) else "Kalender nicht erreichbar.", "TERMINE")
+    if isinstance(e, ValueError):
+        raise archiv.Fehler(400, str(e), "TERMINE")
+    # Nur Art und Ort des Fehlers ins Protokoll, nie Werte (Abschnitt 9).
+    tb = e.__traceback__
+    while tb and tb.tb_next:
+        tb = tb.tb_next
+    ort = f"{Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}" if tb else "?"
+    print(f"Anruf-Termine: Fehler {schritt} · {type(e).__name__} · {ort}", flush=True)
+    if isinstance(e, ImportError):
+        raise archiv.Fehler(500, "Termine nicht verfügbar: Modul fehlt in der Installation (bitte neu installieren).", "TERMINE_MODUL")
+    raise archiv.Fehler(502, "Kalender nicht erreichbar.", "TERMINE")
 
 
 async def termine_vorhandene(req):
@@ -1062,15 +1072,18 @@ async def termine_vorhandene(req):
     try:
         return web.json_response(await asyncio.to_thread(_termine().vorhandene, pid), headers={"Cache-Control": "no-store"})
     except Exception as e:
-        _fehler_als_satz(e)
+        _fehler_als_satz(e, "termine")
 
 
 async def termine_auswahl(req):
     """J140 (2): Terminarten und Behandler für die Suche."""
     await _koerper(req)
-    cfg = archiv.appointments.settings()
-    return web.json_response({"arten": [{"key": a["key"], "label": a["label"]} for a in _termine().arten(cfg)],
-                              "behandler": [d["name"] for d in archiv.appointments.doctors(cfg)]})
+    try:
+        cfg = archiv.appointments.settings()
+        return web.json_response({"arten": [{"key": a["key"], "label": a["label"]} for a in _termine().arten(cfg)],
+                                  "behandler": [d["name"] for d in archiv.appointments.doctors(cfg)]})
+    except Exception as e:
+        _fehler_als_satz(e, "auswahl")
 
 
 async def termine_plaetze(req):
@@ -1081,7 +1094,7 @@ async def termine_plaetze(req):
         return web.json_response(await asyncio.to_thread(_termine().plaetze, str(p.get("art", "")), str(p.get("arzt", "")),
                                                          p.get("von"), p.get("bis"), bool(p.get("doppelt"))), headers={"Cache-Control": "no-store"})
     except Exception as e:
-        _fehler_als_satz(e)
+        _fehler_als_satz(e, "termine")
 
 
 async def termine_buchen(req):
@@ -1092,8 +1105,8 @@ async def termine_buchen(req):
     try:
         return web.json_response(await asyncio.to_thread(_termine().buchen, pid, str(p.get("id", "")), int(p.get("start") or 0),
                                                          str(p.get("telefon", "")), str(p.get("email", "")), str(p.get("grund", ""))))
-    except (TypeError, Exception) as e:
-        _fehler_als_satz(e)
+    except Exception as e:
+        _fehler_als_satz(e, "buchen")
 
 
 async def termine_bestaetigen(req):
@@ -1104,7 +1117,7 @@ async def termine_bestaetigen(req):
     try:
         return web.json_response(await asyncio.to_thread(_termine().bestaetigen, str(p.get("code", "")), p.get("an"), box))
     except Exception as e:
-        _fehler_als_satz(e)
+        _fehler_als_satz(e, "termine")
 
 
 async def akte(req):
