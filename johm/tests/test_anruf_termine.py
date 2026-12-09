@@ -212,5 +212,18 @@ class Installation(unittest.TestCase):
                 self.assertIn(name, kopiert, name)
                 self.assertIn(name, geprueft, name)
 
+
+class Reihenfolge(unittest.TestCase):
+    def test_akte_kartei_termine_warten_auf_die_dokumentliste(self):
+        """0.10.139: Der Server kennt eine Person erst nach der Dokumentliste; Akte im Anruf-Tab blieb sonst leer."""
+        from pathlib import Path
+        js = (Path(__file__).resolve().parents[1] / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        for start, aufruf in (("async function akteLaden", 'rufen("akte"'), ("async function karteiLaden", 'rufen("kartei"')):
+            teil = js[js.index(start):]
+            self.assertLess(teil.index("listeAbwarten(pid)"), teil.index(aufruf), start)
+        waehlen = js[js.index("function waehlen("):js.index("function waehlen(") + 2500]
+        self.assertLess(waehlen.index("fertig: laden()"), waehlen.index("karteiLaden()"))
+        self.assertIn("listeAbwarten(p.pid).then", waehlen)
+
 if __name__ == "__main__":
     unittest.main()
