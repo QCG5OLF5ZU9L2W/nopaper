@@ -45,6 +45,17 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.131 (2026-12-09)
+
+Nur offline geprüft (im Browser mit erfundenen Antworten), nicht mit den Modellen auf llm.
+
+- **Zuordnung vor dem Versenden prüfen, freiwillig (J130 (35)–(40)):** Knopf „Zuordnung prüfen (KI)“ im Dialog
+  „Versenden“. Je Dokument liest johm wie johp (Barcode, NuExtract, Qwen) Name, Vorname und Geburtsdatum – nur im
+  Arbeitsspeicher – und vergleicht mit der Kartei: „passt“, „andere Person gelesen“ (mit Name und Geburtsdatum; das
+  Dokument fällt aus dem Paket, „trotzdem mitschicken“ holt es zurück) oder „keine Person lesbar“. Versenden geht
+  weiterhin ohne Prüfung. Protokoll nur mit Anzahlen.
+- johp: Lese-Kern als `johp.lesen` herausgelöst, Verhalten unverändert.
+
 ## 0.10.130 (2026-12-09)
 
 Nur offline geprüft.

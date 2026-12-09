@@ -785,6 +785,45 @@ async def versenden(req):
                               "griff": teile[0]["griff"], "bis": teile[0]["bis"]})
 
 
+async def versand_zuordnung(req):
+    """J130 (35)–(40): auf Wunsch die Person in den Dokumenten lesen (wie johp, nur im RAM) und mit dem Spiegel
+    vergleichen; je Aufruf die Dokumente der übergebenen Kennungen (die Seite schickt eines nach dem anderen)."""
+    from pathlib import Path
+    import johp
+    beginn = time.monotonic()
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = str(p.get("patient", ""))
+    gruppen = _auswahl(s, pid, p)
+    ident = await asyncio.to_thread(versand.identitaet, pid)
+    ergebnis = await _als_pdfa(s, gruppen)
+    out = []
+    for (d, pdf), (_d, ks) in zip(ergebnis, gruppen):
+        if not pdf:
+            out.append({"kennungen": ks, "ergebnis": "keine", "stufe": "nicht_umwandelbar"})
+            continue
+        async with chat_sperre():
+            while ZUSTAND.get("vorschau_aktiv", 0) > 0 and sitzungen().lebt(s):   # Vorschauen gehen vor (J127 (33))
+                await asyncio.sleep(0.2)
+            if not sitzungen().lebt(s):
+                raise archiv.Fehler(410, "Die Sitzung ist abgelaufen.", "SITZUNG_ABGELAUFEN")
+
+            def lesen(pdf=pdf):
+                with archiv.ram_ordner() as ordner:
+                    datei = Path(ordner) / "dokument.pdf"
+                    datei.write_bytes(pdf)
+                    _n, _t, _q, _a, barcode, _h, leser = johp.lesen(datei, Path(ordner), "ablage")
+                return {"barcode": barcode, "leser": leser}
+            car = await asyncio.to_thread(lesen)
+        bewertung = versand.zuordnung_bewerten(car, ident)
+        del car
+        out.append({"kennungen": ks, **bewertung})
+    zahl = {k: sum(1 for x in out if x["ergebnis"] == k) for k in ("passt", "passt_nicht", "keine")}
+    versand.protokoll("zuordnung geprüft", len(out), beginn=beginn,
+                      code=f"passt {zahl['passt']}, passt nicht {zahl['passt_nicht']}, keine {zahl['keine']}")
+    return web.json_response({"dokumente": out, "spiegel": bool(ident)})
+
+
 def _iso(t):
     return t.isoformat() if t else ""
 
@@ -1131,6 +1170,7 @@ def attach(app):
     app.router.add_get(PREFIX + "/api/vorschau/{kennung}", vorschau)
     app.router.add_post(PREFIX + "/api/versenden", versenden)
     app.router.add_post(PREFIX + "/api/versand_pruefen", versand_pruefen)
+    app.router.add_post(PREFIX + "/api/versand_zuordnung", versand_zuordnung)    # J130 (35)
     app.router.add_post(PREFIX + "/api/pakete", pakete)
     app.router.add_post(PREFIX + "/api/paket", paket_zeigen)
     app.router.add_post(PREFIX + "/api/versand_mail_vorschlag", versand_mail_vorschlag)

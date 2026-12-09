@@ -977,42 +977,7 @@ def verarbeiten(doc_id, heute=None):
     data = pdf.read_bytes()
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="johp-") as tmp:
-        arbeit = Path(tmp)
-        seiten = seitenzahl(pdf)
-        try:
-            text, quelle = text_lesen(pdf, arbeit)
-        except (OSError, subprocess.SubprocessError):
-            text, quelle = "", "texterkennung-fehlgeschlagen"
-        try:
-            bilder = bilder_lesen(pdf, arbeit, seiten)
-        except (OSError, subprocess.SubprocessError):
-            bilder = []
-        try:
-            ausschnitt = ausschnitt_lesen(pdf, arbeit)
-        except (OSError, subprocess.SubprocessError):
-            ausschnitt = None
-        if ausschnitt:
-            bilder = bilder + [ausschnitt]
-        try:
-            barcode, barcode_hinweis = barcode_lesen(pdf, arbeit, seiten, heute)
-        except (OSError, subprocess.SubprocessError, ValueError):
-            barcode, barcode_hinweis = None, "BARCODE_FEHLER"
-        leser = {}
-        for key, lies in LESER.items():
-            t0 = time.monotonic()
-            eintrag = {"modell": None, "lesart": None, "fehler": None, "gelesen": None, "werte": None,
-                       "felder": [], "codes": []}
-            try:
-                model, lesart, roh = lies(schema, text, bilder, bool(ausschnitt))
-                felder, werte, codes = auswerten(schema, roh, text, heute)
-                eintrag.update(modell=model, lesart=lesart, gelesen=roh, werte=werte, felder=felder, codes=codes)
-            except OSError:
-                eintrag["fehler"] = "MODELL_NICHT_ERREICHBAR"
-            except (ValueError, KeyError, TypeError) as e:
-                eintrag["fehler"] = str(e) if str(e).isupper() else "ANTWORT_UNGUELTIG"
-            eintrag["dauer_s"] = round(time.monotonic() - t0, 1)
-            leser[key] = eintrag
-        zwei_bildlesungen(schema, leser, text, heute)
+        seiten, text, quelle, ausschnitt, barcode, barcode_hinweis, leser = lesen(pdf, Path(tmp), schema, heute)
     hinweise = [] if quelle in ("pdf-text", "texterkennung") else ["KEIN_TEXT_ZUR_PRUEFUNG"]
     if barcode_hinweis:
         hinweise.append(barcode_hinweis)
@@ -1031,6 +996,49 @@ def verarbeiten(doc_id, heute=None):
     codes = sorted({c for e in leser.values() for c in e["codes"] + ([e["fehler"]] if e["fehler"] else [])} | set(hinweise))
     print(f"johp: {doc_id} gelesen in {car['dauer_s']} s, Codes: {','.join(codes) or '-'}", flush=True)
     return car
+
+
+def lesen(pdf, arbeit, schema="ablage", heute=None):
+    """Der Lese-Kern von johp für eine PDF-Datei im Arbeitsordner `arbeit`: Text, Seitenbilder, Personalienfeld,
+    Barcode und beide Modelle (P6–P12). Schreibt nichts außer in `arbeit`; gebraucht von `verarbeiten` und von der
+    Prüfung der Zuordnung vor dem Versenden (J130 (36), dort im RAM-Ordner).
+    Rückgabe: (seiten, text, quelle, ausschnitt, barcode, barcode_hinweis, leser)."""
+    seiten = seitenzahl(pdf)
+    try:
+        text, quelle = text_lesen(pdf, arbeit)
+    except (OSError, subprocess.SubprocessError):
+        text, quelle = "", "texterkennung-fehlgeschlagen"
+    try:
+        bilder = bilder_lesen(pdf, arbeit, seiten)
+    except (OSError, subprocess.SubprocessError):
+        bilder = []
+    try:
+        ausschnitt = ausschnitt_lesen(pdf, arbeit)
+    except (OSError, subprocess.SubprocessError):
+        ausschnitt = None
+    if ausschnitt:
+        bilder = bilder + [ausschnitt]
+    try:
+        barcode, barcode_hinweis = barcode_lesen(pdf, arbeit, seiten, heute)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        barcode, barcode_hinweis = None, "BARCODE_FEHLER"
+    leser = {}
+    for key, lies in LESER.items():
+        t0 = time.monotonic()
+        eintrag = {"modell": None, "lesart": None, "fehler": None, "gelesen": None, "werte": None,
+                   "felder": [], "codes": []}
+        try:
+            model, lesart, roh = lies(schema, text, bilder, bool(ausschnitt))
+            felder, werte, codes = auswerten(schema, roh, text, heute)
+            eintrag.update(modell=model, lesart=lesart, gelesen=roh, werte=werte, felder=felder, codes=codes)
+        except OSError:
+            eintrag["fehler"] = "MODELL_NICHT_ERREICHBAR"
+        except (ValueError, KeyError, TypeError) as e:
+            eintrag["fehler"] = str(e) if str(e).isupper() else "ANTWORT_UNGUELTIG"
+        eintrag["dauer_s"] = round(time.monotonic() - t0, 1)
+        leser[key] = eintrag
+    zwei_bildlesungen(schema, leser, text, heute)
+    return seiten, text, quelle, ausschnitt, barcode, barcode_hinweis, leser
 
 
 def zwei_bildlesungen(schema, leser, text, heute=None):

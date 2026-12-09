@@ -23,6 +23,8 @@ sys.path[:0] = [str(ROOT / "quelle")]
 EINST = {}
 sys.modules.setdefault("appointments", types.SimpleNamespace(settings=lambda: dict(EINST)))
 sys.modules.setdefault("reading", types.SimpleNamespace(query=None, analyse=None))   # für wording (J131)
+# für johp (J130 (36)): ohne Modell – die Tests ersetzen johp.lesen
+sys.modules.setdefault("mail", types.SimpleNamespace(HTTP=types.SimpleNamespace(open=None), API="http://127.0.0.1:11435", MODEL="qwen"))
 import versand  # noqa: E402
 import stamm  # noqa: E402
 
@@ -484,6 +486,46 @@ class Versenden(unittest.TestCase):
             self.assertIn(link, schein["text"])
         self.assertNotIn(r["pdf_passwort"], json.dumps(schein))               # das Passwort steht nie auf dem Schein
 
+    def test_zuordnung_pruefen_nur_im_ram_und_protokoll_ohne_namen(self):
+        """J130 (35)–(40): je Dokument die Lesung von johp im RAM-Ordner, Vergleich mit dem Spiegel."""
+        import johp
+        alt = (johp.lesen, versand.identitaet)
+        self.addCleanup(lambda: (setattr(johp, "lesen", alt[0]), setattr(versand, "identitaet", alt[1])))
+        versand.identitaet = lambda pid: {"nachname": "Groß", "vorname": "Jürgen", "geburtsdatum": "1970-01-02"}
+        orte = []
+
+        def lesen(datei, arbeit, schema="ablage", heute=None):
+            orte.append(str(datei))
+            self.assertTrue(str(datei).startswith("/dev/shm/"))               # nur im Arbeitsspeicher (E87/E88)
+            self.assertTrue(datei.read_bytes().startswith(b"%PDF-"))
+            wer = ("Muster", "Erika", "1984-03-12") if len(orte) == 2 else ("Groß", "Jürgen", "1970-01-02")
+            return 1, "", "pdf-text", None, None, None, _leser(*wer)
+        johp.lesen = lesen
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            a = koerper(asyncio.run(self.w.versand_zuordnung(Anfrage({"sitzung": self.s.sid, "patient": "99001", "dateien": ["A" * 20]}))))
+            b = koerper(asyncio.run(self.w.versand_zuordnung(Anfrage({"sitzung": self.s.sid, "patient": "99001", "dateien": ["B" * 20, "C" * 20]}))))
+            c = koerper(asyncio.run(self.w.versand_zuordnung(Anfrage({"sitzung": self.s.sid, "patient": "99001", "dateien": ["D" * 20]}))))
+        self.assertEqual(a["dokumente"][0]["ergebnis"], "passt")
+        self.assertEqual(b["dokumente"][0]["ergebnis"], "passt_nicht")
+        self.assertEqual(b["dokumente"][0]["gelesen"]["name"], "Muster, Erika")
+        self.assertEqual(c["dokumente"][0], {"kennungen": ["D" * 20], "ergebnis": "keine", "stufe": "nicht_umwandelbar"})
+        self.assertEqual(len(orte), 2)
+        import os
+        self.assertFalse(any(os.path.exists(o) for o in orte))                   # RAM-Ordner wieder leer
+        self.assertIn("zuordnung geprüft", log.getvalue())
+        for name in ("Muster", "Erika", "Groß", "Jürgen", "1984", "1970"):
+            self.assertNotIn(name, log.getvalue())                                # Protokoll nur Anzahlen
+        self.assertEqual(self.hoch, [])                                           # Prüfen versendet nichts
+
+    def test_seite_zuordnung_freiwillig(self):
+        html = (ROOT / "quelle" / "archiv.html").read_text(encoding="utf-8")
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        self.assertIn('id="vd-zuordnung"', html)
+        self.assertIn("freiwillig – Versenden geht auch ohne", html)
+        self.assertIn('z.ergebnis !== "passt_nicht" || z.trotzdem', js)       # (38) abgewählt, zurückholbar
+        self.assertIn('rufen("versand_zuordnung"', js)
+        self.assertNotIn("zuordnungPruefen()", js.split("function versandOeffnen")[1].split("\n}\n")[0])   # nie von selbst
+
     def test_ohne_qpdf_nichts(self):
         import shutil
         alt = shutil.which
@@ -549,6 +591,65 @@ class Versenden(unittest.TestCase):
                      "/johm/archiv/api/paket"):
             self.assertIn(pfad, routen)
         self.assertLess(routen.index("/johm/archiv/api/paket"), routen.index("/johm/archiv/{name:.*}"))
+
+
+def _leser(nachname, vorname, geb, zweiter=True):
+    e = {"werte": {"patient": {"nachname": nachname, "vorname": vorname, "geburtsdatum": geb}}}
+    return {"nuextract": e, "qwen": e if zweiter else {"werte": {}}}
+
+
+class ZuordnungBewerten(unittest.TestCase):
+    """J130 (37), (39): sicher gelesen und gleich → passt; sicher und anders → passt nicht mit Name; sonst keine."""
+    ICH = {"nachname": "von Groß", "vorname": "Jürgen", "geburtsdatum": "1970-01-02"}
+
+    def test_sicher_gleich_auch_ohne_vorsatz_und_mit_deutschem_datum(self):
+        r = versand.zuordnung_bewerten({"leser": _leser("Groß", "Jürgen", "02.01.1970")}, self.ICH)
+        self.assertEqual(r, {"ergebnis": "passt", "stufe": "sicher"})
+
+    def test_barcode_geht_vor(self):
+        car = {"barcode": {"nachname": "von Groß", "vorname": "Jürgen", "geburtsdatum": "1970-01-02"},
+               "leser": _leser("Anders", "Anna", "1980-05-05")}
+        self.assertEqual(versand.zuordnung_bewerten(car, self.ICH)["ergebnis"], "passt")
+
+    def test_andere_person_mit_name(self):
+        r = versand.zuordnung_bewerten({"leser": _leser("Muster", "Erika", "1984-03-12")}, self.ICH)
+        self.assertEqual(r["ergebnis"], "passt_nicht")
+        self.assertEqual(r["gelesen"], {"name": "Muster, Erika", "geburtsdatum": "12.03.1984"})
+
+    def test_anderes_geburtsdatum_reicht(self):
+        self.assertEqual(versand.zuordnung_bewerten({"leser": _leser("Groß", "Jürgen", "1970-01-03")}, self.ICH)["ergebnis"],
+                         "passt_nicht")
+
+    def test_nur_ein_modell_widerspruch_keine_person_ohne_spiegel(self):
+        self.assertEqual(versand.zuordnung_bewerten({"leser": _leser("Muster", "Erika", "1984-03-12", zweiter=False)}, self.ICH),
+                         {"ergebnis": "keine", "stufe": "ein_modell"})
+        l = _leser("Muster", "Erika", "1984-03-12")
+        l["qwen"] = {"werte": {"patient": {"nachname": "Groß", "vorname": "Jürgen", "geburtsdatum": "1970-01-02"}}}
+        self.assertEqual(versand.zuordnung_bewerten({"leser": l}, self.ICH)["stufe"], "widerspruch")
+        self.assertEqual(versand.zuordnung_bewerten({"leser": {}}, self.ICH)["ergebnis"], "keine")
+        self.assertEqual(versand.zuordnung_bewerten({"leser": _leser("Groß", "Jürgen", "1970-01-02")}, None)["ergebnis"], "keine")
+        for x in ("Muster", "Erika"):                                     # bei „keine“ nie etwas Gelesenes
+            self.assertNotIn(x, json.dumps(versand.zuordnung_bewerten({"leser": _leser("Muster", "Erika", "1984-03-12", False)}, self.ICH)))
+
+    def test_identitaet_aus_dem_spiegel(self):
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def execute(self, sql, args):
+                self.args = args
+
+            def fetchall(self):
+                return [("Groß", "von", "Jürgen", dt.date(1970, 1, 2))]
+
+        class Conn:
+            def cursor(self):
+                return Cursor()
+        self.assertEqual(versand.identitaet("99001", Conn()), self.ICH)
+
 
 
 class EinePdf(unittest.TestCase):
@@ -674,7 +775,7 @@ class AuswahlNachNeuladen(unittest.TestCase):
         laden = js.index("S.docs = (d.dokumente || []).map(")
         self.assertIn("if (S.sel.has(x.schluessel)) S.sel.set(x.schluessel, x);", js[laden:laden + 600])
         kennungen = js[js.index("function versandKennungen"):]
-        self.assertIn("aktuell.get(d.schluessel) || d", kennungen[:400])
+        self.assertIn("aktuell.get(d.schluessel) || d", kennungen[:kennungen.index("\n}\n")])   # ganzer Rumpf
         self.assertIn("const ks = versandKennungen();", js[js.index("async function versandLos"):][:300])
 
 
