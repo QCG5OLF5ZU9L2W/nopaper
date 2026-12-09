@@ -1042,6 +1042,71 @@ async def anruf_strom(req):
     return res
 
 
+# ---------------------------------------------------------------- J140: Termine im Anruf-Tab
+
+def _termine():
+    import anruf_termine      # erst beim Aufruf: zieht Mail- und Kalenderteil von johm nach
+    return anruf_termine
+
+def _fehler_als_satz(e):
+    if isinstance(e, archiv.Fehler):
+        raise e
+    raise archiv.Fehler(400, str(e) if isinstance(e, ValueError) else "Kalender nicht erreichbar.", "TERMINE")
+
+
+async def termine_vorhandene(req):
+    """J140 (1): Termine der gewählten Person in den nächsten sechs Monaten."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = _chat_person(s, p)
+    try:
+        return web.json_response(await asyncio.to_thread(_termine().vorhandene, pid), headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        _fehler_als_satz(e)
+
+
+async def termine_auswahl(req):
+    """J140 (2): Terminarten und Behandler für die Suche."""
+    await _koerper(req)
+    cfg = archiv.appointments.settings()
+    return web.json_response({"arten": [{"key": a["key"], "label": a["label"]} for a in _termine().arten(cfg)],
+                              "behandler": [d["name"] for d in archiv.appointments.doctors(cfg)]})
+
+
+async def termine_plaetze(req):
+    """J140 (2): freie Plätze im Zeitraum."""
+    p = await _koerper(req)
+    _sitzung(req, p)
+    try:
+        return web.json_response(await asyncio.to_thread(_termine().plaetze, str(p.get("art", "")), str(p.get("arzt", "")),
+                                                         p.get("von"), p.get("bis"), bool(p.get("doppelt"))), headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        _fehler_als_satz(e)
+
+
+async def termine_buchen(req):
+    """J140 (2): direkt buchen; Name aus dem Spiegel, Telefon des Anrufs."""
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = _chat_person(s, p)
+    try:
+        return web.json_response(await asyncio.to_thread(_termine().buchen, pid, str(p.get("id", "")), int(p.get("start") or 0),
+                                                         str(p.get("telefon", "")), str(p.get("email", "")), str(p.get("grund", ""))))
+    except (TypeError, Exception) as e:
+        _fehler_als_satz(e)
+
+
+async def termine_bestaetigen(req):
+    """J140 (3), (4): Bestätigung per Mail aus dem ersten Postfach, mit Absage-Link und Kalenderdatei."""
+    p = await _koerper(req)
+    _sitzung(req, p)
+    box = _erstes_postfach(req)
+    try:
+        return web.json_response(await asyncio.to_thread(_termine().bestaetigen, str(p.get("code", "")), p.get("an"), box))
+    except Exception as e:
+        _fehler_als_satz(e)
+
+
 async def akte(req):
     """J135: Kartei der gewählten Person für die Ansicht „Akte“ – nur aus der Sitzung, nur diese eine Person."""
     beginn = time.monotonic()
@@ -1199,5 +1264,10 @@ def attach(app):
     app.router.add_post(PREFIX + "/api/kartei_eintrag", kartei_eintrag)
     app.router.add_post(PREFIX + "/api/akte", akte)
     app.router.add_post(PREFIX + "/api/anruf_einstellung", anruf_einstellung)
+    app.router.add_post(PREFIX + "/api/termine_vorhandene", termine_vorhandene)     # J140
+    app.router.add_post(PREFIX + "/api/termine_auswahl", termine_auswahl)
+    app.router.add_post(PREFIX + "/api/termine_plaetze", termine_plaetze)
+    app.router.add_post(PREFIX + "/api/termine_buchen", termine_buchen)
+    app.router.add_post(PREFIX + "/api/termine_bestaetigen", termine_bestaetigen)
     app.router.add_get(PREFIX + "/api/anruf_strom", anruf_strom)
     app.router.add_get(PREFIX + "/{name:.*}", seite)

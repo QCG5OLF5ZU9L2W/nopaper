@@ -31,6 +31,7 @@ versand.py
 archiv_chat.py
 archiv_kartei.py
 anruf.py
+anruf_termine.py
 archiv.html
 archiv.js
 zeitleiste.js
