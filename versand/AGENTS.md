@@ -316,3 +316,34 @@ später, nachgeholt nach Ausfall; nur Lesezugriff außer `/var/lib/versanddienst
 aus `releases/latest` von GitHub (`tag_name`); verglichen wird mit `sort -V`. Der Prüfzeitgeber läuft nach den
 Ubuntu-Updates des Morgens. Tests in `tests/test_install.py` (Klasse `Aktualisierung`, zwei neue Läufe in `Ablauf`); nur
 offline geprüft, nicht auf der VM.
+
+**Nachtrag 2026-12-09, 03:20 – eine verschlüsselte PDF statt ZIP** (Frage des Verantwortlichen und DSB: „müssen wir die
+dokumente via ZIP bereitstellen? z.B. auf Iphone ist das schwierig … Eventuell diskriminieren wir damit Personen?“;
+Zustimmung zum Vorschlag „eine PDF Datei erzeugen“; dazu: „die originalgetreue Reproduktion im Sinne des EuGH geht durch
+ein Wasserzeichen nicht verloren“, „als Wasserzeichen eignet sich … eine Diagonale nur ganz leicht sichtbare Darstellung …
+mit: Wer hat bereitgestellt, Wann und für Wen sowie die Vorgangsnummer“, „die Verschlüsselung der Dateien schützt sehr
+wohl die Daten weiterhin. ein Akteur muss beides haben, die Daten und das Passwort“; **entschieden, nicht gebaut**;
+ändert V5 „johm liefert eine ZIP-Datei“ und Abschnitt 3 Punkt 4 „Form des Pakets“). (V17) **Das Paket ist eine einzige
+PDF.** (1) **Warum:** Eine ZIP öffnet auf dem iPhone zwar über die Dateien-App, verlangt aber Entpacken und Suchen; das
+schließt Menschen mit wenig Übung oder mit Screenreader faktisch aus. Eine PDF öffnet auf jedem Gerät direkt. Art. 15
+Abs. 3 DSGVO verlangt bei elektronischem Antrag ein gängiges elektronisches Format. (2) **Inhalt:** alle gewählten
+Dokumente in der Reihenfolge der Auswahl in einer PDF, erzeugt in johm wie „Ansehen“ (J127 (36)): PDFs angehängt,
+Bilder und Faxe als Seiten, Word und Tabellen über LibreOffice, DICOM als Bild. Ein Paket bleibt eine Datei mit einem
+Abruf (V5). (3) **Verschlüsselung:** AES-256 mit einem Passwort zum Öffnen; ohne Einschränkungen von Drucken, Kopieren
+oder Vorlesen (Barrierefreiheit). Zweck: Schutz der Daten auch nach dem Download, wenn Datei und Passwort getrennt liegen
+(z. B. Passwort im Passwort-Manager). Folge: **kein PDF/A** – PDF/A verbietet Verschlüsselung. (4) **Wasserzeichen:**
+auf jeder Seite diagonal, ganz leicht sichtbar, mit wer bereitgestellt hat (Name der Praxis), wann (Datum), für wen
+(Name der Person) und der **Vorgangsnummer**; dieselben Angaben in den Eigenschaften der PDF. Der Inhalt der Dokumente
+bleibt sonst unverändert. (5) **Nachweis:** johm vermerkt je Vorgang Vorgangsnummer, Datum, Person (`patid_ext`) und
+SHA-256 der ausgegebenen PDF – nur diese Angaben, nicht die Datei. Taucht eine PDF auf, lässt sich prüfen, ob sie genau
+diese Ausgabe ist; die Originale im Archiv tragen kein Wasserzeichen. Grenze: Ein Wasserzeichen verhindert nichts und
+lässt sich mit Aufwand entfernen; es belegt, welche Ausgabe es war, nicht wer sie weitergab. (6) **Offen – Passwort der
+PDF:** TOTP-Codes eignen sich nicht (die Datei wird einmal mit festem Schlüssel verschlüsselt, ein TOTP-Code gilt nur
+30 s; das TOTP-Geheimnis kennt die Person nicht). Vorschlag: ein festes **Dokumenten-Passwort je Person**, ausgehändigt
+einmal bei der TOTP-Einrichtung am Empfang (mit dem QR-Code), gültig für alle Sendungen; für Personen ohne TOTP ein
+eigenes Passwort je Sendung über einen zweiten Weg. Wo es gespeichert wird (Spiegel wie TOTP, Abschnitt 4 Punkt 2),
+entscheidet der DSB. (7) **Offen – Originale:** Annahme bis zur Entscheidung: nur die PDF; Originaldateien (z. B. DICOM
+für eine andere Praxis) nur auf ausdrücklichen Wunsch auf anderem Weg. Vorschlag: Haken für die MFA, zweites Paket als
+verschlüsseltes ZIP mit demselben Passwort, ohne Wasserzeichen, Prüfsummen in johm (Hinweis: iPhone öffnet
+verschlüsselte ZIP nur mit Zusatz-App). (8) **Offen – Größe:** Bei vielen Bildern kann die PDF groß werden; Grenze und
+Hinweis an die MFA vor dem Senden festlegen (Bezug `MAX_DATEI_MB`).

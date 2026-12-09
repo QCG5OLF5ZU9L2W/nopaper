@@ -13,6 +13,10 @@ Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `A
 
 ## Entschieden, nicht gebaut
 
+- **Eine verschlüsselte PDF statt ZIP (V17, 2026-12-09):** alle Dokumente in einer PDF (öffnet auf jedem Gerät
+  direkt), AES-256 mit Passwort, kein PDF/A; diagonales, ganz leichtes Wasserzeichen mit Praxis, Datum, Person und
+  Vorgangsnummer; johm vermerkt die SHA-256 der Ausgabe. Offen: Passwort (Vorschlag Dokumenten-Passwort je Person bei der
+  TOTP-Einrichtung), Originale, Größengrenze.
 - **Tägliche Aktualisierung der VM (V16, 2026-12-08):** Ubuntu-Pakete täglich über `unattended-upgrades`, Neustart
   um 03:30 nur wenn nötig; neue Gokapi-Fassungen werden nur gemeldet (Protokoll und Anmeldung per SSH), nicht eingespielt.
 
