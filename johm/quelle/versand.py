@@ -709,6 +709,57 @@ SQL_PERSON = ("SELECT titel, vorname, namensvorsatz, nachname, email FROM patien
 ADRESSE = re.compile(r"[^@\s,;<>\"']{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}")
 
 
+SQL_IDENT = ("SELECT nachname, namensvorsatz, vorname, geburtsdatum FROM patient "
+             "WHERE patid_ext = %s AND geloescht = 0 LIMIT 1")
+
+
+def identitaet(pid, verbindung=None):
+    """J130 (37): Nachname (mit Vorsatz), Vorname, Geburtsdatum der Person im Spiegel; None, wenn nicht gefunden."""
+    conn = verbindung or _verbindung()
+    try:
+        with conn.cursor() as q:
+            q.execute(SQL_IDENT, (pid,))
+            zeilen = q.fetchall()
+    except Exception as e:
+        protokoll("identität", 0, code=type(e).__name__)
+        raise Fehler(503, "Kartei nicht lesbar.", "SPIEGEL_FEHLER") from None
+    finally:
+        if verbindung is None:
+            conn.close()
+    if not zeilen:
+        return None
+    nachname, vorsatz, vorname, geb = zeilen[0]
+    geb = geb.isoformat()[:10] if hasattr(geb, "isoformat") else (str(geb)[:10] if geb else "")
+    return {"nachname": " ".join(str(x).strip() for x in (vorsatz, nachname) if x and str(x).strip()),
+            "vorname": str(vorname or "").strip(), "geburtsdatum": geb}
+
+
+def zuordnung_bewerten(car, ident):
+    """J130 (37): „passt“, „passt_nicht“ oder „keine“ – sicher heißt Barcode oder beide Modelle gleich (johp
+    `einigkeit` barcode, sicher, bild). Bei „passt_nicht“ die gelesene Person (39), sonst nichts Gelesenes."""
+    import johp
+    stufe = johp.einigkeit(car)
+    if stufe not in ("barcode", "sicher", "bild") or not ident:
+        return {"ergebnis": "keine", "stufe": stufe}
+    if stufe == "barcode":
+        b = car.get("barcode") or {}
+        gelesen = {"nachname": b.get("nachname", ""), "vorname": b.get("vorname", ""), "geburtsdatum": b.get("geburtsdatum", "")}
+    else:
+        w = next((e.get("werte") for e in car.get("leser", {}).values() if johp.person_von(e.get("werte"))), {}) or {}
+        p = w.get("patient") if "patient" in w else w
+        gelesen = {"nachname": p.get("nachname", ""), "vorname": p.get("vorname", ""), "geburtsdatum": p.get("geburtsdatum", "")}
+    tag = lambda x: (johp.datum(x).isoformat() if johp.datum(x) else str(x or "")[:10])
+    gleich = (johp.namenskern(gelesen["nachname"]) == johp.namenskern(ident["nachname"])
+              and johp.namenskern(gelesen["vorname"]) == johp.namenskern(ident["vorname"])
+              and tag(gelesen["geburtsdatum"]) == tag(ident["geburtsdatum"]))
+    if gleich:
+        return {"ergebnis": "passt", "stufe": stufe}
+    d = johp.datum(gelesen["geburtsdatum"])
+    return {"ergebnis": "passt_nicht", "stufe": stufe,
+            "gelesen": {"name": f"{gelesen['nachname']}, {gelesen['vorname']}".strip(", "),
+                        "geburtsdatum": d.strftime("%d.%m.%Y") if d else str(gelesen["geburtsdatum"] or "")}}
+
+
 def person(pid, verbindung=None):
     """J131 (5), (9): Name für die Anrede („Titel Vorname Namensvorsatz Nachname“) und Mailadresse aus dem Spiegel."""
     conn = verbindung or _verbindung()

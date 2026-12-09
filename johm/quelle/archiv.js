@@ -1053,8 +1053,12 @@ function versandOeffnen() {
   $("vd-link").textContent = ""; $("vd-code").textContent = ""; $("vd-pdfpw").textContent = ""; $("vd-teile").replaceChildren();
   $("vd-gesehen").checked = false; $("vd-los").disabled = true; $("vd-status").textContent = "";
   const liste = $("vd-liste");
+  S.vdZuordnung = new Map(); S.vdZoNr = (S.vdZoNr || 0) + 1;   // J130 (35): Ergebnis der freiwilligen Prüfung je Dokument
+  $("vd-zuordnung").disabled = false; $("vd-zo-status").textContent = "freiwillig – Versenden geht auch ohne";
   liste.replaceChildren(el("li", {}, el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : ""))));
-  for (const d of S.sel.values()) liste.append(el("li", {}, d.datum_text + " · " + d.art + " · " + titel(d) + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : "")));
+  for (const d of S.sel.values()) liste.append(el("li", { "data-schluessel": d.schluessel },
+    d.datum_text + " · " + d.art + " · " + titel(d) + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : ""),
+    el("span", { class: "vd-zo" })));
   $("versand-dlg").showModal();
   versandPruefen();
 }
@@ -1062,7 +1066,57 @@ function versandOeffnen() {
 // J130 (23), (27): vor dem Bereitstellen in PDF/A umwandeln; was nicht geht, wird genannt und nicht versendet.
 function versandKennungen() {
   const aktuell = new Map(S.docs.map((x) => [x.schluessel, x]));
-  return [...S.sel.values()].flatMap((d) => (aktuell.get(d.schluessel) || d).dateien.map((f) => f.kennung));
+  // J130 (38): „passt nicht“ bleibt draußen, außer die MFA hakt „trotzdem mitschicken“ an
+  return [...S.sel.values()].filter((d) => { const z = S.vdZuordnung && S.vdZuordnung.get(d.schluessel); return !z || z.ergebnis !== "passt_nicht" || z.trotzdem; })
+    .flatMap((d) => (aktuell.get(d.schluessel) || d).dateien.map((f) => f.kennung));
+}
+
+// ------------------------------------------------------------ J130 (35)–(40): Zuordnung prüfen (freiwillig)
+
+function zuordnungZeigen(d) {
+  const li = document.querySelector('#vd-liste li[data-schluessel="' + CSS.escape(d.schluessel) + '"]');
+  const z = S.vdZuordnung.get(d.schluessel);
+  if (!li || !z) return;
+  const platz = li.querySelector(".vd-zo");
+  li.classList.remove("zo-passt", "zo-nicht", "zo-keine");
+  if (z.laeuft) { platz.replaceChildren(" · wird geprüft …"); return; }
+  if (z.fehler) { platz.replaceChildren(" · Prüfung nicht möglich: " + z.fehler); return; }
+  if (z.ergebnis === "passt") { li.classList.add("zo-passt"); platz.replaceChildren(" · ✓ passt zur Person"); return; }
+  if (z.ergebnis === "keine") { li.classList.add("zo-keine"); platz.replaceChildren(" · keine Person lesbar"); return; }
+  li.classList.add("zo-nicht");
+  const g = z.gelesen || {};
+  const haken = el("input", { type: "checkbox", onchange: (e) => { z.trotzdem = e.target.checked; versandPruefen(); } });
+  haken.checked = !!z.trotzdem;
+  platz.replaceChildren(" · ✗ andere Person gelesen: ", el("strong", {}, (g.name || "?") + (g.geburtsdatum ? " *" + g.geburtsdatum : "")),
+    " – nicht im Paket ", el("label", { class: "vd-trotzdem" }, haken, " trotzdem mitschicken"));
+}
+
+async function zuordnungPruefen() {
+  const nr = (S.vdZoNr = (S.vdZoNr || 0) + 1), p = S.person;
+  const aktuell = new Map(S.docs.map((x) => [x.schluessel, x]));
+  const docs = [...S.sel.values()];
+  $("vd-zuordnung").disabled = true;
+  let i = 0;
+  for (const d of docs) {
+    if (nr !== S.vdZoNr || S.person !== p || !$("versand-dlg").open) return;
+    i++;
+    $("vd-zo-status").textContent = "Dokument " + i + " von " + docs.length + " wird gelesen …";
+    S.vdZuordnung.set(d.schluessel, { laeuft: true });
+    zuordnungZeigen(d);
+    let z;
+    try {
+      const r = await rufen("versand_zuordnung", { patient: p.pid, dateien: (aktuell.get(d.schluessel) || d).dateien.map((f) => f.kennung) });
+      z = (r.dokumente || [])[0] || { ergebnis: "keine" };
+    } catch (e) { z = { fehler: e.message }; }
+    if (nr !== S.vdZoNr || !$("versand-dlg").open) return;
+    S.vdZuordnung.set(d.schluessel, z);
+    zuordnungZeigen(d);
+  }
+  const alle = [...S.vdZuordnung.values()];
+  const zahl = (k) => alle.filter((z) => z.ergebnis === k).length;
+  $("vd-zo-status").textContent = "Geprüft: " + zahl("passt") + " passt, " + zahl("passt_nicht") + " andere Person, " + zahl("keine") + " keine Person lesbar.";
+  $("vd-zuordnung").disabled = false;
+  versandPruefen();
 }
 
 function fehltListe(box, fehlen, satz) {
@@ -1436,6 +1490,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("vd-los").addEventListener("click", versandLos);
   $("vd-link-kopie").addEventListener("click", (e) => kopieren("vd-link", e.target));
   $("vd-pdfpw-kopie").addEventListener("click", (e) => kopieren("vd-pdfpw", e.target));
+  $("vd-zuordnung").addEventListener("click", zuordnungPruefen);
   $("vd-code-kopie").addEventListener("click", (e) => kopieren("vd-code", e.target));
   $("vd-an").addEventListener("input", anPruefen);
   $("chat-auf").addEventListener("click", () => chatAuf());
