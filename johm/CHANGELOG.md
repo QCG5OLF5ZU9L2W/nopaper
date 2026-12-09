@@ -44,6 +44,16 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Name im Kalender „Nachname, Vorname“** (J137, 2026-12-08): in jedem Eintrag, den John schreibt; Quelle ist der Spiegel, wenn die Person dort sicher erkannt ist, sonst die Mail (Komma = „Nachname, Vorname“, sonst letztes Wort samt Namensvorsatz als Nachname). Alte Einträge bleiben.
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 
+## 0.10.130 (2026-12-09)
+
+Nur offline geprüft.
+
+- **AppArmor für qpdf (J130 (32)):** Ubuntus Profil `qpdf` verbot qpdf den RAM-Ordner von johm („Versenden“ endete mit
+  „Das Wasserzeichen ließ sich nicht setzen“). Der Installer setzt jetzt wie für Ghostscript einen markierten Block in
+  `/etc/apparmor.d/local/qpdf` (nur `/dev/shm/johm-archiv-*`, nur eigene Dateien), lädt das Profil neu und nimmt den
+  Block beim Rollback heraus. Ein von Hand gesetzter gleicher Block wird erkannt.
+- **Grund im Protokoll (J130 (33)):** bei einem Fehler von qpdf die letzte Zeile seiner Meldung, ohne Pfade.
+
 ## 0.10.129 (2026-12-09)
 
 Nur offline geprüft. Neue Abhängigkeit: **`qpdf`** (`apt install qpdf`) – ohne qpdf stellt „Versenden“ nichts bereit.

@@ -431,6 +431,19 @@ def info_anhaengen(pdf, info):
     return basis + nachtrag
 
 
+def qpdf_meldung(r, ordner):
+    """J130 (33): letzte nicht leere Zeile der Meldung von qpdf, Pfade des RAM-Ordners durch „…“ ersetzt, höchstens
+    200 Zeichen – für das Protokoll, ohne Inhalte."""
+    roh = getattr(r, "stderr", b"") or b""
+    text = roh.decode("utf-8", "replace") if isinstance(roh, bytes) else str(roh)
+    zeilen = [z.strip() for z in text.splitlines() if z.strip()]
+    if not zeilen:
+        return ""
+    z = zeilen[-1].replace(ordner, "…")
+    z = re.sub(r"/dev/shm/[^\s:/]+", "…", z)
+    return z[:200]
+
+
 def ausgabe_pdf(pdf, diagonal, fuesse, info, passwort, lauf=None):
     """V17: Wasserzeichen und Fußzeilen über jede Seite legen (qpdf --overlay), Eigenschaften setzen, mit AES-256
     verschlüsseln (Passwort zum Öffnen, ohne Einschränkungen; das zweite Passwort ist zufällig und wird verworfen).
@@ -460,7 +473,9 @@ def ausgabe_pdf(pdf, diagonal, fuesse, info, passwort, lauf=None):
         r = lauf([prog, "--object-streams=disable", ein, "--overlay", stempel, "--to=1-z", "--from=1-z", "--", mitte],
                  capture_output=True, timeout=300, env={**umgebung, "TMPDIR": ordner})
         if getattr(r, "returncode", 1) not in (0, 3) or not os.path.exists(mitte):
-            protokoll("pdf", 0, len(pdf), beginn, "QPDF_OVERLAY_" + str(getattr(r, "returncode", "?")))
+            meldung = qpdf_meldung(r, ordner)
+            protokoll("pdf", 0, len(pdf), beginn, "QPDF_OVERLAY_" + str(getattr(r, "returncode", "?"))
+                      + (": " + meldung if meldung else ""))
             raise Fehler(500, "Das Wasserzeichen ließ sich nicht setzen; es wurde nichts bereitgestellt.", "PDF_STEMPEL")
         with open(mitte, "rb") as f:
             zwischen = f.read()
@@ -473,8 +488,9 @@ def ausgabe_pdf(pdf, diagonal, fuesse, info, passwort, lauf=None):
         if getattr(r, "returncode", 1) in (0, 3) and os.path.exists(aus):
             with open(aus, "rb") as f:
                 daten = f.read()
+        meldung = qpdf_meldung(r, ordner)
     if not daten or daten[:5] != b"%PDF-" or b"/Encrypt" not in daten:
-        protokoll("pdf", 0, len(pdf), beginn, "QPDF_VERSCHLUESSELN")
+        protokoll("pdf", 0, len(pdf), beginn, "QPDF_VERSCHLUESSELN" + (": " + meldung if meldung else ""))
         raise Fehler(500, "Die PDF ließ sich nicht verschlüsseln; es wurde nichts bereitgestellt.", "PDF_VERSCHLUESSELN")
     protokoll("pdf verschlüsselt", len(fuesse), len(daten), beginn)
     return daten
@@ -519,6 +535,8 @@ def seiten_auswaehlen(pdf, erste, letzte, lauf=None):
         r = lauf([prog, "--empty", "--pages", ein, f"{erste}-{letzte}", "--", aus], capture_output=True, timeout=300,
                  env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": ordner})
         if getattr(r, "returncode", 1) not in (0, 3) or not os.path.exists(aus):
+            meldung = qpdf_meldung(r, ordner)
+            protokoll("pdf teilen", 0, len(pdf), None, "QPDF_" + str(getattr(r, "returncode", "?")) + (": " + meldung if meldung else ""))
             raise Fehler(500, "Ein großes Dokument ließ sich nicht teilen; es wurde nichts bereitgestellt.", "PDF_TEILEN")
         with open(aus, "rb") as f:
             return f.read()
