@@ -1334,7 +1334,7 @@ class VergroesserungBeimUeberfahren(unittest.TestCase):
         css = (ROOT / "quelle" / "archiv.css").read_text(encoding="utf-8")
         self.assertIn('id="lupe" class="schwebelupe"', html)
         self.assertIn('e.pointerType !== "mouse"', js)                       # nicht auf Touch
-        self.assertIn("setTimeout(() => lupeZeigen(img, k), 500)", js)
+        self.assertIn("setTimeout(() => lupeZeigen(img, k, rahmen), 500)", js)   # J130 (44): mit Rahmen
         self.assertIn('window.addEventListener("scroll", lupeWeg', js)
         self.assertIn('e.key === "Escape") lupeWeg()', js)
         self.assertIn("pointer-events:none", css[css.index(".schwebelupe{"):])

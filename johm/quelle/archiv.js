@@ -679,19 +679,24 @@ function grossWahl() {
 // ------------------------------------------------------------ Vergrößerung beim Überfahren (J127 (47))
 
 let lupeTakt = null, lupeFuer = null;
-function lupeAnbinden(img, k) {
+function lupeAnbinden(img, k, rahmen) {
   img.addEventListener("pointerenter", (e) => {
-    if (e.pointerType !== "mouse" || $("gross").open) return;   // nur mit Maus, nicht über dem Dialog
+    if (e.pointerType !== "mouse" || $("gross").open) return;   // nur mit Maus, nicht über der großen Vorschau
     clearTimeout(lupeTakt);
-    lupeTakt = setTimeout(() => lupeZeigen(img, k), 500);
+    lupeTakt = setTimeout(() => lupeZeigen(img, k, rahmen), 500);
   });
   img.addEventListener("pointerleave", lupeWeg);
 }
 
-function lupeZeigen(img, k) {
+function lupeZeigen(img, k, rahmen) {
   if (!img.isConnected || S.archivFehler.has(k)) return;
   const box = $("lupe"), bild = $("lupe-bild"), hinweis = $("lupe-hinweis");
-  const r = img.getBoundingClientRect();
+  // J130 (44): über einem offenen Dialog muss die Vergrößerung mit in die oberste Ebene – also in den Dialog
+  const ebene = rahmen && rahmen.open ? rahmen : document.body;
+  if (box.parentElement !== ebene) ebene.append(box);
+  // waagerecht neben den Dialog (rahmen), sonst neben das Bild; senkrecht mittig zur Zeile bzw. zum Bild
+  const z = img.getBoundingClientRect(), a = rahmen && rahmen.open ? rahmen.getBoundingClientRect() : z;
+  const r = { left: a.left, right: a.right, top: z.top, height: z.height };
   const h = Math.round(window.innerHeight * 0.6), w = Math.round(h * 0.72);
   // rechts neben das Bild, sonst links; immer ganz im Fenster
   let x = r.right + 12;
@@ -1059,16 +1064,23 @@ function versandOeffnen() {
   $("vd-zuordnung").disabled = false; $("vd-zo-status").textContent = "freiwillig – Versenden geht auch ohne";
   liste.replaceChildren(el("li", {}, el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : ""))));
   const auswahl = [...S.sel.values()];
-  for (const d of auswahl) liste.append(el("li", { "data-schluessel": d.schluessel },
+  for (const d of auswahl) liste.append(versandZeile(d, el("li", { "data-schluessel": d.schluessel },
     d.datum_text + " · " + d.art + " · " + titel(d) + " · " + d.dateien.length + " Datei" + (d.dateien.length > 1 ? "en" : "") + " · ",
     // J130 (41): Vorschau über dem Dialog, Blättern durch die Auswahl, nichts geht verloren
     el("button", { type: "button", class: "vd-ansehen", onclick: () => gross(d, false, auswahl, true) }, "ansehen"),
-    el("span", { class: "vd-zo" })));
+    el("span", { class: "vd-zo" }))));
   $("versand-dlg").showModal();
   versandPruefen();
 }
 
 // J130 (23), (27): vor dem Bereitstellen in PDF/A umwandeln; was nicht geht, wird genannt und nicht versendet.
+// J130 (44): Überfahren einer Zeile im Versand-Dialog zeigt die erste Seite groß neben dem Dialog (wie J127 (47))
+function versandZeile(d, li) {
+  const erste = d.dateien[0];
+  if (erste && !S.archivFehler.has(erste.kennung)) lupeAnbinden(li, erste.kennung, $("versand-dlg"));
+  return li;
+}
+
 function versandKennungen() {
   const aktuell = new Map(S.docs.map((x) => [x.schluessel, x]));
   // J130 (38): „passt nicht“ bleibt draußen, außer die MFA hakt „trotzdem mitschicken“ an
@@ -1485,6 +1497,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   let markTakt = 0;
   window.addEventListener("scroll", lupeWeg, { passive: true });          // (47)
+  $("versand-dlg").addEventListener("scroll", lupeWeg, { passive: true }); // J130 (44)
+  $("versand-dlg").addEventListener("keydown", (e) => {                     // Esc: erst die Vergrößerung, nicht der Dialog
+    if (e.key === "Escape" && !$("lupe").hidden) { e.preventDefault(); e.stopPropagation(); lupeWeg(); }
+  }, true);
+  $("versand-dlg").addEventListener("cancel", (e) => { if (!$("lupe").hidden) { e.preventDefault(); lupeWeg(); } });
+  $("versand-dlg").addEventListener("close", () => { lupeWeg(); document.body.append($("lupe")); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") lupeWeg(); });
   $("gross").addEventListener("toggle", lupeWeg);
   window.addEventListener("scroll", () => {
