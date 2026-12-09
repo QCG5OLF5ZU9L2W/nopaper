@@ -49,6 +49,20 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 - **Lesen der Terminwünsche: Platz, Protokoll, Vorbehalt** (J139, 2026-12-09): Antwortgrenze 3.000 statt 1.100 Token (eine Verlegung mit vier Wunschtagen brauchte 1.125); Grund eines Fehlschlags im Protokoll (`ABGESCHNITTEN`, `KEIN_JSON`, `FORM`); „vielleicht“ & Co. sind nur im Satz der Absage ein Vorbehalt, echte Bedingungen im ganzen Text.
 
+## 0.10.134 (2026-12-09)
+
+J139 gebaut. Nur offline geprüft (erfundene Mails); die Grenze am Server mit der echten Mail gemessen (1.125 Token).
+
+- **Antwortgrenze beim Lesen der Terminwünsche 3.000 Token** (bisher 1.100): Eine Verlegung mit vier Wunschtagen wurde
+  abgeschnitten, John meldete „Terminwünsche bitte manuell prüfen“.
+- **Grund im Protokoll:** `Terminerkennung: ABGESCHNITTEN <n> Token`, `KEIN_JSON <Fehlerart>` oder `FORM <Anzahl>`,
+  nie Inhalt.
+- **Vorbehalt nur im Satz der Absage:** `hedged()` statt `HEDGE` in `split_cannot`, `add_missed_cancel` und
+  `settle_cancel`. Echte Bedingungen (falls nicht, wenn nicht, sonst komm…, es sei denn, unter Vorbehalt, if not,
+  otherwise, unless) gelten im ganzen Text; „vielleicht“, „eventuell“, „evtl.“, „möglicherweise“, „maybe“, „perhaps“,
+  „possibly“ nur im Satz mit Absage, „kann nicht“ oder „muss verschieben“. „Gäbe es vielleicht noch Termine …“ hält die
+  Verlegung nicht mehr fest; der alte Termin wird nach J128 sofort frei.
+
 ## 0.10.133 (2026-12-09)
 
 Nur offline geprüft (im Browser mit erfundenen Daten).
