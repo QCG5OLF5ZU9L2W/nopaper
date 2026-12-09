@@ -478,3 +478,9 @@ nennen.“ Die Anweisung an das Modell ist jetzt nur: Mail lesen, Stichwort nenn
 höchstens drei Wörter aus der Mail; ist die Terminart angegeben, das, was dazukommt; nicht „Termin“ und nicht die
 Verlegung. Die Seite schickt die Terminart (`kind`) mit. J134 (2)–(7) gelten unverändert, insbesondere der Beleg (4).
 
+**Nachtrag 2026-12-09 zu J127 (48), gebaut in 0.10.136:** Wunsch des Verantwortlichen: „können wir bei PKV eventuell
+BLAU als Farbe bekommen?“ Im Suchfeld der Seite `/johm/archiv/` ist der Punkt bei genau einem Treffer blau statt grün,
+wenn die Versicherungsart dieser Person im Spiegel „PKV“ ist (Spalte `versicherung`, J121); Hinweis beim Überfahren. Gelb
+und rot bleiben. Fehlt die Spalte oder das Recht darauf, bleibt der Punkt grün. Nur die Seite Archiv; die Ampel der
+Kartei in der Mailansicht (J112) ist nicht geändert.
+

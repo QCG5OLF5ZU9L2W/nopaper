@@ -112,7 +112,10 @@ function zeigeTreffer(d) {
   const n = S.treffer.length;
   const eins = n === 1 && !d.mehr;
   S.eins = eins;
-  ampel.classList.add(eins ? "gruen" : (n ? "gelb" : "rot"));
+  // J127 (48): genau ein Treffer und privat versichert – blau statt grün.
+  const privat = eins && String(S.treffer[0].versicherung || "").toUpperCase() === "PKV";
+  ampel.classList.add(privat ? "blau" : (eins ? "gruen" : (n ? "gelb" : "rot")));
+  ampel.title = privat ? "Genau ein Treffer · privat versichert" : "";
   $("zahltext").textContent = n === 0 ? "kein Treffer" : (d.mehr ? "über 50 Treffer" : (eins ? "1 Treffer" : d.anzahl + " Treffer"));
   S.treffer.forEach((p, i) => {
     const b = el("button", { type: "button", role: "option", class: "zeile" + (S.person && S.person.pid === p.pid ? " gewaehlt" : ""),

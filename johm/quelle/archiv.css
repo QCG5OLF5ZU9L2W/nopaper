@@ -6,7 +6,7 @@
 .lupe{padding:0 10px;color:#1b6156}
 .feld input{flex:1;border:0;outline:none;padding:10px 4px;font:inherit;font-size:16px;min-width:0;color:inherit}
 .zahl{display:inline-flex;align-items:center;gap:6px;padding:0 10px;font-size:13px;color:#415c55;white-space:nowrap}
-.ampel{width:10px;height:10px;border-radius:50%;background:#cddbd7}.ampel.gruen{background:#2e8b57}.ampel.gelb{background:#e0a400}.ampel.rot{background:#b23b3b}
+.ampel{width:10px;height:10px;border-radius:50%;background:#cddbd7}.ampel.gruen{background:#2e8b57}.ampel.blau{background:#1f63c6}.ampel.gelb{background:#e0a400}.ampel.rot{background:#b23b3b}
 .leeren{background:transparent;color:#415c55;border-left:1px solid #cddbd7;border-radius:0;padding:10px 14px}
 .liste{position:absolute;z-index:5;top:calc(100% + 4px);left:0;right:0;background:#fff;border:1px solid #9aaea8;border-radius:6px;box-shadow:0 6px 18px rgba(18,63,57,.18);overflow:hidden}
 .zeile{display:grid;grid-template-columns:minmax(0,1.3fr) 100px 120px minmax(0,1.8fr);gap:12px;align-items:center;width:100%;text-align:left;background:#fff;color:#163632;border:0;border-left:4px solid transparent;border-bottom:1px solid #e3ebe8;border-radius:0;padding:8px 12px;min-height:42px}

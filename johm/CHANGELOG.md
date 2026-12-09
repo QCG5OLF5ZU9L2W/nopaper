@@ -49,6 +49,14 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Archiv und Akte übersichtlicher** (J138, 2026-12-08): Filter in einer Zeile; Zeitleiste rechts mit aufklappbaren Jahren und Quartalen, Klick zeigt nur den Zeitraum; in der Akte Zeitachse und Dokumente in Kästen mit eigener Scrollleiste und Jahresleiste wie Nextcloud Memories; Diagnosen nie höher als das Raster, abgeschnitten; Chat oben; beim Klingeln auch Dokumente und Vorschauen vorbereiten (nur Arbeitsspeicher, 180 s). Gebaut in 0.10.124.
 - **Lesen der Terminwünsche: Platz, Protokoll, Vorbehalt** (J139, 2026-12-09): Antwortgrenze 3.000 statt 1.100 Token (eine Verlegung mit vier Wunschtagen brauchte 1.125); Grund eines Fehlschlags im Protokoll (`ABGESCHNITTEN`, `KEIN_JSON`, `FORM`); „vielleicht“ & Co. sind nur im Satz der Absage ein Vorbehalt, echte Bedingungen im ganzen Text.
 
+## 0.10.136 (2026-12-09)
+
+J127 (48) gebaut. Zwischenspeicher der Archiv-Seite: `?v=archiv-30`.
+
+- **Archiv: Punkt blau bei privat Versicherten (J127 (48)):** Ein einzelner Treffer, dessen Versicherungsart im Spiegel
+  „PKV“ ist, bekommt im Suchfeld einen blauen statt grünen Punkt; beim Überfahren „Genau ein Treffer · privat
+  versichert“. Mehrere Treffer bleiben gelb, keiner rot. Ohne Versicherungsart im Spiegel bleibt es grün.
+
 ## 0.10.135 (2026-12-09)
 
 Nachtrag zu J134. Nur offline geprüft. Zwischenspeicher der Seite: `?v=runden-7`.
