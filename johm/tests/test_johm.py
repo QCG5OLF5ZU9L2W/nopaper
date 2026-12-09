@@ -3813,6 +3813,14 @@ class DoppelterminGrund(unittest.TestCase):
         r = A.double_reason("Bitte mit Brustultraschall.", [], [{"what": "Brustultraschall", "quote": "mit Brustultraschall"}])
         self.assertEqual(r, {"reason": "Brustultraschall", "source": "mail"})
 
+    def test_terminart_geht_mit_ans_modell(self):
+        gesehen = []
+        A.reading = types.SimpleNamespace(query=lambda regel, daten, *a, **k: gesehen.append(daten) or {"stichwort": "Kontrolle Tastbefund"})
+        r = A.double_reason("Ich muss den Termin (Vorsorge und Kontrolle Tastbefund) verschieben.", [], [], [], "Vorsorge")
+        self.assertEqual(r, {"reason": "Kontrolle Tastbefund", "source": "john"})
+        self.assertEqual(gesehen[0]["terminart"], "Vorsorge")
+        self.assertIn("Stichwort", A.REASON_RULE)
+
     def test_vorschlag_aus_dem_verlauf_nur_mit_beleg(self):
         self.antwort = "Spirale legen"
         r = A.double_reason("Passt der Montag?", ["Ich möchte mir die Spirale legen lassen."])

@@ -472,3 +472,9 @@ Regel und meldet jeden Verstoß als Fehler.
 `hedged(own)` (Sätze wie in J128: Datum und „Dr.“ sind kein Satzende) an allen drei Stellen, an denen bisher `HEDGE` galt.
 `HEDGE` bleibt als Name bestehen, wird aber nicht mehr verwendet. Keine Abweichung vom Text.
 
+**Nachtrag 2026-12-09 zu J134 (0.10.135):** Befund an einer echten Mail („Vorsorge und Kontrolle Tastbefund“): zwei
+Aufrufe, beide `quelle=modell laenge=0`. Vorgabe des Verantwortlichen: „es soll aus der mail was lesen und ein stichwort
+nennen.“ Die Anweisung an das Modell ist jetzt nur: Mail lesen, Stichwort nennen, wofür die Person den Termin möchte,
+höchstens drei Wörter aus der Mail; ist die Terminart angegeben, das, was dazukommt; nicht „Termin“ und nicht die
+Verlegung. Die Seite schickt die Terminart (`kind`) mit. J134 (2)–(7) gelten unverändert, insbesondere der Beleg (4).
+
