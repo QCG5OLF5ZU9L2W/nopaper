@@ -347,3 +347,18 @@ für eine andere Praxis) nur auf ausdrücklichen Wunsch auf anderem Weg. Vorschl
 verschlüsseltes ZIP mit demselben Passwort, ohne Wasserzeichen, Prüfsummen in johm (Hinweis: iPhone öffnet
 verschlüsselte ZIP nur mit Zusatz-App). (8) **Offen – Größe:** Bei vielen Bildern kann die PDF groß werden; Grenze und
 Hinweis an die MFA vor dem Senden festlegen (Bezug `MAX_DATEI_MB`).
+
+**Nachtrag 2026-12-09, 03:23 – Entscheidungen zu V17 (6)–(8)** (Verantwortlicher und DSB: „1. Derzeit ein Passwort per
+SMS 2. Vorerst nur PDF als Format, Originale nur auf den ausdrücklichen Wunsch der Pat. 3. ich halte eine Stückelung in
+50MB Happen für sinnvoll, die Dateien bekommen dann eine Nr.“; **entschieden, nicht gebaut**; beantwortet V17 (6)–(8)).
+(V17a) **Passwort per SMS:** johm erzeugt je Sendung ein eigenes Passwort für die PDF (getrennt vom Abrufcode) und
+schickt es per SMS über das Gateway der Praxis an dieselbe Mobilnummer; alle Teile einer Sendung haben dasselbe Passwort.
+Es wird nirgends gespeichert (johm vermerkt nur, dass es gesendet wurde). Schutz nach dem Download bleibt: Datei und
+Passwort liegen getrennt, sobald die Person das Passwort z. B. in einen Passwort-Manager legt. Das Dokumenten-Passwort
+je Person bei der TOTP-Einrichtung bleibt als spätere Möglichkeit, nicht entschieden. (V17b) **Nur PDF:** Originaldateien
+gibt es nur auf ausdrücklichen Wunsch der Person und nicht über diesen Weg; der Haken für ein zweites Paket entfällt
+vorerst. (V17c) **Teile zu höchstens 50 MB:** Wird die PDF größer, teilt johm sie in Teile zu höchstens 50 MB, an
+Dokumentgrenzen (ein Dokument wird nur dann über Seiten geteilt, wenn es allein größer ist). Jeder Teil ist ein eigenes
+Paket mit eigenem Abruf (V5), Dateiname `Dokumente Teil <i> von <n>.pdf`, im Wasserzeichen zusätzlich „Teil i von n“;
+alle Teile tragen dieselbe Vorgangsnummer. johm vermerkt die SHA-256 jedes Teils. Bei einem Teil heißt die Datei nur
+`Dokumente.pdf`. Offen: ob die Links aller Teile in einer SMS bzw. Mail stehen oder auf einer Sammelseite.
