@@ -250,8 +250,8 @@ class Route(unittest.TestCase):
         self.rufen(patient="99001", frage="Was steht zu Kalium?")
         inhalt = self.gesehen[0][1][-1]["content"]
         self.assertIn("REGELWERK DER PRAXIS (freigegebene Regeln):\n[SS-02]", inhalt)
-        self.assertIn("RICHTLINIEN (Wortlaut, je Abschnitt Marke und Fassung):\n[RL MU-RL § 2] (Fassung: 01.01.2026)", inhalt)
-        self.assertLess(inhalt.index("RICHTLINIEN"), inhalt.index("FRAGE DER MFA"))
+        self.assertIn("WISSEN DER PRAXIS (Seiten der Praxis und Richtlinien, je Abschnitt mit Beleg):\n[RL MU-RL § 2] (Fassung: 01.01.2026)", inhalt)
+        self.assertLess(inhalt.index("WISSEN DER PRAXIS ("), inhalt.index("FRAGE DER MFA"))
         self.assertIn("[RL Mu-RL § 2 Abs. 9]", self.gesehen[0][1][0]["content"])                  # Anweisung kennt die Marke
         self.assertEqual(len(gefragt), 2)                                               # zweiter Lauf mit Kartei-Wörtern
         summe = sum(len(b["content"]) for b in self.gesehen[0][1][1:])
@@ -267,7 +267,7 @@ class Route(unittest.TestCase):
         archiv_chat.richtlinien_fuer = lambda frage, extra="": []
         archiv_chat.regeln_fuer = lambda frage: ""
         self.rufen(patient="99001", frage="Was steht zu Kalium?")
-        self.assertNotIn("RICHTLINIEN (Wortlaut", self.gesehen[2][1][-1]["content"])
+        self.assertNotIn("WISSEN DER PRAXIS (Seiten", self.gesehen[2][1][-1]["content"])
         self.assertNotIn("REGELWERK DER PRAXIS", self.gesehen[2][1][-1]["content"])
 
     def test_texterkennung_laeuft_noch(self):

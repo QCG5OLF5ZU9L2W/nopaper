@@ -560,7 +560,7 @@ def discuss(item,p):
         import richtlinien
         frei=44000-(sum(len(h["content"]) for h in history)+len(material)+len(prompt)+len(instruction))
         prompt+=richtlinien.prompt_teil(richtlinien.fuer(instruction+" "+ctx.get("subject",""),frei),intern=not patient_reply)
-    except Exception as e:print("Richtlinien:",type(e).__name__,flush=True)
+    except Exception as e:print("Wissen:",type(e).__name__,flush=True)
     msgs=[{"role":"system","content":prompt},{"role":"user","content":material},*history,{"role":"user","content":instruction}]
     # J98: the answer in the chat field is thought through (setting chat_thinking); only the answer itself is shown.
     try:result=appointments.chat_call({"model":MODEL,"messages":msgs,"stream":False,"options":{"temperature":0.15,"num_ctx":32768}},

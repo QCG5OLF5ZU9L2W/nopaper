@@ -52,6 +52,23 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Anruf am Tab erkennbar** (J136 (11)–(16), 2026-12-09): Beim Klingeln wechseln Favicon und Titel („☎ Anruf“) etwa einmal je Sekunde, im Gespräch grünes Symbol und „☎ Im Gespräch“, danach Normalzustand; nie Name oder Nummer im Titel; bei „Bewegung reduzieren“ ohne Wechsel.
 - **Anruf-Tab: Terminsuche wie in johm Mail, Button „Termin buchen“** (J140 (8)–(12), 2026-12-09): Wochenansicht nach J20 mit Filtern, Farben, Tooltip und Doppeltermin; Terminart und Tage statt von–bis; Platz anklicken, dann „Termin buchen“; die Wochenansicht wird ein gemeinsamer Baustein für johm Mail und den Anruf-Tab; Termine und Buchen auch auf der gewöhnlichen Archiv-Seite (J140 (13)), Telefon dort aus dem Spiegel. Grundsatz (J140 (14)): Der Anruf-Tab ist die Archiv-Seite mit Automatik; Funktionen gibt es immer auf beiden. Gebaut in 0.10.141.
 - **Richtlinien im Wortlaut** (J141, 2026-12-09): Richtlinien (erste: Mutterschafts-Richtlinie) als Unterseiten im Kollektiv, Freigabe je Richtlinie im Steckbrief; John sucht passende Abschnitte (BM25, Wortteile) und gibt sie ganz mit – im ersten Entwurf, im Chat zur Mail und im Archiv-Chat; Platz nach Bedarf (Archiv-Chat mindestens 6.000, höchstens 30.000 Zeichen), Beleg `[RL …]`; Praxisregel geht vor; der erste Entwurf und der Archiv-Chat bekommen auch das Regelwerk.
+- **Das ganze Kollektiv** (J142, 2026-12-09): John beachtet alle Seiten der Ordner aus `/admin` (Vorgabe `.Kollektive/Praxis`) auf jeder Ebene; Praxisseiten ohne eigene Freigabe, Richtlinien und Regelzeilen nur freigegeben; Regelzeilen nie als Text. Gebaut in 0.10.143.
+
+## 0.10.143 (2026-12-09)
+
+J142 gebaut. Zwischenspeicher: `/johm/admin` `?v=wissen-1`.
+
+- **Ordner in `/admin` (J142 (1)):** Liste „Ordner, die John beachtet“ (`knowledge_paths`, Vorgabe `.Kollektive/Praxis`,
+  leer = aus) statt der Felder für Regelwerk und Richtlinien. Beim Speichern: Erreichbarkeit je Ordner und Zahlen
+  (Seiten, Praxisseiten, Richtlinien, Regeln).
+- **Alles auf jeder Ebene (J142 (2)–(4)):** `richtlinien.py` liest rekursiv (bis 8 Ebenen, höchstens 3.000 Seiten), ohne
+  „alt“ und versteckte Ordner; prüft zuerst nur das ETag der Wurzel und steigt nur in geänderte Ordner hinab. Richtlinie =
+  Ordner mit Steckbrief in `Readme.md` (nur freigegeben); alle übrigen Seiten = Praxiswissen ohne eigene Freigabe;
+  Regelzeilen werden aus dem Text entfernt und gehen nur über das Regelwerk (freigegeben) an das Modell.
+- **Regelwerk (J89):** `regelwerk.rows_for` nimmt die Regelzeilen aus allen Seiten; der Archiv-Chat ebenso.
+- **Belege:** `[Praxis: <Seite> – <Abschnitt>]` neben `[RL …]` und `[SS-02]`; Anweisung „Was dort steht, ist zu beachten“;
+  ohne Treffer „Dazu finde ich nichts in den Unterlagen der Praxis.“
+- **Protokoll:** „Wissen: …“ statt „Regelwerk: …“ und „Richtlinien: …“, nur Zahlen.
 
 ## 0.10.142 (2026-12-09)
 

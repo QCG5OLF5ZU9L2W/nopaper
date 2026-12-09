@@ -1024,113 +1024,142 @@ class Kalender(unittest.TestCase):
         A.warm(ctx)
         self.assertEqual(len(gelesen), 1)
 
+    def wissen_dav(self, baum, etags=None, gefragt=None):
+        """Stellvertreter für WebDAV: `baum` ist {pfad: inhalt} unter der Wurzel, Ordner als dict. ETags je Pfad."""
+        import richtlinien as RL
+        RL._baum.clear(); RL._seiten.clear()
+        RL._stand.update(geprueft=None, pfade=(), stuecke=[], richtlinien=[], regeln=[], df={}, laenge=1.0, praxis=0, gebaut=False)
+        etags = {} if etags is None else etags
+        gefragt = [] if gefragt is None else gefragt
+        basis = "/remote.php/dav/files/john/.Kollektive/Praxis/"
+
+        def knoten(rel):
+            k = baum
+            for teil in [t for t in rel.split("/") if t]:
+                k = k[teil]
+            return k
+
+        def anfrage(methode, url, body=None, headers=None):
+            pfad = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
+            rel = pfad[len(basis):] if pfad.startswith(basis) else ""
+            gefragt.append(methode + (" 0" if (headers or {}).get("Depth") == "0" else ""))
+            if methode == "PROPFIND":
+                k = knoten(rel)
+                if (headers or {}).get("Depth") == "0":
+                    return (f'<d:multistatus xmlns:d="DAV:"><d:response><d:href>{pfad}</d:href><d:propstat><d:prop>'
+                            f'<d:getetag>{etags.get(rel.strip("/"), "w")}</d:getetag></d:prop></d:propstat></d:response></d:multistatus>').encode(), {}
+                zeilen = ""
+                for name, wert in k.items():
+                    unter = (rel.strip("/") + "/" + name).strip("/")
+                    ordner = isinstance(wert, dict)
+                    zeilen += (f"<d:response><d:href>{urllib.parse.quote(basis + unter)}{'/' if ordner else ''}</d:href><d:propstat><d:prop>"
+                               f"<d:getetag>{etags.get(unter, 'e')}</d:getetag><d:resourcetype>{'<d:collection/>' if ordner else ''}"
+                               f"</d:resourcetype></d:prop></d:propstat></d:response>")
+                return (f'<d:multistatus xmlns:d="DAV:"><d:response><d:href>{urllib.parse.quote(pfad)}</d:href><d:propstat><d:prop>'
+                        f'<d:getetag>{etags.get(rel.strip("/"), "w")}</d:getetag></d:prop></d:propstat></d:response>{zeilen}</d:multistatus>').encode(), {}
+            return knoten(rel).encode(), {}
+        return types.SimpleNamespace(base="https://nc.example.org", cfg={"username": "john"}, request=anfrage)
+
     def test_regelwerk_aus_dem_kollektiv(self):
-        # J89: Seiten über WebDAV, nur freigegebene Zeilen, passend zur Frage; neu gelesen nur bei neuem ETag.
+        # J89, J142: Regelzeilen aus allen Seiten des Kollektivs, nur freigegebene, passend zur Frage.
         import regelwerk as R
-        R._pages.clear(); R._state.update(checked=None, path="")
         seite = ("# Schwangerschaft\n\n| Nr. | Anlass | Regel | Quelle (Stand) | Freigabe |\n|---|---|---|---|---|\n"
                  "| SS-02 | Vorsorgeuntersuchungen | Alle 4 Wochen, ab 32. SSW alle 2 Wochen. | Mu-RL | Dr. A, 10.12.2026 |\n"
-                 "| SS-04 | 1. Ultraschall-Screening | 8+0 bis 11+6 SSW. | Mu-RL | offen |\n").encode()
-        nachsorge = ("# Nachsorge\n\n| NS-02 | Mammakarzinom, Jahre 1 bis 3 | Vierteljährlich. | S3 | Dr. A, 10.12.2026 |\n").encode()
-        etags = {"1.md": '"a"', "2.md": '"b"'}
+                 "| SS-04 | 1. Ultraschall-Screening | 8+0 bis 11+6 SSW. | Mu-RL | offen |\n")
+        nachsorge = "# Nachsorge\n\n| NS-02 | Mammakarzinom, Jahre 1 bis 3 | Vierteljährlich. | S3 | Dr. A, 10.12.2026 |\n"
         gefragt = []
-        dav = types.SimpleNamespace(base="https://nc.example.org", cfg={"username": "praxis@example.org"})
-        def anfrage(methode, url, body=None, headers=None):
-            gefragt.append(methode)
-            if methode == "PROPFIND":
-                zeilen = "".join(f"<d:response><d:href>/remote.php/dav/files/x/R/{n}</d:href><d:propstat><d:prop><d:getetag>{e}</d:getetag></d:prop></d:propstat></d:response>" for n, e in etags.items())
-                return ('<d:multistatus xmlns:d="DAV:">' + zeilen + "</d:multistatus>").encode(), {}
-            return (seite if url.endswith("1.md") else nachsorge), {}
-        dav.request = anfrage
+        dav = self.wissen_dav({"Praxis-Regelwerk": {"1.md": seite, "Tiefer": {"2.md": nachsorge}}}, gefragt=gefragt)
+        cfg = {"knowledge_paths": [".Kollektive/Praxis"]}
         aus = io.StringIO()
         with contextlib.redirect_stdout(aus):
-            teil = R.prompt_for(dav, {"rules_path": ".Kollektive/Praxis/Praxis-Regelwerk"}, "In welchem Abstand sollten Vorsorgeuntersuchungen in der Schwangerschaft sein?")
+            teil = R.prompt_for(dav, cfg, "In welchem Abstand sollten Vorsorgeuntersuchungen in der Schwangerschaft sein?")
         self.assertIn("[SS-02] Vorsorgeuntersuchungen: Alle 4 Wochen", teil)
         self.assertNotIn("SS-04", teil)                                             # nicht freigegeben
         self.assertNotIn("NS-02", teil)                                             # passt nicht zur Frage
-        self.assertEqual(gefragt, ["PROPFIND", "GET", "GET"])
-        self.assertIn("2 Seiten · 3 Regeln · 2 freigegeben", aus.getvalue())
+        self.assertEqual(gefragt.count("GET"), 2)                                   # auch die tiefere Ebene
+        self.assertIn("3 Regeln · 2 Regeln freigegeben", aus.getvalue())
         self.assertNotIn("Vorsorge", aus.getvalue())                               # keine Inhalte im Protokoll
-        # Ohne passende Regel: kurz sagen, nichts erfinden. Unverändertes ETag: kein GET.
-        R._state["checked"] = None
         with contextlib.redirect_stdout(io.StringIO()):
-            leer = R.prompt_for(dav, {"rules_path": ".Kollektive/Praxis/Praxis-Regelwerk"}, "Wann kommt das Labor?")
-        self.assertIn("Dazu steht keine Regel im Regelwerk", leer)
-        self.assertEqual(gefragt[3:], ["PROPFIND"])
-        self.assertEqual(R.prompt_for(dav, {"rules_path": ""}, "egal"), "")       # aus
+            leer = R.prompt_for(dav, cfg, "Wann kommt das Labor?")
+            self.assertIn("Dazu steht keine Regel im Regelwerk", leer)
+            self.assertEqual(R.prompt_for(dav, {"knowledge_paths": []}, "egal"), "")      # aus
 
-    def test_richtlinien_im_wortlaut(self):
-        # J141: Unterseite je Richtlinie mit Steckbrief; nur freigegebene; Abschnitte ganz, nach Wortgewicht; Ordner „alt“
-        # wird übergangen; neu gelesen nur bei neuem ETag; Protokoll nur Zahlen.
+    def test_wissen_der_praxis(self):
+        # J142: alle Seiten auf jeder Ebene; Praxisseiten gelten ohne Freigabe, Richtlinien nur mit Freigabe im Steckbrief,
+        # Regelzeilen nie als Text; „alt“ und versteckte Ordner werden übergangen; nachgelesen nur bei neuem ETag.
         import richtlinien as RL
-        RL._ordner.clear(); RL._stand.update(geprueft={}, pfad="", stuecke=[], richtlinien=[], df={}, laenge=1.0)
         readme = ("# Muster-Richtlinie\n\n| Steckbrief | |\n|---|---|\n| Kurzname | MU-RL |\n| Fassung | 01.01.2026 |\n"
                   "| Themen | Schwangerschaft |\n| Freigabe der Praxis | {frei} |\n")
         haupt = ("# Muster-Richtlinie – Text\n\n## § 2 Vorsorge\n\n(9) Ultraschall-Screening 8 + 0 bis 11 + 6 SSW.\n\n"
                  "(11) Screening auf Schwangerschaftsdiabetes zwischen 24 + 0 und 27 + 6 SSW.\n\n"
                  "## § 7 Wochenbett\n\n(1) Eine Untersuchung in der ersten Woche nach der Geburt.\n")
-        dateien = {"MU": {"Readme.md": readme.format(frei="Dr. Muster, 10.12.2026"), "01 Text.md": haupt},
-                   "ZWEI": {"Readme.md": readme.replace("MU-RL", "ZW-RL").format(frei="offen"), "01 Text.md": haupt},
-                   "alt": {"Readme.md": readme.format(frei="ja"), "01 Text.md": haupt}}
-        etag = {"wert": '"1"'}
-        gefragt = []
-        basis = "/remote.php/dav/files/john/.Kollektive/Praxis/Richtlinien/"
-
-        def antwort(eintraege, selbst):
-            zeilen = "".join(f"<d:response><d:href>{h}</d:href><d:propstat><d:prop><d:getetag>{etag['wert']}</d:getetag>"
-                             f"<d:resourcetype>{'<d:collection/>' if o else ''}</d:resourcetype></d:prop></d:propstat></d:response>"
-                             for h, o in eintraege)
-            return (f'<d:multistatus xmlns:d="DAV:"><d:response><d:href>{selbst}</d:href></d:response>{zeilen}</d:multistatus>').encode(), {}
-
-        def anfrage(methode, url, body=None, headers=None):
-            pfad = urllib.parse.unquote(urllib.parse.urlsplit(url).path)
-            gefragt.append(methode)
-            if methode == "PROPFIND" and pfad == basis:
-                return antwort([(basis + n + "/", True) for n in dateien], basis)
-            if methode == "PROPFIND":
-                ordner = pfad[len(basis):].strip("/")
-                return antwort([(basis + ordner + "/" + urllib.parse.quote(n), False) for n in dateien[ordner]], pfad)
-            ordner, name = pfad[len(basis):].split("/", 1)
-            return dateien[ordner][name].encode(), {}
-
-        dav = types.SimpleNamespace(base="https://nc.example.org", cfg={"username": "john"}, request=anfrage)
+        woche = "# Eine Woche ändern\n\nIm Kalender die Woche öffnen und das Raster für die Vertretung umstellen.\n"
+        regeln = ("# Regeln\n\nVorbemerkung zum Regelwerk der Praxis für alle Mitarbeitenden.\n\n"
+                  "| Nr. | Anlass | Regel | Quelle (Stand) | Freigabe |\n|---|---|---|---|---|\n"
+                  "| SS-09 | Geheimregel Zwischenblutung | Nie anwenden. | X | offen |\n")
+        baum = {"Readme.md": "# Praxis\n\nWillkommen im Kollektiv der Praxis, hier stehen alle Abläufe.\n",
+                "Eine Woche ändern.md": woche,
+                "Praxis-Regelwerk": {"Readme.md": regeln,
+                                     "Mutterschafts RL": {"Readme.md": readme.format(frei="AFÜ 09.12.2026"), "01 Text.md": haupt}},
+                "Entwurf RL": {"Readme.md": readme.replace("MU-RL", "ZW-RL").format(frei="offen"), "01 Text.md": haupt},
+                "alt": {"Alte Seite.md": "# Alt\n\nVeraltete Woche ändern Anleitung, die nie gelten soll.\n"},
+                ".attachments.12": {"x.md": "# Anhang\n\nWoche ändern als Anhang, nie lesen bitte.\n"}}
+        etags, gefragt = {}, []
+        dav = self.wissen_dav(baum, etags, gefragt)
+        cfg = {"knowledge_paths": [".Kollektive/Praxis"]}
         aus = io.StringIO()
         with contextlib.redirect_stdout(aus):
-            st = RL.fuer("Wann ist das Screening auf Schwangerschaftsdiabetes?", 30000, dav=dav, cfg={})
-        self.assertEqual(RL.status()["namen"], ["MU-RL", "ZW-RL"])                   # „alt“ übergangen
-        self.assertEqual((RL.status()["freigegeben"], {s["marke"] for s in st}), (1, {"MU-RL § 2 Abs. 9–11"}))
-        self.assertIn("24 + 0 und 27 + 6 SSW", RL.block(st))
+            st = RL.fuer("Wann ist das Screening auf Schwangerschaftsdiabetes?", 30000, dav=dav, cfg=cfg)
+            woche_st = RL.fuer("Wie kann ich eine Woche ändern?", 30000, dav=dav, cfg=cfg)
+        status = RL.status()
+        self.assertEqual((status["namen"], status["freigegeben"], status["praxis"]), (["ZW-RL", "MU-RL"], 1, 3))
+        self.assertEqual(status["regeln"], 1)
+        self.assertEqual([s["beleg"] for s in st], ["RL MU-RL § 2 Abs. 9–11"])
         self.assertIn("[RL MU-RL § 2 Abs. 9–11] (Fassung: 01.01.2026)", RL.block(st))
-        self.assertIn("2 Richtlinien · 1 freigegeben · 2 Abschnitte", aus.getvalue())
-        self.assertIn("Richtlinien: 1 Abschnitte", aus.getvalue())
-        self.assertNotIn("Screening", aus.getvalue())                                   # keine Inhalte im Protokoll
-        self.assertNotIn("Wann", aus.getvalue())
-        # Wortteile zählen; Wörter, die nirgends stehen, ergeben nichts; zu wenig Platz ergibt nichts.
+        self.assertEqual(woche_st[0]["beleg"], "Praxis: Eine Woche ändern")
+        self.assertIn("[Praxis: Eine Woche ändern]\n", RL.block(woche_st))
+        self.assertNotIn("Fassung", RL.block(woche_st[:1]))
+        texte = " ".join(s["text"] for s in RL._stand["stuecke"])
+        self.assertNotIn("Geheimregel", texte)                                     # Regelzeile nie als Text
+        self.assertIn("Vorbemerkung", texte)                                       # der übrige Text der Seite schon
+        self.assertNotIn("Veraltete", texte)                                       # „alt“ übergangen
+        self.assertNotIn("Anhang", texte)                                          # versteckter Ordner übergangen
+        self.assertIn("7 Seiten · 3 Praxisseiten · 2 Richtlinien · 1 freigegeben", aus.getvalue())
+        self.assertNotIn("Screening", aus.getvalue())                              # keine Inhalte im Protokoll
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual([s["marke"] for s in RL.fuer("diabetes?", 30000, dav=dav, cfg={})], ["MU-RL § 2 Abs. 9–11"])
-            self.assertEqual(RL.fuer("Wann kommt das Labor?", 30000, dav=dav, cfg={}), [])
-            self.assertEqual(RL.fuer("diabetes", 2500, dav=dav, cfg={}), [])                   # unter MIN_SONST
-            self.assertEqual(RL.fuer("diabetes", 30000, dav=dav, cfg={"guidelines_path": ""}), [])   # aus
-        # Innerhalb einer Minute kein PROPFIND; danach nur Ordner prüfen, GET nur bei neuem ETag.
+            self.assertEqual(RL.fuer("Wann kommt das Labor?", 30000, dav=dav, cfg=cfg), [])
+            self.assertEqual(RL.fuer("diabetes", 2500, dav=dav, cfg=cfg), [])             # unter MIN_SONST
+            self.assertEqual(RL.fuer("diabetes", 30000, dav=dav, cfg={"knowledge_paths": []}), [])   # aus
+        # Innerhalb einer Minute keine Anfrage; danach nur das ETag der Wurzel; geändert -> nur der geänderte Zweig.
         vorher = len(gefragt)
         with contextlib.redirect_stdout(io.StringIO()):
-            RL.fuer("Wochenbett", 30000, dav=dav, cfg={})
+            RL.fuer("Wochenbett", 30000, dav=dav, cfg=cfg)
         self.assertEqual(len(gefragt), vorher)
-        RL._stand["geprueft"].clear()
+        RL._stand["geprueft"] = None
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual([s["marke"] for s in RL.fuer("Wochenbett", 30000, dav=dav, cfg={})], ["MU-RL § 7 Abs. 1"])
-        self.assertNotIn("GET", gefragt[vorher:])
-        # Ganze Abschnitte: was nicht ganz passt, fällt weg (kuerzen); Satz für die Patientin ohne Marken-Regel.
+            RL.fuer("Wochenbett", 30000, dav=dav, cfg=cfg)
+        self.assertEqual(gefragt[vorher:], ["PROPFIND 0"])
+        baum["Eine Woche ändern.md"] = woche + "\nNeu: auch die Sprechzeiten prüfen.\n"
+        etags.update({"": "w2", "Eine Woche ändern.md": "e2"})
+        RL._stand["geprueft"] = None
+        vorher = len(gefragt)
+        with contextlib.redirect_stdout(io.StringIO()):
+            neu = RL.fuer("Sprechzeiten prüfen", 30000, dav=dav, cfg=cfg)
+        self.assertEqual(gefragt[vorher:], ["PROPFIND 0", "PROPFIND", "GET"])      # Unterordner mit altem ETag: kein Abstieg
+        self.assertEqual(neu[0]["beleg"], "Praxis: Eine Woche ändern")
+        # Ganze Abschnitte; Sätze für Patientin und MFA.
         self.assertEqual(RL.kuerzen(st, 10), [])
-        self.assertIn("ohne Marken", RL.prompt_teil(st, intern=False))
-        self.assertIn("Dazu finde ich nichts in den Richtlinien", RL.prompt_teil(st))
+        self.assertIn("ohne Belege in Klammern", RL.prompt_teil(st, intern=False))
+        self.assertIn("Dazu finde ich nichts in den Unterlagen der Praxis", RL.prompt_teil(st))
+        self.assertIn("Was dort steht, ist zu beachten", RL.prompt_teil(st))
         self.assertEqual(RL.prompt_teil([]), "")
-        # Lange Abschnitte werden an Absatzgrenzen geteilt, nie über STUECK hinaus (außer ein einzelner Block).
+        # Lange Abschnitte werden an Absatzgrenzen geteilt.
         lang = "## § 3 Lang\n\n" + "\n\n".join(f"({i}) " + "Wort " * 300 for i in range(1, 8))
         teile = RL.zerlegen(lang, "MU-RL", "x")
         self.assertGreater(len(teile), 1)
         self.assertTrue(all(len(t["text"]) <= RL.STUECK + 100 for t in teile))
         self.assertEqual(teile[0]["marke"], "MU-RL § 3 Abs. 1–2")
+        self.assertEqual(RL.pfade({}), [".Kollektive/Praxis"])                         # Vorgabe: das Kollektiv „Praxis“
 
     def test_richtlinien_im_ersten_entwurf(self):
         # J141 (7): der erste Entwurf (mail.py) bekommt Regelwerk und Richtlinien; Fehler halten ihn nicht auf.
@@ -1155,12 +1184,12 @@ class Kalender(unittest.TestCase):
         teil = raum["guideline_part"]("Termin", "Wann ist der Zuckertest?", 1000)
         self.assertIn("[SS-02]", teil)
         self.assertIn("RICHTLINIEN", teil)
-        self.assertIn("ohne Marken", teil)                                           # Antwort an die Patientin
+        self.assertIn("ohne Belege in Klammern", teil)                               # Antwort an die Patientin
         self.assertEqual(gesehen, [raum["ENTWURF_GESAMT"] - 1000 - len("\nRegelwerk der Praxis: [SS-02] …")])
         sys.modules["richtlinien"] = types.SimpleNamespace(fuer=lambda *a: 1 / 0, prompt_teil=RL.prompt_teil)
         with contextlib.redirect_stdout(io.StringIO()) as aus:
             self.assertEqual(raum["guideline_part"]("", "x", 0), "\nRegelwerk der Praxis: [SS-02] …")
-        self.assertIn("Richtlinien: ZeroDivisionError", aus.getvalue())
+        self.assertIn("Wissen: ZeroDivisionError", aus.getvalue())
         self.assertIn("guideline_part(str(msg.get(\"Subject\",\"\")), body", quelle)
 
     def test_zwei_postfaecher_verdraengen_sich_nicht(self):
