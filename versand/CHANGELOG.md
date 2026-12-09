@@ -13,6 +13,7 @@ Neueste Fassung zuerst. Die Nummern V1–V10 und die Nachträge verweisen auf `A
 
 ## Entschieden, nicht gebaut
 
+- **SHA-256 des Originals auf jeder Seite (V17d, 2026-12-09):** klein in der Fußzeile, vollständig; johm vermerkt die Prüfsummen der Originale je Vorgang.
 - **V17 entschieden (2026-12-09):** Passwort der PDF je Sendung per SMS, nur PDF (Originale nur auf ausdrücklichen
   Wunsch, anderer Weg), Teile zu höchstens 50 MB mit Nummer („Teil i von n“), dieselbe Vorgangsnummer.
 - **Eine verschlüsselte PDF statt ZIP (V17, 2026-12-09):** alle Dokumente in einer PDF (öffnet auf jedem Gerät
