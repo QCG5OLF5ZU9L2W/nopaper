@@ -51,6 +51,16 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Anruf-Tab: Termine der Person, Buchen am Telefon, Bestätigung per Mail** (J140, 2026-12-09): kommende Termine der nächsten sechs Monate beim Annehmen; „Termin suchen“ mit gesetzter Person, direkt buchen; Bestätigung per Mail an die Adresse aus dem Spiegel (MFA kann ändern), mit Absage-Link (Antwort nach J31) und ICS-Anhang. SMS erst mit eigenem Gateway. Gebaut in 0.10.137.
 - **Anruf am Tab erkennbar** (J136 (11)–(16), 2026-12-09): Beim Klingeln wechseln Favicon und Titel („☎ Anruf“) etwa einmal je Sekunde, im Gespräch grünes Symbol und „☎ Im Gespräch“, danach Normalzustand; nie Name oder Nummer im Titel; bei „Bewegung reduzieren“ ohne Wechsel.
 
+## 0.10.140 (2026-12-09)
+
+Fehler behoben (Befund vom 2026-12-09: nach dem Gespräch „Aufgelegt“ mit Namen im Band, aber „Noch keine Person
+gewählt“ und leere Akte). Zwischenspeicher der Archiv-Seite: `?v=archiv-33`.
+
+- **Annehmen in derselben Sekunde wie das Klingeln (J136):** Der Tab erkannte einen neuen Zustand der Nebenstelle am
+  Zeitstempel, der nur Sekunden hat. Wurde in derselben Sekunde angenommen, galt das Gespräch als „nichts Neues“, und
+  die Person wurde nie gewählt. Jeder Zustand trägt jetzt eine laufende Nummer (`folge`); der Tab vergleicht sie und den
+  Zustand selbst.
+
 ## 0.10.139 (2026-12-09)
 
 Fehler behoben (Befund vom 2026-12-09: „akte bleibt leer“ im Anruf-Tab, „beim klick auf akte füllt die sich“).

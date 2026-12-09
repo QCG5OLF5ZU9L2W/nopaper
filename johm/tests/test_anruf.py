@@ -71,6 +71,18 @@ class Gruppenruf(unittest.TestCase):
         with contextlib.redirect_stdout(self.aus):
             lauf(los())
 
+    def test_annehmen_in_derselben_sekunde_ist_ein_neuer_zustand(self):
+        """0.10.140: Klingeln und Annehmen in derselben Sekunde – der Tab erkennt das Gespräch an der laufenden Nummer."""
+        self.ereignisse(klingeln("21"))
+        vorher = self.z.zustand("21")
+        self.ereignisse(ende("21", "ANSWER"))
+        nachher = self.z.zustand("21")
+        self.assertEqual(nachher["zustand"], "gespraech")
+        self.assertGreater(nachher["folge"], vorher["folge"])
+        js = (ROOT / "quelle" / "archiv.js").read_text(encoding="utf-8")
+        self.assertIn("ANRUF.letzt.folge !== d.folge", js)
+        self.assertNotIn("ANRUF.letzt.zeit !== d.zeit", js)
+
     def test_klingeln_ohne_namen_und_vorbereitet(self):
         self.ereignisse(klingeln("21"), klingeln("22"))
         for n in ("21", "22"):
