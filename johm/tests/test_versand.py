@@ -752,6 +752,90 @@ class AppArmorImInstaller(unittest.TestCase):
 
 
 
+class AppArmorQpdf(unittest.TestCase):
+    """J130 (32): derselbe markierte Block für Ubuntus Profil qpdf."""
+    BLOCK = ("# johm versand V17 – Anfang\nowner /dev/shm/johm-archiv-*/ r,\nowner /dev/shm/johm-archiv-*/** rwk,\n"
+             "# johm versand V17 – Ende\n")
+
+    def setUp(self):
+        import shutil
+        import subprocess
+        import tempfile
+        self.subprocess = subprocess
+        self.d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.d, True)
+        kopf = (ROOT / "installer" / "kopf.sh").read_text(encoding="utf-8")
+        a = kopf.index("apparmor_qpdf() {")
+        self.funktion = kopf[a:kopf.index("\n}\n", a) + 3]
+        (self.d / "bin").mkdir()
+        parser = self.d / "bin" / "apparmor_parser"
+        parser.write_text('#!/bin/sh\necho "$@" >> "%s"\n' % (self.d / "geladen"))
+        parser.chmod(0o755)
+        (self.d / "qpdf").write_text("profile qpdf /usr/bin/qpdf {\n  include if exists <local/qpdf>\n}\n")
+
+    def lauf(self, wie):
+        skript = (f"set -euo pipefail\naa_qpdf={self.d}/qpdf\naa_qpdf_local={self.d}/local/qpdf\n"
+                  "aa_q_anfang='# johm versand V17 – Anfang'\naa_q_ende='# johm versand V17 – Ende'\n"
+                  + self.funktion + f"apparmor_qpdf {wie}\n")
+        r = self.subprocess.run(["bash", "-c", skript], capture_output=True, text=True,
+                                env={"PATH": f"{self.d}/bin:/usr/bin:/bin"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def geladen(self):
+        return (self.d / "geladen").read_text().count("-r") if (self.d / "geladen").exists() else 0
+
+    def test_setzen_von_hand_erkannt_und_rollback(self):
+        self.lauf("ein")
+        self.assertEqual((self.d / "local" / "qpdf").read_text(encoding="utf-8"), self.BLOCK)
+        self.assertEqual(self.geladen(), 1)
+        self.lauf("ein")
+        self.assertEqual(self.geladen(), 1)
+        # von Hand gesetzt wie am 2026-12-09 (printf … >> local/qpdf): erkannt, nicht doppelt
+        (self.d / "local" / "qpdf").write_text("# fremd\n" + self.BLOCK, encoding="utf-8")
+        self.lauf("ein")
+        self.assertEqual((self.d / "local" / "qpdf").read_text(encoding="utf-8").count("Anfang"), 1)
+        self.lauf("aus")
+        self.assertEqual((self.d / "local" / "qpdf").read_text(encoding="utf-8"), "# fremd\n")
+
+    def test_ohne_local_hinweis_ohne_profil_nichts(self):
+        (self.d / "qpdf").write_text("profile qpdf /usr/bin/qpdf {\n}\n")
+        self.assertIn("bindet local/qpdf nicht ein", self.lauf("ein"))
+        (self.d / "qpdf").unlink()
+        self.assertEqual(self.lauf("ein"), "")
+
+    def test_installer_ruft_ein_und_rollback_aus(self):
+        kopf = (ROOT / "installer" / "kopf.sh").read_text(encoding="utf-8")
+        fuss = (ROOT / "installer" / "fuss.sh").read_text(encoding="utf-8")
+        rollback = kopf[kopf.index("if [[ $mode == --rollback ]]"):]
+        self.assertIn("apparmor_qpdf aus", rollback[:rollback.index("exit 0")])
+        self.assertLess(fuss.index("apparmor_qpdf ein"), fuss.index('systemctl restart "$service" && curl'))
+        self.assertLess(fuss.index('if [[ $mode == --check ]]'), fuss.index("apparmor_qpdf ein"))
+
+
+class QpdfMeldung(unittest.TestCase):
+    """J130 (33): Grund im Protokoll, ohne Pfade."""
+
+    def test_meldung_ohne_pfade(self):
+        r = types.SimpleNamespace(stderr=b"WARNING: x\nqpdf: open /dev/shm/johm-archiv-2c00145e/ein.pdf: Permission denied\n")
+        self.assertEqual(versand.qpdf_meldung(r, "/dev/shm/johm-archiv-2c00145e"), "qpdf: open …/ein.pdf: Permission denied")
+        self.assertEqual(versand.qpdf_meldung(types.SimpleNamespace(stderr=b""), "/x"), "")
+        lang = types.SimpleNamespace(stderr=("x" * 500).encode())
+        self.assertEqual(len(versand.qpdf_meldung(lang, "/x")), 200)
+
+    def test_im_protokoll_bei_fehler(self):
+        import subprocess
+
+        def lauf(cmd, **kw):
+            if "--overlay" in cmd:
+                return types.SimpleNamespace(returncode=2, stderr=b"qpdf: open " + cmd[2].encode() + b": Permission denied\n")
+            return subprocess.run(cmd, **kw)
+        with contextlib.redirect_stdout(io.StringIO()) as log, self.assertRaises(versand.Fehler):
+            versand.ausgabe_pdf(pdf_seite("white"), "x", ["a"], {}, "pw", lauf=lauf)
+        self.assertIn("QPDF_OVERLAY_2: qpdf: open …/ein.pdf: Permission denied", log.getvalue())
+        self.assertNotIn("/dev/shm", log.getvalue())
+
+
 class LinkPerMailUndAbholschein(unittest.TestCase):
     """J131: Anrede, ein Text für Mail und Schein, Mail ohne Code aus dem ersten Postfach, Abholschein mit QR-Code."""
 
