@@ -4,6 +4,7 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 
 ## Entschieden, nicht gebaut
 
+- **Vergrößerung beim Überfahren im Versand-Dialog** (J130 (44), 2026-12-09): erste Seite groß neben der Dokumentzeile, wie über den Kacheln; „ansehen“ bleibt.
 - **Zuordnung: Rufname aus mehreren Vornamen passt; Lesefehler ohne „Interner Fehler“** (J130 (42), (43), 2026-12-09).
 - **Dokument aus dem Versand-Dialog ansehen** (J130 (41), 2026-12-09): je Dokument „ansehen“ öffnet die große Vorschau über dem Dialog; Schließen führt zurück, nichts geht verloren.
 - **Zuordnung vor dem Versenden durch die KI prüfen** (J130 (35)–(40), 2026-12-09): auf Wunsch je Dokument Person lesen wie johp (Barcode, NuExtract, Qwen), nur im RAM, Vergleich mit dem Spiegel; „passt nicht“ wird abgewählt (MFA kann zurückholen) und zeigt den gelesenen Namen (Ausnahme, DSB).
