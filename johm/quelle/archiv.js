@@ -161,12 +161,13 @@ function waehlen(p) {
   g.replaceChildren("Gewählt: ", el("strong", {}, p.nachname + ", " + p.vorname + (p.geb ? " *" + p.geb : "")),
     " ", el("span", { class: "dezent" }, "patid_ext " + p.pid + " · " + zeile2(p) + (p.arzt ? " · " + p.arzt : "")));
   if (neu) { S.sel.clear(); zeigeAuswahl(); $("pakete").hidden = true; $("pakete").replaceChildren(); }   // J127 (14)
+  if (neu) S.listeGeladen = { pid: p.pid, fertig: laden() };   // 0.10.139: der Server kennt die Person erst nach der Dokumentliste
   if (neu) { chatLeerenAnzeige(); S.kartei = null; karteiZeile(); karteiLaden(); }   // J132, J133: Anzeige gehört zur Person
   if (neu) { S.akte = null; S.akteFilter = { bereich: null, spalte: null }; akteLeeren(); if (S.ansicht === "akte") akteLaden(); }   // J135
   if (!S.personen.some((x) => x.pid === p.pid)) S.personen.push(p);   // (38 h)
   zeigePersonen();
-  const geladen = laden();
-  if (ANRUF.an && neu) Promise.resolve(geladen).then(() => { if (S.person && S.person.pid === p.pid) termineLaden(p); });   // J140
+  if (!neu) laden();
+  if (ANRUF.an && neu) listeAbwarten(p.pid).then(() => { if (S.person && S.person.pid === p.pid) termineLaden(p); });   // J140
 }
 
 function zeigePersonen() {
@@ -733,17 +734,30 @@ function akteLeeren() {
   $("akte-stand").textContent = ""; $("akte-filter").textContent = ""; $("akte-aufheben").hidden = true;
 }
 
+function listeAbwarten(pid) {
+  // 0.10.139: Akte, Kartei und Termine prüft der Server gegen die Personen der Sitzung; dort steht eine Person erst,
+  // wenn ihre Dokumentliste geladen ist. Ohne das Warten blieb die Akte im Anruf-Tab leer („Person ungültig“).
+  const l = S.listeGeladen;
+  return l && l.pid === pid ? Promise.resolve(l.fertig).catch(() => {}) : Promise.resolve();
+}
+
 async function akteLaden() {
   if (!S.person || (S.akte && S.akte.pid === S.person.pid)) { if (S.akte) akteZeigen(); return; }
   const pid = S.person.pid;
+  if (S.akteLaedt === pid) return;       // zweiter Aufruf (Wählen und Ansicht „Akte“ zugleich): der erste lädt schon
+  S.akteLaedt = pid;
   akteLeeren(); $("akte-stand").textContent = "Kartei wird geladen …";
   try {
+    await listeAbwarten(pid);
+    if (!S.person || S.person.pid !== pid) return;
     const d = await rufen("akte", { patient: pid });
     if (!S.person || S.person.pid !== pid) return;
     S.akte = { pid, ...d };
     akteZeigen();
   } catch (e) {
     if (S.person && S.person.pid === pid) $("akte-stand").textContent = e.message;
+  } finally {
+    if (S.akteLaedt === pid) S.akteLaedt = null;
   }
 }
 
@@ -1413,6 +1427,7 @@ async function karteiLaden() {
   const pid = S.person.pid;
   S.kartei = { pid, laedt: true, titel: {} }; karteiZeile("");
   try {
+    await listeAbwarten(pid);
     const d = await rufen("kartei", { patient: pid });
     if (S.person && S.person.pid === pid) { S.kartei = { pid, ...d }; karteiZeile(); }
   } catch (e) {

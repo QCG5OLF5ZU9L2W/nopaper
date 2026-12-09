@@ -50,6 +50,17 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Lesen der Terminwünsche: Platz, Protokoll, Vorbehalt** (J139, 2026-12-09): Antwortgrenze 3.000 statt 1.100 Token (eine Verlegung mit vier Wunschtagen brauchte 1.125); Grund eines Fehlschlags im Protokoll (`ABGESCHNITTEN`, `KEIN_JSON`, `FORM`); „vielleicht“ & Co. sind nur im Satz der Absage ein Vorbehalt, echte Bedingungen im ganzen Text.
 - **Anruf-Tab: Termine der Person, Buchen am Telefon, Bestätigung per Mail** (J140, 2026-12-09): kommende Termine der nächsten sechs Monate beim Annehmen; „Termin suchen“ mit gesetzter Person, direkt buchen; Bestätigung per Mail an die Adresse aus dem Spiegel (MFA kann ändern), mit Absage-Link (Antwort nach J31) und ICS-Anhang. SMS erst mit eigenem Gateway. Gebaut in 0.10.137.
 
+## 0.10.139 (2026-12-09)
+
+Fehler behoben (Befund vom 2026-12-09: „akte bleibt leer“ im Anruf-Tab, „beim klick auf akte füllt die sich“).
+Zwischenspeicher der Archiv-Seite: `?v=archiv-32`.
+
+- **Akte und Kartei warten auf die Dokumentliste:** Der Server prüft Akte, Kartei (Chat) und Termine gegen die
+  Personen der Sitzung; dort steht eine Person erst, wenn ihre Dokumentliste geladen ist. Beim Annehmen eines Anrufs
+  wählt der Tab die Person und schaltet sofort auf „Akte“; die Akte wurde vor der Dokumentliste angefragt, der Server
+  antwortete „Person ungültig“ und die Zeitachse blieb leer. Jetzt startet das Wählen zuerst die Dokumentliste, Akte,
+  Kartei und Termine warten darauf. Ein zweites gleichzeitiges Laden der Akte (Wählen und Ansicht „Akte“) entfällt.
+
 ## 0.10.138 (2026-12-09)
 
 Fehler aus 0.10.137 behoben (Befund vom 2026-12-09: „Termine: Kalender nicht erreichbar“ und beim Klick auf „Termin
