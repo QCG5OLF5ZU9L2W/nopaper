@@ -379,8 +379,9 @@ dialog#gross:fullscreen{width:100vw;height:100vh;max-width:none;max-height:none;
 .vd-liste li.zo-passt .vd-zo{color:#1b6156}.vd-liste li.zo-keine .vd-zo{color:#8a6d00}.vd-liste li.zo-nicht{color:#9a1c1c}.vd-liste li.zo-nicht .vd-zo strong{color:#9a1c1c}.vd-trotzdem{margin-left:6px;font-size:13px;color:#415c55}
 .vd-ansehen{background:none;border:0;padding:0;color:#1b6156;text-decoration:underline;cursor:pointer;font:inherit}.vd-ansehen:hover{color:#0f3f38}
 @keyframes pkvblink{0%,100%{opacity:1}50%{opacity:.2}}@media (prefers-reduced-motion:reduce){.ampel.blau{animation:none}}
-.anruf-termine{border:1px solid #cddbd7;border-radius:8px;padding:10px 14px;margin-top:8px}
-.anruf-termine h3{font-size:15px;margin:0 0 6px}.anruf-termine ul{margin:0 0 6px;padding-left:18px}
-.anruf-termine .vielleicht{color:#6b5b00}.anruf-termine .zeile{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
-.anruf-termine .plaetze{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.anruf-termine .plaetze button[aria-pressed="true"]{outline:2px solid #1f5c4f}
-.anruf-termine .ok{color:#1f5c4f}.anruf-termine .fehler{color:#b23b3b}
+.termine{border:1px solid #cddbd7;border-radius:8px;padding:10px 14px;margin-top:10px}
+.termine h3{font-size:15px;margin:0 0 6px}.termine ul{margin:0 0 6px;padding-left:18px}
+.termine .vielleicht{color:#6b5b00}.termine .zeile{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.termine .tage{width:5em}.termine .ok{color:#1f5c4f}.termine .fehler{color:#b23b3b}
+.termine .gross-knopf{font-size:16px;font-weight:700;padding:8px 18px}
+.termine .buchen-teil{border-top:1px solid #cddbd7;margin-top:10px;padding-top:6px}

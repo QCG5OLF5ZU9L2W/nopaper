@@ -26,6 +26,7 @@ ROOT = Path(__file__).parent
 PREFIX = "/johm/archiv"
 SEITEN = {"": ("archiv.html", "text/html"), "archiv.js": ("archiv.js", "application/javascript"),
           "zeitleiste.js": ("zeitleiste.js", "application/javascript"),
+          "wochen.js": ("wochen.js", "application/javascript"),     # J140 (12): Wochenansicht wie in johm Mail
           "archiv.css": ("archiv.css", "text/css"), "style.css": ("style.css", "text/css")}
 ZUSTAND = {"sperre": None, "sitzungen": None, "ocr": None, "bild": None}
 PARALLEL = 6   # archiv A21 (5): so viele Dateien holt johm gleichzeitig
@@ -1080,8 +1081,10 @@ async def termine_auswahl(req):
     await _koerper(req)
     try:
         cfg = archiv.appointments.settings()
+        vorgabe, hoch = _termine().zeitraum(cfg)
         return web.json_response({"arten": [{"key": a["key"], "label": a["label"]} for a in _termine().arten(cfg)],
-                                  "behandler": [d["name"] for d in archiv.appointments.doctors(cfg)]})
+                                  "behandler": [d["name"] for d in archiv.appointments.doctors(cfg)],
+                                  "tage": vorgabe, "tage_max": hoch})
     except Exception as e:
         _fehler_als_satz(e, "auswahl")
 
@@ -1091,8 +1094,8 @@ async def termine_plaetze(req):
     p = await _koerper(req)
     _sitzung(req, p)
     try:
-        return web.json_response(await asyncio.to_thread(_termine().plaetze, str(p.get("art", "")), str(p.get("arzt", "")),
-                                                         p.get("von"), p.get("bis"), bool(p.get("doppelt"))), headers={"Cache-Control": "no-store"})
+        return web.json_response(await asyncio.to_thread(_termine().plaetze, str(p.get("art", "")), p.get("tage"),
+                                                         bool(p.get("doppelt"))), headers={"Cache-Control": "no-store"})
     except Exception as e:
         _fehler_als_satz(e, "termine")
 

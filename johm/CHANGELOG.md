@@ -50,7 +50,24 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Lesen der Terminwünsche: Platz, Protokoll, Vorbehalt** (J139, 2026-12-09): Antwortgrenze 3.000 statt 1.100 Token (eine Verlegung mit vier Wunschtagen brauchte 1.125); Grund eines Fehlschlags im Protokoll (`ABGESCHNITTEN`, `KEIN_JSON`, `FORM`); „vielleicht“ & Co. sind nur im Satz der Absage ein Vorbehalt, echte Bedingungen im ganzen Text.
 - **Anruf-Tab: Termine der Person, Buchen am Telefon, Bestätigung per Mail** (J140, 2026-12-09): kommende Termine der nächsten sechs Monate beim Annehmen; „Termin suchen“ mit gesetzter Person, direkt buchen; Bestätigung per Mail an die Adresse aus dem Spiegel (MFA kann ändern), mit Absage-Link (Antwort nach J31) und ICS-Anhang. SMS erst mit eigenem Gateway. Gebaut in 0.10.137.
 - **Anruf am Tab erkennbar** (J136 (11)–(16), 2026-12-09): Beim Klingeln wechseln Favicon und Titel („☎ Anruf“) etwa einmal je Sekunde, im Gespräch grünes Symbol und „☎ Im Gespräch“, danach Normalzustand; nie Name oder Nummer im Titel; bei „Bewegung reduzieren“ ohne Wechsel.
-- **Anruf-Tab: Terminsuche wie in johm Mail, Button „Termin buchen“** (J140 (8)–(12), 2026-12-09): Wochenansicht nach J20 mit Filtern, Farben, Tooltip und Doppeltermin; Terminart und Tage statt von–bis; Platz anklicken, dann „Termin buchen“; die Wochenansicht wird ein gemeinsamer Baustein für johm Mail und den Anruf-Tab; Termine und Buchen auch auf der gewöhnlichen Archiv-Seite (J140 (13)), Telefon dort aus dem Spiegel. Grundsatz (J140 (14)): Der Anruf-Tab ist die Archiv-Seite mit Automatik; Funktionen gibt es immer auf beiden.
+- **Anruf-Tab: Terminsuche wie in johm Mail, Button „Termin buchen“** (J140 (8)–(12), 2026-12-09): Wochenansicht nach J20 mit Filtern, Farben, Tooltip und Doppeltermin; Terminart und Tage statt von–bis; Platz anklicken, dann „Termin buchen“; die Wochenansicht wird ein gemeinsamer Baustein für johm Mail und den Anruf-Tab; Termine und Buchen auch auf der gewöhnlichen Archiv-Seite (J140 (13)), Telefon dort aus dem Spiegel. Grundsatz (J140 (14)): Der Anruf-Tab ist die Archiv-Seite mit Automatik; Funktionen gibt es immer auf beiden. Gebaut in 0.10.141.
+
+## 0.10.141 (2026-12-09)
+
+J140 (8)–(14) gebaut. Zwischenspeicher: Archiv-Seite `?v=archiv-34`, johm Mail `?v=runden-8`.
+
+- **Terminsuche wie in johm Mail (J140 (8)–(10)):** Die freien Plätze erscheinen in der Wochenansicht nach J20 –
+  Wochentage in Spalten, vormittags über nachmittags, eine Woche offen, oben die frühesten Plätze, Filter für Ärztin
+  oder Arzt und Tageszeit, Farben aus Nextcloud, Tooltip mit Raster. Gesucht wird nach Terminart und Tagen (Vorgabe
+  und Obergrenze aus `/admin`, J77); Doppeltermin mit „Grund:“ wie J134; Wechsel von Art oder Doppeltermin sucht neu.
+- **Button „Termin buchen“ (J140 (11)):** Unter den vorhandenen Terminen öffnet „Termin buchen“ die Suche; ein Klick
+  auf einen Platz zeigt Telefon, E-Mail und den großen Button „Termin buchen“, danach die Bestätigung wie bisher.
+- **Auch auf der Archiv-Seite (J140 (13), (14)):** Der Kasten mit Terminen und Buchen steht unter „Gewählt“, auf der
+  Archiv-Seite wie im Anruf-Tab. Telefon im Anruf-Tab aus dem Anruf, sonst aus dem Spiegel (Mobil vor Festnetz, nie Fax).
+- **Ein Baustein (J140 (12)):** Die Wochenansicht steht in `wochen.js` und wird von johm Mail (`app.js`) und der
+  Archiv-Seite genutzt; in johm Mail ist der Code unverändert herausgelöst, Auswahl, Reservierung und Angebot bleiben dort.
+- Server: `plaetze` nach Tagen statt von–bis, Plätze im Format der Wochenansicht (höchstens 400), Auswahl liefert
+  Vorgabe und Obergrenze der Tage; `wochen.js` in Installation und Prüfung.
 
 ## 0.10.140 (2026-12-09)
 

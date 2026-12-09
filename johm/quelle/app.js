@@ -689,86 +689,9 @@ async function loadCalendar(source,days,override,double){
           bestRow.append(all);
         }
         section.append(bestLabel,bestRow);
-        // Filters work on what is already loaded.
-        const doctors=[...new Set(w.options.map(o=>o.doctor).filter(Boolean))];
-        const short=doctor=>doctor.trim().split(/\s+/).pop().slice(0,2);
-        const state={doctor:"",part:""};
-        const bar=document.createElement("div");bar.className="filters";
-        const weeksBox=document.createElement("div");
-        const cells=[];
-        const apply=()=>{
-          for(const week of weeksBox.children){
-            let weekCount=0;
-            for(const day of week.querySelectorAll(".day")){
-              let dayCount=0;
-              for(const band of day.querySelectorAll(".band")){
-                let bandCount=0;
-                for(const b of band.querySelectorAll("button")){
-                  const off=(state.doctor && b.dataset.doctor!==state.doctor) || (state.part!=="" && b.dataset.pm!==state.part);
-                  b.hidden=off;if(!off)bandCount++;
-                }
-                band.hidden=!bandCount;dayCount+=bandCount;
-              }
-              day.querySelector(".count").textContent=dayCount+" frei";
-              day.classList.toggle("empty",!dayCount);weekCount+=dayCount;
-            }
-            week.querySelector("summary").textContent=week.dataset.label+" · "+weekCount+" frei";
-          }
-        };
-        const filter=(label,key,value)=>{
-          const b=document.createElement("button");
-          b.type="button";b.textContent=label;b.dataset.key=key;b.dataset.value=value;
-          b.setAttribute("aria-pressed",String(state[key]===value));
-          b.onclick=()=>{
-            state[key]=value;
-            for(const x of bar.querySelectorAll("button"))if(x.dataset.key===key)x.setAttribute("aria-pressed",String(x.dataset.value===value));
-            apply();
-          };
-          return b;
-        };
-        if(doctors.length>1){bar.append(filter("Alle Ärzte","doctor",""));doctors.forEach(d=>bar.append(filter(d,"doctor",d)));}
-        bar.append(filter("Ganzer Tag","part",""),filter("Vormittag","part","0"),filter("Nachmittag","part","1"));
-        section.append(bar,weeksBox);
-        // One block per week, weekdays in fixed columns, mornings above afternoons.
-        const weeks=new Map();
-        for(const option of [...w.options].sort((x,y)=>x.start-y.start)){
-          if(!weeks.has(option.week))weeks.set(option.week,new Map());
-          const days=weeks.get(option.week);
-          if(!days.has(option.date))days.set(option.date,[]);
-          days.get(option.date).push(option);
-        }
-        const columns=Math.max(5,...w.options.map(o=>o.weekday));
-        let opened=false;
-        for(const days of weeks.values()){
-          const all=[...days.values()];
-          const box=document.createElement("details");
-          box.open=!opened;opened=true;
-          box.dataset.label="KW "+all[0][0].kw+" · "+all[0][0].day+(all.length>1?" bis "+all[all.length-1][0].day:"");
-          const summary=document.createElement("summary");
-          const grid=document.createElement("div");grid.className="week";
-          grid.style.gridTemplateColumns="repeat("+columns+",minmax(0,1fr))";
-          for(const list of all){
-            const day=document.createElement("div");
-            day.className="day"+((w.weekdays||[]).includes(list[0].weekday)?" wished":"");
-            day.style.gridColumn=String(list[0].weekday);
-            const head=document.createElement("div");head.className="dayhead";
-            const title=document.createElement("span");title.textContent=list[0].day;
-            const count=document.createElement("span");count.className="count";
-            head.append(title,count);day.append(head);
-            for(const pm of [false,true]){
-              const band=document.createElement("div");band.className="slots band";
-              for(const option of list.filter(o=>o.pm===pm)){
-                const b=chip(option,option.time+(doctors.length>1?" "+short(option.doctor):""));
-                b.dataset.doctor=option.doctor||"";b.dataset.pm=pm?"1":"0";
-                band.append(b);
-              }
-              day.append(band);
-            }
-            grid.append(day);
-          }
-          box.append(summary,grid);weeksBox.append(box);
-        }
-        apply();
+        // J140 (12): the week view (J20) is shared with the archive page (wochen.js); filters work on what is loaded.
+        const view=Wochen.bauen(w.options,chip,w.weekdays||[]);
+        section.append(view.leiste,view.wochen);
         if(result.live){
           name.hidden=true;
           name.oninput=()=>{for(const pick of picks.values())if(pick.index===index)pick.name=name.value.trim();};

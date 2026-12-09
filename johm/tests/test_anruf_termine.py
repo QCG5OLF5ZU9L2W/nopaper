@@ -87,19 +87,29 @@ class Plaetze(unittest.TestCase):
 
     def test_doppeltermin_nur_zusammenhaengend_im_selben_kalender(self):
         frei = [platz("a", ts(5, 9)), platz("b", ts(5, 9, 20)), platz("c", ts(5, 11)), platz("d", ts(5, 11, 20), kal="c2")]
-        d = AT.plaetze("", "", "2027-01-05", "2027-01-05", True, dav=Dav(frei=frei))["plaetze"]
+        heute = dt.date(2027, 1, 4)
+        d = AT.plaetze("", 3, True, dav=Dav(frei=frei), heute=heute)["plaetze"]
         self.assertEqual([p["id"] for p in d], ["a+b"])
-        self.assertEqual((d[0]["zeit"], d[0]["bis"]), ("09:00", "09:40"))
-        einfach = AT.plaetze("", "", "2027-01-05", "2027-01-05", dav=Dav(frei=frei))["plaetze"]
-        self.assertEqual(len(einfach), 4)
+        self.assertEqual((d[0]["time"], d[0]["minutes"], d[0]["double"]), ("09:00", 40, True))
+        self.assertIn("09:00–09:40 · Doppeltermin", d[0]["label"])
+        self.assertEqual(len(AT.plaetze("", 3, dav=Dav(frei=frei), heute=heute)["plaetze"]), 4)
 
-    def test_zeitraum_geprueft(self):
+    def test_format_der_wochenansicht_j140_8(self):
+        frei = [platz("a", ts(5, 14))]
+        x = AT.plaetze("", 3, dav=Dav(frei=frei), heute=dt.date(2027, 1, 4))["plaetze"][0]
+        for k in ("id", "start", "label", "date", "day", "time", "weekday", "pm", "kw", "week", "doctor", "raster", "color", "minutes"):
+            self.assertIn(k, x, k)
+        self.assertEqual((x["date"], x["weekday"], x["pm"], x["kw"], x["week"]), ("2027-01-05", 2, True, 1, "2027-01"))
+
+    def test_tage_geprueft(self):
+        dav = Dav()
+        hoch = AT.zeitraum(dav.cfg)[1]
+        for falsch in (0, hoch + 1, "x"):
+            with self.assertRaises(ValueError):
+                AT.plaetze("", falsch, dav=dav)
         with self.assertRaises(ValueError):
-            AT.plaetze("", "", "2027-01-01", "2027-04-01", dav=Dav())
-        with self.assertRaises(ValueError):
-            AT.plaetze("", "", "05.01.2027", "2027-01-06", dav=Dav())
-        with self.assertRaises(ValueError):
-            AT.plaetze("gibt-es-nicht", "", "2027-01-05", "2027-01-06", dav=Dav())
+            AT.plaetze("gibt-es-nicht", 3, dav=dav)
+        self.assertEqual(AT.plaetze("", None, dav=dav, heute=dt.date(2027, 1, 4))["tage"], AT.zeitraum(dav.cfg)[0])
 
 
 class Kalenderdatei(unittest.TestCase):
@@ -221,9 +231,20 @@ class Reihenfolge(unittest.TestCase):
         for start, aufruf in (("async function akteLaden", 'rufen("akte"'), ("async function karteiLaden", 'rufen("kartei"')):
             teil = js[js.index(start):]
             self.assertLess(teil.index("listeAbwarten(pid)"), teil.index(aufruf), start)
-        waehlen = js[js.index("function waehlen("):js.index("function waehlen(") + 2500]
+        waehlen = js[js.index("function waehlen("):js.index("function waehlen(") + 3000]
         self.assertLess(waehlen.index("fertig: laden()"), waehlen.index("karteiLaden()"))
         self.assertIn("listeAbwarten(p.pid).then", waehlen)
+        self.assertNotIn("ANRUF.an && neu", waehlen)          # J140 (14): Termine auch auf der Archiv-Seite
+
+    def test_wochenansicht_gemeinsam_j140_12(self):
+        from pathlib import Path
+        q = Path(__file__).resolve().parents[1] / "quelle"
+        self.assertIn("Wochen.bauen(", (q / "app.js").read_text(encoding="utf-8"))
+        self.assertIn("Wochen.bauen(", (q / "archiv.js").read_text(encoding="utf-8"))
+        self.assertNotIn("weeksBox", (q / "app.js").read_text(encoding="utf-8"))
+        for html in ("index.html", "archiv.html"):
+            t = (q / html).read_text(encoding="utf-8")
+            self.assertLess(t.index("wochen.js"), t.index("app.js" if html == "index.html" else "archiv.js?"), html)
 
 if __name__ == "__main__":
     unittest.main()
