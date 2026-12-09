@@ -112,6 +112,7 @@ class Zentrale:
         self.doks_vorbereiten = None   # J138 (7): async pid -> None, Dokumente und Vorschauen in den Vorrat (archiv_web)
         self.jetzt = jetzt or time.monotonic
         self.verbunden = False
+        self.folge = 0            # 0.10.140: laufende Nummer je Zustand; die Zeit hat nur Sekunden
 
     # Abonnenten
     def abonnieren(self, n):
@@ -131,7 +132,8 @@ class Zentrale:
         return z
 
     def melden(self, n, **werte):
-        self.neben[n] = {**werte, "zeit": dt.datetime.now().isoformat(timespec="seconds")}
+        self.folge += 1
+        self.neben[n] = {**werte, "zeit": dt.datetime.now().isoformat(timespec="seconds"), "folge": self.folge}
         for q in list(self.hoerer.get(n, [])):
             try:
                 q.put_nowait(self.zustand(n))

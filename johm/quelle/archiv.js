@@ -1101,7 +1101,9 @@ function anrufPerson(p) { return p.nachname + ", " + p.vorname + (p.geb ? " *" +
 function anrufZustand(d) {
   $("anruf-anlage").textContent = d.anlage ? "Telefonanlage verbunden" : "Telefonanlage nicht verbunden";
   const z = d.zustand, pers = d.personen || [], nr = d.nummer || "Nummer unterdrückt";
-  const neu = !ANRUF.letzt || ANRUF.letzt.zeit !== d.zeit;
+  // 0.10.140: neu ist ein Zustand an seiner laufenden Nummer – die Zeit hat nur Sekunden; Klingeln und Annehmen in
+  // derselben Sekunde galten sonst als derselbe Zustand, und die Person wurde nie gewählt.
+  const neu = !ANRUF.letzt || ANRUF.letzt.folge !== d.folge || ANRUF.letzt.zustand !== d.zustand;
   ANRUF.letzt = d;
   if (z === "klingelt") {
     anrufBand("klingelt", [el("strong", {}, "Anruf klingelt"), el("span", {}, "Akte wird vorbereitet – sie erscheint an dem Platz, der abnimmt")]);
