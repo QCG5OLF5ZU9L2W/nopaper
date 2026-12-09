@@ -568,14 +568,17 @@ Person als JJJJ-MM-TT, nur wenn genannt, sonst leer; periode_beleg: die Stelle. 
 Schwangerschaftstest oder der Bitte, eine Schwangerschaft festzustellen. rueckruf_beleg: die Stelle mit der Bitte um einen Rückruf.
 medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden, Medikamente, Befunde)."""
     payload={"model":MODEL,"messages":[{"role":"system","content":rules},{"role":"user","content":text[:18000]}],
-             "format":WISH_SCHEMA,"stream":False,"think":False,"options":{"temperature":0,"num_ctx":32768,"num_predict":1100}}
+             "format":WISH_SCHEMA,"stream":False,"think":False,"options":{"temperature":0,"num_ctx":32768,"num_predict":3000}}
     req=urllib.request.Request(API+"/api/chat",json.dumps(payload).encode(),{"Content-Type":"application/json"})
     try:
         with HTTP.open(req,timeout=150) as res:packet=json.load(res)
     except OSError as error:
         print("Terminerkennung:",type(error).__name__,flush=True)
         raise ValueError("Das Sprachmodell hat nicht rechtzeitig geantwortet. Bitte erneut versuchen.") from None
-    if not packet.get("done") or packet.get("done_reason")=="length":raise ValueError("Terminwünsche bitte manuell prüfen.")
+    # J139 (2): why reading failed, as a code with counts, never the content.
+    if not packet.get("done") or packet.get("done_reason")=="length":
+        print("Terminerkennung: ABGESCHNITTEN",packet.get("eval_count"),"Token",flush=True)
+        raise ValueError("Terminwünsche bitte manuell prüfen.")
     try:
         answer=json.loads(packet["message"]["content"])
         found=answer["termine"]
@@ -590,9 +593,12 @@ medizin_beleg: die Stelle mit einer medizinischen Frage (Verhalten, Beschwerden,
         if not facts["period"]:facts["period_quote"]=""
         # J83: the writer's name from greeting or signature; the model's reading counts only if it stands in her own text.
         signed=signed_name(answer.get("name"),text) or signature_name(text)
-    except (KeyError,TypeError,ValueError,AttributeError):
+    except (KeyError,TypeError,ValueError,AttributeError) as error:
+        print("Terminerkennung: KEIN_JSON",type(error).__name__,flush=True)
         raise ValueError("Terminwünsche bitte manuell prüfen.") from None
-    if not isinstance(found,list) or len(found)>10 or not all(isinstance(row,dict) and {"person","art","jahr"}<=set(row) for row in found):raise ValueError("Terminwünsche bitte manuell prüfen.")
+    if not isinstance(found,list) or len(found)>10 or not all(isinstance(row,dict) and {"person","art","jahr"}<=set(row) for row in found):
+        print("Terminerkennung: FORM",len(found) if isinstance(found,list) else type(found).__name__,flush=True)
+        raise ValueError("Terminwünsche bitte manuell prüfen.")
     clock=r"(?:[01]\d|2[0-3]):[0-5]\d"
     def iso(value):
         try:return dt.date.fromisoformat(value).isoformat() if isinstance(value,str) and value else ""
@@ -724,7 +730,7 @@ def split_cannot(result,text,today=None):
     # J122: also a move with a plain cancellation ("muss ... absagen. Könnten wir stattdessen ... verschieben?"): the old
     # appointment is freed at once like any cancellation (J120 (4)); "nicht absagen" is no cancellation.
     said=CANNOT.search(own) or (CANCEL_SAID.search(own) and not NOT_CANCEL.search(own)) or must_move(own)
-    if HEDGE.search(own):return mark_more(result)
+    if hedged(own):return mark_more(result)
     # J128 (3): an appointment today or tomorrow is freed with every move; waiting for the offer would lose the slot.
     day=today.date() if callable(getattr(today,"date",None)) else today
     def soon(w):
@@ -762,7 +768,7 @@ def add_missed_cancel(result,text,today):
     is read again against the date of the mail when it is settled (settle_cancel)."""
     if any(w["action"] in ("absagen","verschieben","verspaetet") for w in result):return result
     own=own_text(text)
-    if not (CANNOT.search(own) or CANCEL_SAID.search(own)) or HEDGE.search(own):return result
+    if not (CANNOT.search(own) or CANCEL_SAID.search(own)) or hedged(own):return result
     today=today.date() if isinstance(today,dt.datetime) else today
     def wished(d,w):
         if w["action"]!="neu":return False
@@ -901,6 +907,19 @@ def worth_reading(text,arrived):
     try:day=arrived.astimezone().date() if isinstance(arrived,dt.datetime) else dt.date.today()
     except (ValueError,OSError):day=dt.date.today()
     return bool(days_in_text(own,day)&{day,day+dt.timedelta(days=1)})
+
+# J139 (3): a real condition holds the appointment wherever it stands; a soft word only in the sentence of the
+# cancellation itself ("Gäbe es vielleicht noch Termine …" asks politely for new dates and holds nothing).
+HEDGE_HARD=re.compile(r"(?i)\b(?:unter\s+vorbehalt|es\s+sei\s+denn|sonst\s+komm|ansonsten\s+komm|falls\s+nicht|wenn\s+nicht|"
+                      r"(?:unless|if\s+not|otherwise)\b)")
+HEDGE_SOFT=re.compile(r"(?i)\b(?:vielleicht|eventuell|evtl|möglicherweise|maybe|perhaps|possibly)\b")
+
+def hedged(own):
+    """J139 (3): the writer keeps a condition on her cancellation, "cannot come" or "has to move"."""
+    if HEDGE_HARD.search(own):return True
+    for sentence in re.findall(GAP+r"+",own):
+        if HEDGE_SOFT.search(sentence) and (CANNOT.search(sentence) or CANCEL_SAID.search(sentence) or MUST_MOVE.search(sentence)):return True
+    return False
 
 def must_move(own):
     """J128 (1): the writer says the appointment has to be moved, not as a question."""
@@ -1280,7 +1299,7 @@ def settle_cancel(db,dav,w,index,text,sender,source,now,arrived=None):
             note("Absage per Mail ging am "+dt.datetime.fromtimestamp(arrived,dav.zone).strftime("%d.%m.%Y %H:%M")+" vor dem Termin am "+out["when"]+" ein und wurde erst danach gelesen. Nichts freigegeben; die Patientin hat rechtzeitig abgesagt.",db,now)
         record(db,source,index,out)
         return out
-    if HEDGE.search(own_text(text)):return out
+    if hedged(own_text(text)):return out
     if dav.cfg.get("mode")!="live":
         out["state"]="vorschau"
         return out

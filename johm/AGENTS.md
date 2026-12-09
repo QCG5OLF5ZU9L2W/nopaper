@@ -466,3 +466,9 @@ Die Seite setzte Farben (Punkte der Bereiche in Akte und Raster, J135) als `styl
 (`default-src 'self'`) verbietet das, die Punkte blieben farblos. Behoben, ohne die Regel zu lockern: Stilangaben setzt die
 Seite nur noch über das CSSOM (`element.style`), das die Regel erlaubt. Die Prüfung mit dem Browser läuft jetzt mit derselben
 Regel und meldet jeden Verstoß als Fehler.
+
+**Nachtrag 2026-12-09 (J139 gebaut, 0.10.134):** Anweisung „dokumentiere && merge && baue“. `num_predict` 3000 in
+`_read_wishes`; Protokollzeilen `Terminerkennung: ABGESCHNITTEN|KEIN_JSON|FORM` mit Zahlen; `HEDGE_HARD`, `HEDGE_SOFT` und
+`hedged(own)` (Sätze wie in J128: Datum und „Dr.“ sind kein Satzende) an allen drei Stellen, an denen bisher `HEDGE` galt.
+`HEDGE` bleibt als Name bestehen, wird aber nicht mehr verwendet. Keine Abweichung vom Text.
+

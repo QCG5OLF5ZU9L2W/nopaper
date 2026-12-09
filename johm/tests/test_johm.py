@@ -5320,6 +5320,42 @@ class Absagen(unittest.TestCase):
         self.assertTrue(A.short_enough("Ich sage den Termin ab.\nErika Beispiel\nMusterstraße 12\n12345 Beispielstadt\n" + "Tel.: 030 123456\n" * 12))
         self.assertFalse(A.short_enough("Ich sage den Termin ab, weil " + "x" * 160))
 
+    def test_j139_vorbehalt_nur_im_satz_der_absage(self):
+        w = dict(A.blank_wish("Absenderin"), action="verschieben", old_date="2027-01-25", old_time="11:45", hint="Verlegung")
+        teilen = lambda text: [x["action"] for x in A.split_cannot([dict(w)], text, dt.datetime(2026, 12, 9, 9, 0, tzinfo=ZONE))]
+        mail = ("Liebes Praxisteam,\n\nleider muss ich meinen Termin vom 25.1.27 um 11:45 (Vorsorge und Kontrolle Tastbefund) verschieben. "
+                "Gäbe es vielleicht noch Termine bei Frau Dr. Beispiel am 18., 19. oder 26.1.? Oder alternativ an einem Montag im Februar?\n\nViele Grüße\nErika Muster")
+        self.assertEqual(teilen(mail), ["absagen", "neu"])
+        self.assertFalse(A.hedged(A.own_text(mail)))
+        # weich im selben Satz hält, echte Bedingung überall
+        self.assertEqual(teilen("Ich muss den Termin vielleicht verschieben. Geht der Montag?"), ["verschieben"])
+        self.assertEqual(teilen("Ich kann eventuell nicht kommen."), ["verschieben"])
+        self.assertEqual(teilen("Ich muss den Termin verschieben. Falls nicht anders möglich, komme ich trotzdem."), ["verschieben"])
+        self.assertEqual(teilen("Ich muss den Termin verschieben. Geht vielleicht der Montag? Sonst komme ich wie geplant."), ["verschieben"])
+        self.assertEqual(teilen("I have to move my appointment. Maybe you have something on Monday?"), ["absagen", "neu"])
+        self.assertEqual(teilen("I might have to move it, maybe. If not, I will come."), ["verschieben"])
+
+    def test_j139_grenze_und_grund_im_protokoll(self):
+        alt, gesendet = A.HTTP, []
+        self.addCleanup(setattr, A, "HTTP", alt)
+        def oeffnen(paket):
+            def open_(req, timeout=None):
+                gesendet.append(json.loads(req.data))
+                return contextlib.closing(io.BytesIO(json.dumps(paket).encode()))
+            return types.SimpleNamespace(open=open_)
+        heute = dt.datetime(2026, 12, 9, 9, 0, tzinfo=ZONE)
+        faelle = (({"done": True, "done_reason": "length", "eval_count": 3000, "message": {"content": "{\"termine\": ["}}, "ABGESCHNITTEN"),
+                  ({"done": True, "done_reason": "stop", "message": {"content": "kein json"}}, "KEIN_JSON"),
+                  ({"done": True, "done_reason": "stop", "message": {"content": json.dumps({"termine": [{"person": "x"}]})}}, "FORM"))
+        for paket, code in faelle:
+            A.HTTP = oeffnen(paket)
+            puffer = io.StringIO()
+            with contextlib.redirect_stdout(puffer), self.assertRaises(ValueError):
+                A._read_wishes("Ich hätte gern einen Termin.", heute, CFG, True)
+            self.assertIn("Terminerkennung: " + code, puffer.getvalue())
+            self.assertNotIn("Termin.", puffer.getvalue())
+        self.assertEqual({p["options"]["num_predict"] for p in gesendet}, {3000})
+
     def test_j128_muss_verschieben_englisch_und_heute_morgen(self):
         heute = dt.datetime(2026, 12, 8, 7, 0, tzinfo=ZONE)
         w = dict(A.blank_wish("Absenderin"), action="verschieben", old_date="2026-12-15", old_time="", hint="Verlegung")
