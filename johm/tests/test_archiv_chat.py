@@ -113,6 +113,20 @@ class Modell(unittest.TestCase):
         self.assertEqual(gesendet[0]["options"]["num_ctx"], 32768)               # J19
         self.assertIs(gesendet[0]["think"], False)
         self.assertTrue(gesendet[0]["stream"])
+        self.assertEqual(archiv_chat.LETZTE, {"eingabe": None, "ausgabe": None, "grund": ""})
+
+    def test_strom_merkt_zahlen_und_grund(self):
+        """J143 (10): Token der Eingabe und Ausgabe und der Grund des Endes stehen nach dem Strom in LETZTE."""
+        class Antwort:
+            def __enter__(self):
+                return iter([json.dumps({"message": {"content": "Es sind die Empfehlungen der"}, "done": True,
+                                         "done_reason": "length", "prompt_eval_count": 32000, "eval_count": 768}).encode()])
+
+            def __exit__(self, *a):
+                pass
+        oeffner = types.SimpleNamespace(open=lambda anfrage, timeout: Antwort())
+        "".join(archiv_chat.strom("http://x", "m", [], oeffner=oeffner))
+        self.assertEqual(archiv_chat.LETZTE, {"eingabe": 32000, "ausgabe": 768, "grund": "length"})
 
     def test_fehler_des_modells(self):
         class Antwort:
@@ -295,6 +309,24 @@ class Route(unittest.TestCase):
         self.assertNotIn("⚠", self.s.chats["99001"][-1][1])                          # Verlauf ohne Hinweis
         self.assertEqual(r.zeilen[-1]["art"], "ende")
 
+
+    def test_abgeschnitten_wird_gesagt(self):
+        """J143 (10): done_reason „length“ -> Hinweis unter der Antwort; Zahlen ins Protokoll, nie Text."""
+        alt = archiv_chat.strom
+
+        def strom(api, modell, botschaften):
+            archiv_chat.LETZTE.clear()
+            yield "Es sind die Empfehlungen der"
+            archiv_chat.LETZTE.update(eingabe=32000, ausgabe=768, grund="length")
+        archiv_chat.strom = strom
+        self.addCleanup(setattr, archiv_chat, "strom", alt)
+        aus = io.StringIO()
+        with contextlib.redirect_stdout(aus):
+            r = asyncio.run(self.w.chat(Anfrage({"sitzung": self.s.sid, "patient": "99001", "frage": "Impfungen?"})))
+        texte = [z["t"] for z in r.zeilen if z["art"] == "text"]
+        self.assertTrue(texte[-1].startswith("\n\n⚠ Antwort abgeschnitten"))
+        self.assertIn("Archiv: chat token eingabe=32000 ausgabe=768 grund=length zeichen=", aus.getvalue())
+        self.assertNotIn("Empfehlungen", aus.getvalue())
 
     def test_texterkennung_laeuft_noch(self):
         self.s.holen["99001"] = {"fertig": True, "seiten": 5, "erkannt": 2}

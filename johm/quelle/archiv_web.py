@@ -1212,6 +1212,7 @@ async def chat(req):
 
     antwort, fehler = [], None
     async with chat_sperre():
+        archiv_chat.LETZTE.clear()
         loop.run_in_executor(None, arbeiten)
         while True:
             x = await schlange.get()
@@ -1226,6 +1227,18 @@ async def chat(req):
             except (ConnectionResetError, RuntimeError):
                 fehler = "ABGEBROCHEN"
     text = "".join(antwort).strip()
+    # J143 (10): abgeschnitten, weil der Kontext voll war -> sagen statt still enden; Zahlen ins Protokoll.
+    letzte = dict(archiv_chat.LETZTE)
+    if letzte:
+        print(f"Archiv: chat token eingabe={letzte.get('eingabe')} ausgabe={letzte.get('ausgabe')} "
+              f"grund={letzte.get('grund') or '-'} zeichen={sum(len(b['content']) for b in botschaften)}", flush=True)
+    if text and not fehler and letzte.get("grund") == "length":
+        try:
+            await zeile({"art": "text", "t": "\n\n⚠ Antwort abgeschnitten: Im Modell war kein Platz mehr für die Antwort "
+                                              "(zu viel Akte und Unterlagen auf einmal). Bitte die Frage enger stellen oder "
+                                              "die Ansicht „Akte“ nutzen."})
+        except (ConnectionResetError, RuntimeError):
+            pass
     # J143 (2), (3): Prüfung im Code – unbelegte Fachaussagen und nicht gelieferte Belege bekommen einen Hinweis.
     if text and not fehler:
         warnung = richtlinien.warnung(*richtlinien.pruefen(text, list(richtlinien.formen(rl)), ids))

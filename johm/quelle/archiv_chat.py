@@ -259,8 +259,13 @@ class OhneDenken:
         return r
 
 
+LETZTE = {}   # J143 (10): Zahlen des letzten Aufrufs (Token Eingabe und Ausgabe, Grund des Endes); nur Zahlen
+
+
 def strom(api, modell, botschaften, oeffner=None, timeout=600):
-    """Antwort des Modells Stück für Stück (Ollama /api/chat, stream). Läuft in einem Thread."""
+    """Antwort des Modells Stück für Stück (Ollama /api/chat, stream). Läuft in einem Thread.
+    J143 (10): Zahlen des letzten Pakets (prompt_eval_count, eval_count, done_reason) stehen danach in LETZTE."""
+    LETZTE.clear()
     if oeffner is None:
         import mail
         oeffner = mail.HTTP
@@ -280,6 +285,8 @@ def strom(api, modell, botschaften, oeffner=None, timeout=600):
             if text:
                 yield text
             if paket.get("done"):
+                LETZTE.update(eingabe=paket.get("prompt_eval_count"), ausgabe=paket.get("eval_count"),
+                              grund=paket.get("done_reason") or "")
                 break
     rest = filter_.ende()
     if rest:

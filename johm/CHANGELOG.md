@@ -63,6 +63,8 @@ Nachtrag zu J143 (AGENTS.md Abschnitt 8 Punkt 20).
   Absätze, je enthaltenem Absatz); Prüfung und Links nutzen sie. Ein nicht gelieferter Absatz bleibt fremd.
 - **Aufzählungen:** Ein Punkt gilt als belegt, wenn einer der nächsten drei Punkte derselben Aufzählung einen Beleg trägt.
 - **Regelzeilen aus jeder Seite**, auch unter einer Richtlinie, nie als Text; Protokoll nennt die Kurznamen der Richtlinien.
+- **Abgeschnittene Antworten (J143 (10)):** Token der Eingabe und Ausgabe und `done_reason` ins Protokoll; bei „length“
+  Hinweis „⚠ Antwort abgeschnitten …“ unter der Antwort im Archiv-Chat.
 
 ## 0.10.144 (2026-12-09)
 
