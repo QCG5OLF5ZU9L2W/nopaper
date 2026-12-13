@@ -57,7 +57,18 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Neue Mail aus dem Mailarbeitsplatz** (J144, 2026-12-13): Knopf „Neue Mail“; Empfänger frei mit Rückfrage oder über die Personensuche aus dem Spiegel; John formuliert aus Stichworten oder glättet den Text der MFA (Ziffern unverändert, im Code geprüft); Anhänge vom PC oder aus dem Archiv, Archiv-Dokumente nur mit ausdrücklichem Hinweis (Ziel-Adresse vom DSB zu bestätigen); die MFA sendet, kein KI-Hinweis. Gebaut in 0.10.146.
 - **Neue Mail: Verlauf, Archiv und Karteikarte** (J144 (8)–(14), 2026-12-13): drei eingeklappte Bereiche mit Dreieck – Mailverlauf der letzten sechs Monate (jede Mail mit eigenem Dreieck zum Lesen im Formular), Dokumente aus dem Praxisarchiv (Haken zur Auswahl, eigenes Dreieck mit Seitenbildern), Karteikarte aus dem Spiegel; Vorschau beim Überfahren für Mails und Dokumente; nur Arbeitsspeicher. Dazu Cc und Bcc (J144 (15)–(18)): zusammen höchstens fünf Empfänger, Bcc nur in der Kopie in „Gesendet“, mit Archiv-Dokumenten beide leer. **Anhänge immer über Gokapi** (J144 (19)–(25)): Dateien vom PC und Archiv-Dokumente als ein Paket über den Versanddienst, die Mail enthält den Link (nie das Passwort), Passwort und Abholschein für die MFA nach dem Senden, mit Anhängen genau ein Empfänger. Gebaut in 0.10.147.
 - **Neue Mail: große Vorschau und Ampel** (J144 (26), (27), 2026-12-13): Vorschau beim Überfahren in lesbarer Größe (Seitenbild groß, Mailtext bis 1500 Zeichen); der farbige Punkt aus dem Posteingang (J112) neben der Person bzw. zur Adresse in „An“, mit denselben Angaben. Gebaut in 0.10.148.
-- **Neue Mail: Termine** (J144 (28)–(32), 2026-12-13): vierter eingeklappter Bereich – vorhandene Termine der Person, freie Plätze in der Wochenansicht mit „Termin buchen“ (Bestätigung wie J140, Satz in den Text) und bis zu drei Plätze als unverbindlichen Vorschlag in den Text.
+- **Neue Mail: Termine** (J144 (28)–(32), 2026-12-13): vierter eingeklappter Bereich – vorhandene Termine der Person, freie Plätze in der Wochenansicht mit „Termin buchen“ (Bestätigung wie J140, Satz in den Text) und bis zu drei Plätze als unverbindlichen Vorschlag in den Text. Gebaut in 0.10.150.
+
+## 0.10.150 (2026-12-13)
+
+J144 (28)–(32) gebaut. Zwischenspeicher von johm Mail: `?v=runden-14`.
+
+- **Bereich „Termine“** in der neuen Mail (eingeklappt, nur mit gewählter Person): vorhandene Termine der nächsten
+  sechs Monate wie im Anruf-Tab; darunter die freien Plätze in der Wochenansicht (Terminart, Tage, Doppeltermin mit
+  Grund). Plätze werden angeklickt: einer → „Termin buchen …“ mit Telefon und Mail aus dem Spiegel, danach
+  „Bestätigung senden“ (Kalenderdatei, Absage-Link, J140) und „Termin in den Text übernehmen“; bis zu drei →
+  „Als Vorschlag in den Text“ mit dem Hinweis, dass nichts reserviert ist. Der Satz kommt vor den Gruß.
+- Genutzt werden die Routen des Anruf-Tabs (`termine_*`) über die Sitzung der neuen Mail; neu auf dem Server nichts.
 
 ## 0.10.149 (2026-12-13)
 

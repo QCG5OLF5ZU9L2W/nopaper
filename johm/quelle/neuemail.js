@@ -65,9 +65,9 @@ function neuLeeren() {
   Object.assign(NEU, { person: null, dateien: [], dirty: false, verlaufAn: "", paket: null });
   NEU.archiv.clear(); NEU.texte.clear(); NEU.aktion = crypto.randomUUID();
   for (const id of ["nm-an", "nm-cc", "nm-bcc", "nm-betreff", "nm-stichworte", "nm-text", "nm-suche"]) el(id).value = "";
-  for (const id of ["nm-treffer", "nm-person", "nm-verlauf", "nm-doks", "nm-kartei", "nm-ergebnis", "nm-ampel"]) el(id).replaceChildren();
+  for (const id of ["nm-treffer", "nm-person", "nm-verlauf", "nm-doks", "nm-kartei", "nm-ergebnis", "nm-ampel", "nm-termine"]) el(id).replaceChildren();
   neuAmpelFuer = "";
-  for (const id of ["nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc"]) el(id).open = false;
+  for (const id of ["nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-termine", "nm-s-pc"]) el(id).open = false;
   el("nm-k-verlauf").textContent = "";
   el("nm-form").hidden = false; el("nm-ergebnis").hidden = true;
   el("nm-pc").value = ""; neuAnhaenge(); neuKoepfe(); neuStatus("");
@@ -99,8 +99,11 @@ function neuSchliessen(fragen) {
 function neuKoepfe() {
   const n = NEU.archiv.size + NEU.dateien.length;
   el("nm-k-doks").textContent = !NEU.person ? " · erst eine Person wählen" : NEU.doks ? ` · ${NEU.doks.length} Dokumente · ${NEU.archiv.size} gewählt` : "";
-  if (!NEU.person) el("nm-k-kartei").textContent = " · erst eine Person wählen";
-  else if (!el("nm-kartei").childNodes.length) el("nm-k-kartei").textContent = " · aus dem Spiegel";
+  if (!NEU.person) { el("nm-k-kartei").textContent = " · erst eine Person wählen"; el("nm-k-termine").textContent = " · erst eine Person wählen"; }
+  else {
+    if (!el("nm-kartei").childNodes.length) el("nm-k-kartei").textContent = " · aus dem Spiegel";
+    if (!el("nm-termine").childNodes.length) el("nm-k-termine").textContent = "";
+  }
   el("nm-k-pc").textContent = NEU.dateien.length ? ` · ${NEU.dateien.length}` : " · keine";
   el("nm-anhang-hinweis").textContent = n ? `${n} Anhang/Anhänge – gehen als Paket über den Versand, die Mail enthält den Link.` : "";
 }
@@ -130,7 +133,7 @@ async function neuPerson(pid) {
   try { p = await api("compose-person", { pid }); } catch (e) { neuStatus(e.message, true); return; }
   archivEnde(true);                                      // neue Person: neue Sitzung, Auswahl leer
   NEU.person = p; NEU.archiv.clear(); NEU.dirty = true;
-  for (const id of ["nm-treffer", "nm-doks", "nm-kartei"]) el(id).replaceChildren();
+  for (const id of ["nm-treffer", "nm-doks", "nm-kartei", "nm-termine"]) el(id).replaceChildren();
   el("nm-suche").value = "";
   if (p.email && !adressen("nm-an").some((x) => x.toLowerCase() === p.email.toLowerCase())) el("nm-an").value = [...adressen("nm-an"), p.email].join(", ");
   const punkt = typeof ampel === "function" ? ampel(p.stamm, true) : null;      // J144 (27), J112
@@ -141,12 +144,13 @@ async function neuPerson(pid) {
   neuAnhaenge(); neuKoepfe();
   if (el("nm-s-doks").open) doksLaden();
   if (el("nm-s-kartei").open) karteiLadenNeu();
+  if (el("nm-s-termine").open) termineLadenNeu();
 }
 
 function neuPersonWeg() {
   archivEnde(true);
   NEU.person = null; NEU.archiv.clear(); NEU.dirty = true;
-  for (const id of ["nm-person", "nm-doks", "nm-kartei"]) el(id).replaceChildren();
+  for (const id of ["nm-person", "nm-doks", "nm-kartei", "nm-termine"]) el(id).replaceChildren();
   neuAnhaenge(); neuKoepfe(); neuAmpelAn();
 }
 
@@ -328,6 +332,140 @@ async function karteiLadenNeu() {
       neuEl("pre", { class: "nm-mailtext" }, e.text || ""))));
 }
 
+// ---------------------------------------------------------------- Termine (J144 (28)–(32))
+
+const TERM = { auswahl: null, vorhanden: null, gewaehlt: new Map() };
+
+function terminZeileNeu(t) {
+  return neuEl("div", { class: "nm-termin" }, neuEl("span", { class: "hint" }, t.tag + " " + t.zeit + "–" + t.bis),
+    neuEl("span", {}, (t.raster || "Termin") + " · " + t.behandler + (t.doppelt ? " · Doppeltermin" : "")));
+}
+
+function textAnhaengen(satz) {
+  // in den Text der neuen Mail, vor dem Gruß, wenn es einen gibt; sonst ans Ende
+  const t = el("nm-text"), alt = t.value.replace(/\s+$/, "");
+  const gruss = alt.search(/\n(Freundliche|Viele|Beste|Mit freundlichen|Herzliche) Grüße/);
+  t.value = gruss > 0 ? alt.slice(0, gruss).replace(/\s+$/, "") + "\n\n" + satz + "\n" + alt.slice(gruss) : (alt ? alt + "\n\n" : "") + satz;
+  NEU.dirty = true;
+}
+
+async function termineLadenNeu() {
+  const box = el("nm-termine");
+  if (!NEU.person) { box.replaceChildren(neuEl("p", { class: "hint" }, "Erst oben eine Person aus dem Spiegel wählen.")); return; }
+  if (box.childNodes.length) return;
+  box.replaceChildren(neuEl("p", { class: "hint" }, "Termine werden gesucht …"));
+  const pid = NEU.person.pid;
+  let d;
+  try {
+    await personInSitzung();
+    d = await archivRufen("termine_vorhandene", { patient: pid });
+    if (!TERM.auswahl) TERM.auswahl = await archivRufen("termine_auswahl", {});
+  } catch (e) { box.replaceChildren(neuEl("p", { class: "fehler" }, "Termine: " + e.message)); return; }
+  if (!NEU.person || NEU.person.pid !== pid) return;
+  TERM.vorhanden = d; TERM.gewaehlt.clear();
+  el("nm-k-termine").textContent = ` · ${d.sicher.length} vorhanden in ${d.monate} Monaten`;
+  // (29): vorhandene Termine
+  const vorhanden = neuEl("div", {}, neuEl("h4", {}, "Vorhandene Termine (nächste " + d.monate + " Monate)"),
+    d.sicher.length ? d.sicher.map(terminZeileNeu) : neuEl("p", { class: "hint" }, "Kein Termin in den nächsten " + d.monate + " Monaten."),
+    d.vielleicht.length ? [neuEl("p", { class: "hint" }, "Vielleicht (nur der Nachname passt – bitte prüfen):"), ...d.vielleicht.map(terminZeileNeu)] : []);
+  // (30), (31): freie Plätze
+  const A = TERM.auswahl;
+  const art = neuEl("select", { "aria-label": "Terminart" }, neuEl("option", { value: "" }, "alle Arten"), A.arten.map((a) => neuEl("option", { value: a.key }, a.label)));
+  const tage = neuEl("input", { type: "number", min: "1", max: String(A.tage_max), value: String(A.tage), "aria-label": "Tage", class: "nm-tage" });
+  const doppelt = neuEl("input", { type: "checkbox" });
+  const grund = neuEl("input", { type: "text", maxlength: "60", placeholder: "z. B. Zusatzuntersuchung", "aria-label": "Grund des Doppeltermins" });
+  const grundFeld = neuEl("label", { hidden: true, class: "nm-inline" }, "Grund: ", grund);
+  const ergebnis = neuEl("div", { class: "nm-plaetze" });
+  const aktion = neuEl("div", { class: "nm-terminaktion" });
+  async function suchen() {
+    TERM.gewaehlt.clear(); aktion.replaceChildren();
+    ergebnis.replaceChildren(neuEl("p", { class: "hint" }, "Freie Plätze werden gesucht …"));
+    let r;
+    try { r = await archivRufen("termine_plaetze", { art: art.value, tage: +tage.value, doppelt: doppelt.checked }); }
+    catch (e) { ergebnis.replaceChildren(neuEl("p", { class: "fehler" }, e.message)); return; }
+    if (!r.plaetze.length) { ergebnis.replaceChildren(neuEl("p", {}, doppelt.checked ? "Kein Doppeltermin frei im Zeitraum." : "Kein freier Platz im Zeitraum.")); return; }
+    const knoepfe = new Map();
+    const chip = (x, text) => {
+      const b = neuEl("button", { type: "button", "aria-pressed": "false", title: x.label + (x.raster ? " · " + x.raster : "") + (x.minutes ? " (" + x.minutes + " Min)" : "") }, text);
+      b.addEventListener("click", () => {
+        if (TERM.gewaehlt.has(x.id)) TERM.gewaehlt.delete(x.id);
+        else if (TERM.gewaehlt.size >= 3) { aktionZeigen("Höchstens drei Plätze markieren."); return; }
+        else TERM.gewaehlt.set(x.id, x);
+        for (const [id, l] of knoepfe) for (const k of l) k.setAttribute("aria-pressed", String(TERM.gewaehlt.has(id)));
+        aktionZeigen();
+      });
+      if (/^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/.test(x.color || "")) b.style.borderLeft = "5px solid " + x.color;
+      if (!knoepfe.has(x.id)) knoepfe.set(x.id, []);
+      knoepfe.get(x.id).push(b);
+      return b;
+    };
+    const beste = [];
+    for (const x of r.plaetze) { if (!beste.some((o) => o.date === x.date)) beste.push(x); if (beste.length === 3) break; }
+    const ansicht = Wochen.bauen(r.plaetze, chip, []);
+    ergebnis.replaceChildren(neuEl("p", { class: "hint" }, "Nächste freie Termine"),
+      neuEl("div", { class: "slots" }, beste.map((x) => chip(x, x.label))), ansicht.leiste, ansicht.wochen);
+    aktionZeigen();
+  }
+  function aktionZeigen(fehler) {
+    const n = TERM.gewaehlt.size;
+    const liste = [...TERM.gewaehlt.values()];
+    aktion.replaceChildren(
+      neuEl("p", { class: fehler ? "fehler" : "hint" }, fehler || (n ? n + " Platz/Plätze markiert: " + liste.map((x) => x.label).join(" · ") : "Plätze anklicken: einen zum Buchen, bis zu drei als Vorschlag.")),
+      neuEl("div", { class: "actions" },
+        neuEl("button", { type: "button", disabled: n !== 1, onclick: () => buchenFormular(liste[0], doppelt.checked ? grund.value : "", aktion) }, "Termin buchen …"),
+        neuEl("button", { type: "button", class: "quiet", disabled: !n, onclick: () => {
+          // (31): unverbindlich, ohne Reservierung – anders als ein Angebot nach J12
+          textAnhaengen("Folgende Termine wären derzeit frei:\n" + liste.map((x) => "– " + x.label).join("\n")
+            + "\nBitte antworten Sie uns, welcher Ihnen passt; die Termine sind noch nicht für Sie reserviert.");
+          neuStatus("Vorschlag in den Text übernommen – nichts gebucht oder reserviert.");
+        } }, "Als Vorschlag in den Text")));
+  }
+  doppelt.addEventListener("change", () => { grundFeld.hidden = !doppelt.checked; suchen(); });
+  art.addEventListener("change", suchen);
+  box.replaceChildren(vorhanden,
+    neuEl("h4", {}, "Freie Plätze"),
+    neuEl("div", { class: "actions" }, art, neuEl("label", { class: "nm-inline" }, "Tage ", tage),
+      neuEl("label", { class: "nm-inline", title: "Zwei Plätze direkt hintereinander beim selben Behandler" }, doppelt, " Doppeltermin"), grundFeld,
+      neuEl("button", { type: "button", class: "quiet", onclick: suchen }, "Suchen")),
+    ergebnis, aktion);
+  suchen();
+}
+
+function buchenFormular(x, grund, ziel) {
+  // (30): sofort buchen wie auf der Archiv-Seite; Telefon und Mail aus dem Spiegel, änderbar
+  const v = TERM.vorhanden || {};
+  const tel = neuEl("input", { type: "tel", value: v.telefon || "", "aria-label": "Telefon", placeholder: "Telefon" });
+  const mail = neuEl("input", { type: "email", value: v.email || NEU.person.email || "", "aria-label": "E-Mail", placeholder: "E-Mail" });
+  const meldung = neuEl("p", { class: "hint" });
+  const knopf = neuEl("button", { type: "button" }, "Termin buchen");
+  knopf.addEventListener("click", () => buchenNeu(x, grund, tel.value, mail.value, knopf, meldung));
+  ziel.replaceChildren(neuEl("p", {}, neuEl("strong", {}, x.label), " für " + NEU.person.name),
+    neuEl("div", { class: "actions" }, neuEl("label", { class: "nm-inline" }, "Telefon ", tel), neuEl("label", { class: "nm-inline" }, "E-Mail ", mail), knopf), meldung);
+}
+
+async function buchenNeu(x, grund, tel, mailadresse, knopf, meldung) {
+  knopf.disabled = true; meldung.className = "hint"; meldung.textContent = "Wird gebucht …";
+  let d;
+  try { d = await archivRufen("termine_buchen", { patient: NEU.person.pid, id: x.id, start: x.start, telefon: tel, email: mailadresse, grund }); }
+  catch (e) { meldung.className = "fehler"; meldung.textContent = e.message; knopf.disabled = false; return; }
+  neuStatus("Gebucht: " + d.text + ".");
+  const box = el("nm-termine");
+  const an = neuEl("input", { type: "email", value: d.email || "", "aria-label": "Bestätigung an" });
+  const bmeldung = neuEl("span", { class: "hint" });
+  const senden = neuEl("button", { type: "button" }, "Bestätigung senden");
+  senden.addEventListener("click", async () => {
+    if (!an.value.trim()) { bmeldung.textContent = "Keine Mailadresse – Bestätigung mündlich."; return; }
+    senden.disabled = true;
+    try { bmeldung.textContent = (await archivRufen("termine_bestaetigen", { code: d.code, an: an.value.trim() })).hinweis; }
+    catch (e) { bmeldung.textContent = e.message; senden.disabled = false; }
+  });
+  box.replaceChildren(
+    neuEl("p", { class: "ok" }, "Gebucht: " + d.text + "."),
+    neuEl("div", { class: "actions" }, "Bestätigung (Kalenderdatei, Absage-Link) an ", an, senden, bmeldung),
+    neuEl("div", { class: "actions" }, neuEl("button", { type: "button", class: "quiet", onclick: () => { textAnhaengen("Ihr Termin: " + d.text + "."); neuStatus("Termin in den Text übernommen."); } }, "Termin in den Text übernehmen"),
+      neuEl("button", { type: "button", class: "quiet", onclick: () => { box.replaceChildren(); termineLadenNeu(); } }, "Termine neu laden")));
+}
+
 // ---------------------------------------------------------------- Anhänge (J144 (19)–(25))
 
 function neuGroesse(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
@@ -474,6 +612,7 @@ el("nm-pc").addEventListener("change", neuPcDateien);
 el("nm-s-verlauf").addEventListener("toggle", () => { if (el("nm-s-verlauf").open) verlaufLaden(); });
 el("nm-s-doks").addEventListener("toggle", () => { if (el("nm-s-doks").open) doksLaden(); });
 el("nm-s-kartei").addEventListener("toggle", () => { if (el("nm-s-kartei").open) karteiLadenNeu(); });
+el("nm-s-termine").addEventListener("toggle", () => { if (el("nm-s-termine").open) termineLadenNeu(); });
 for (const id of ["nm-an", "nm-cc", "nm-bcc", "nm-betreff", "nm-stichworte", "nm-text"]) el(id).addEventListener("input", () => { NEU.dirty = true; });
 el("nm-an").addEventListener("input", neuAmpelAn);
 // Eine Mail in der Liste öffnen schließt die neue Mail (mit Rückfrage, wenn schon etwas geschrieben ist).
