@@ -787,6 +787,47 @@ async def versenden(req):
                               "griff": teile[0]["griff"], "bis": teile[0]["bis"]})
 
 
+VOM_PC = "vom-pc"
+
+
+async def hochladen(req):
+    """J144 (19): eine Datei vom PC in die Sitzung, als Dokument „Vom PC“ der gewählten Person – damit sie mit dem
+    Versand (J130) im selben Paket über Gokapi geht wie die Archiv-Dokumente. Nur im Arbeitsspeicher der Sitzung;
+    die Datei gehört nur zu dieser Sitzung und erscheint nicht in der Dokumentliste der Archiv-Seite."""
+    import base64
+    import hashlib
+    import mimetypes
+    import re
+    import secrets
+    p = await _koerper(req)
+    s = _sitzung(req, p)
+    pid = str(p.get("patient", ""))
+    if pid not in s.personen or not archiv.PID.match(pid):
+        raise archiv.Fehler(400, "Person ungültig. Bitte die Person neu wählen.", "PERSON_UNGUELTIG")
+    try:
+        daten = base64.b64decode(str(p.get("daten", "")), validate=True)
+    except ValueError:
+        raise archiv.Fehler(400, "Datei ungültig.", "DATEI_UNGUELTIG") from None
+    name = re.sub(r"[^\w .,()+-]", "_", " ".join(str(p.get("name") or "").split()))[:120].strip(" .") or "Datei"
+    if not daten:
+        raise archiv.Fehler(400, "Leere Datei: " + name, "DATEI_LEER")
+    if len(daten) > versand.MAX_PAKET or len(daten) > archiv.MAX_DATEI:
+        raise archiv.Fehler(413, "Die Datei ist zu groß für einen Versand: " + name, "DATEI_ZU_GROSS")
+    if not sitzungen().platz(s, len(daten)):
+        raise archiv.Fehler(413, "Zu viele Dateien auf einmal. Bitte weniger anhängen.", "KEIN_PLATZ")
+    k = "pc" + secrets.token_urlsafe(18)
+    typ = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    endung = name.rsplit(".", 1)[-1].upper()[:6] if "." in name else archiv.ENDUNG.get(typ, "")
+    s.dateien[k] = (typ, daten)
+    s.hashes[k] = hashlib.sha256(daten).hexdigest()
+    heute = _heute()
+    doc = {"datum": "", "datum_text": heute, "art_code": "", "art": "Vom PC", "beschreibung": name, "freitext": "",
+           "dateien": [{"kennung": k, "typ": typ, "endung": endung, "seiten": None}], "seiten": None}
+    s.listen.setdefault((pid, (VOM_PC,), "", ""), {"dokumente": [], "gesamt": 0, "gekuerzt": False, "unbekannt": False})["dokumente"].append(doc)
+    versand.protokoll("datei vom pc", 1, len(daten))
+    return web.json_response({"kennung": k})
+
+
 def _stelle(e):
     """Datei und Zeile, an der eine Ausnahme entstand (letzter Rahmen mit eigenem Code), ohne Inhalte."""
     import os
@@ -1308,6 +1349,7 @@ def attach(app):
     app.router.add_get(PREFIX + "/api/datei/{kennung}", datei)
     app.router.add_get(PREFIX + "/api/vorschau/{kennung}", vorschau)
     app.router.add_post(PREFIX + "/api/versenden", versenden)
+    app.router.add_post(PREFIX + "/api/hochladen", hochladen)                    # J144 (19)
     app.router.add_post(PREFIX + "/api/versand_pruefen", versand_pruefen)
     app.router.add_post(PREFIX + "/api/versand_zuordnung", versand_zuordnung)    # J130 (35)
     app.router.add_post(PREFIX + "/api/pakete", pakete)

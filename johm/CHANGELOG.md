@@ -55,7 +55,30 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Das ganze Kollektiv** (J142, 2026-12-09): John beachtet alle Seiten der Ordner aus `/admin` (Vorgabe `.Kollektive/Praxis`) auf jeder Ebene; Praxisseiten ohne eigene Freigabe, Richtlinien und Regelzeilen nur freigegeben; Regelzeilen nie als Text. Gebaut in 0.10.143.
 - **Keine Fachaussage ohne Beleg** (J143, 2026-12-09): „nichts gefunden“ wird dem Modell gesagt; Prüfung im Code nach jeder Antwort im Archiv-Chat und im Chat zur Mail mit Hinweis bei unbelegten Fachaussagen und fremden Belegen; Belege als Link auf die Seite in Nextcloud; Suche zerlegt zusammengesetzte Wörter. Gebaut in 0.10.144.
 - **Neue Mail aus dem Mailarbeitsplatz** (J144, 2026-12-13): Knopf „Neue Mail“; Empfänger frei mit Rückfrage oder über die Personensuche aus dem Spiegel; John formuliert aus Stichworten oder glättet den Text der MFA (Ziffern unverändert, im Code geprüft); Anhänge vom PC oder aus dem Archiv, Archiv-Dokumente nur mit ausdrücklichem Hinweis (Ziel-Adresse vom DSB zu bestätigen); die MFA sendet, kein KI-Hinweis. Gebaut in 0.10.146.
-- **Neue Mail: Verlauf, Archiv und Karteikarte** (J144 (8)–(14), 2026-12-13): drei eingeklappte Bereiche mit Dreieck – Mailverlauf der letzten sechs Monate (jede Mail mit eigenem Dreieck zum Lesen im Formular), Dokumente aus dem Praxisarchiv (Haken zur Auswahl, eigenes Dreieck mit Seitenbildern), Karteikarte aus dem Spiegel; Vorschau beim Überfahren für Mails und Dokumente; nur Arbeitsspeicher. Dazu Cc und Bcc (J144 (15)–(18)): zusammen höchstens fünf Empfänger, Bcc nur in der Kopie in „Gesendet“, mit Archiv-Dokumenten beide leer. **Anhänge immer über Gokapi** (J144 (19)–(25)): Dateien vom PC und Archiv-Dokumente als ein Paket über den Versanddienst, die Mail enthält den Link (nie das Passwort), Passwort und Abholschein für die MFA nach dem Senden, mit Anhängen genau ein Empfänger.
+- **Neue Mail: Verlauf, Archiv und Karteikarte** (J144 (8)–(14), 2026-12-13): drei eingeklappte Bereiche mit Dreieck – Mailverlauf der letzten sechs Monate (jede Mail mit eigenem Dreieck zum Lesen im Formular), Dokumente aus dem Praxisarchiv (Haken zur Auswahl, eigenes Dreieck mit Seitenbildern), Karteikarte aus dem Spiegel; Vorschau beim Überfahren für Mails und Dokumente; nur Arbeitsspeicher. Dazu Cc und Bcc (J144 (15)–(18)): zusammen höchstens fünf Empfänger, Bcc nur in der Kopie in „Gesendet“, mit Archiv-Dokumenten beide leer. **Anhänge immer über Gokapi** (J144 (19)–(25)): Dateien vom PC und Archiv-Dokumente als ein Paket über den Versanddienst, die Mail enthält den Link (nie das Passwort), Passwort und Abholschein für die MFA nach dem Senden, mit Anhängen genau ein Empfänger. Gebaut in 0.10.147.
+
+## 0.10.147 (2026-12-13)
+
+J144 (8)–(25) gebaut. Zwischenspeicher von johm Mail: `?v=runden-11`.
+
+- **Cc und Bcc** unter „An“; zusammen höchstens fünf Empfänger, jede Adresse nur einmal. Bcc steht nicht in der
+  gesendeten Mail, aber in der Kopie in „Gesendet“. Die Rückfrage nennt An, Cc und Bcc getrennt.
+- **Mailverlauf mit dieser Adresse** (eingeklappt): wie der Verlauf in johm Mail (J106), sechs Monate, alle Ordner,
+  zur ersten Adresse in „An“ bzw. der Adresse aus dem Spiegel. Jede Mail mit eigenem Dreieck – aufgeklappt steht sie
+  im Formular; beim Überfahren die ersten Zeilen ihres eigenen Textes.
+- **Dokumente aus dem Praxisarchiv** (eingeklappt): die Liste der Archiv-Seite, je Dokument Haken und Dreieck –
+  aufgeklappt die Seitenbilder, ein Klick öffnet groß im neuen Tab; beim Überfahren das Bild der ersten Seite.
+  Genutzt wird eine eigene Sitzung der Archiv-Seite (nur Arbeitsspeicher, beendet mit der neuen Mail).
+- **Karteikarte** (eingeklappt): die Kartei der Person aus dem Spiegel wie in der Akte, je Eintrag ein Dreieck.
+- **Anhänge immer über Gokapi:** Dateien vom PC (je höchstens 60 MB) kommen in die Sitzung der Archiv-Seite
+  (neue Route `/johm/archiv/api/hochladen`) und gehen mit den gewählten Archiv-Dokumenten als ein Paket über den
+  Versand (J130: eine verschlüsselte PDF, Wasserzeichen, Code). Die Mail bekommt unter dem Text den Link mit Frist und
+  Zahl der Abrufe, nie Code oder Passwort. Danach zeigt johm Code und PDF-Passwort mit „Abholschein drucken“. An der
+  Mail hängt nie mehr eine Datei; `compose-send` lehnt Anhänge ab.
+- **Größe der Anfragen:** Nur `/johm/archiv/api/hochladen` darf groß sein (eine Datei als Base64); alles andere, auch
+  `compose-send`, wieder höchstens 192 KB.
+- Tests: `test_neue_mail.py` (Cc/Bcc, Paket nur an die Spiegel-Adresse, keine Anhänge an der Mail), `test_archiv.py`
+  (Datei vom PC in der Sitzung und für den Versand wählbar); Bildschirmprobe der Seite ohne JS-Fehler.
 
 ## 0.10.146 (2026-12-13)
 
