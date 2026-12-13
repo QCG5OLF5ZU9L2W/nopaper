@@ -59,6 +59,16 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Neue Mail: große Vorschau und Ampel** (J144 (26), (27), 2026-12-13): Vorschau beim Überfahren in lesbarer Größe (Seitenbild groß, Mailtext bis 1500 Zeichen); der farbige Punkt aus dem Posteingang (J112) neben der Person bzw. zur Adresse in „An“, mit denselben Angaben. Gebaut in 0.10.148.
 - **Neue Mail: Termine** (J144 (28)–(32), 2026-12-13): vierter eingeklappter Bereich – vorhandene Termine der Person, freie Plätze in der Wochenansicht mit „Termin buchen“ (Bestätigung wie J140, Satz in den Text) und bis zu drei Plätze als unverbindlichen Vorschlag in den Text. Gebaut in 0.10.150.
 
+## 0.10.152 (2026-12-13)
+
+Fehler behoben (Befund vom 2026-12-13: nach dem Öffnen der neuen Mail lud ein Klick in den Posteingang die zu
+beantwortende Mail nicht mehr). Zwischenspeicher von johm Mail: `?v=runden-16`.
+
+- Die neue Mail schloss sich beim Klick in die Liste nur bei Zeilen mit `data-id`; diese haben nur die vom Server
+  gelieferten Zeilen, nicht die nach „Aktualisieren“ neu gebauten. Die Mail lud dann zwar, aber die Sperre aus 0.10.151
+  blendete sie sofort wieder aus. Jetzt schließt jede Zeile der Liste die neue Mail (mit Rückfrage, wenn schon etwas
+  geschrieben ist); lehnt die MFA ab, bleibt die neue Mail offen und die andere Mail verborgen.
+
 ## 0.10.151 (2026-12-13)
 
 Fehler behoben (Befund vom 2026-12-13: „bei click auf neue mail soll das mailformular an Stelle des originalen

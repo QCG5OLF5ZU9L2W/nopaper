@@ -209,6 +209,9 @@ class Einbindung(unittest.TestCase):
         for route in ("termine_vorhandene", "termine_plaetze", "termine_buchen", "termine_bestaetigen"):
             self.assertIn(f'"{route}"', js)
         self.assertIn("pointer-events:none", (T.ROOT / "quelle" / "style.css").read_text(encoding="utf-8"))   # 0.10.149
+        # 0.10.152: die Liste wird nach „Aktualisieren“ ohne data-id gebaut – die neue Mail schließt bei jeder Zeile
+        self.assertNotIn('closest("button[data-id]")', js)
+        self.assertIn('zeile.parentElement !== el("list")', js)
         for id_ in ("newmail", "compose", "nm-an", "nm-cc", "nm-bcc", "nm-text", "nm-senden", "nm-buch", "nm-pc", "nm-status",
                     "nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc", "nm-ergebnis", "schein", "nm-ampel",
                     "nm-s-termine", "nm-termine"):

@@ -619,7 +619,10 @@ for (const id of ["nm-an", "nm-cc", "nm-bcc", "nm-betreff", "nm-stichworte", "nm
 el("nm-an").addEventListener("input", neuAmpelAn);
 // Eine Mail in der Liste öffnen schließt die neue Mail (mit Rückfrage, wenn schon etwas geschrieben ist).
 el("list").addEventListener("click", (ev) => {
-  if (!ev.target.closest("button[data-id]") || el("compose").hidden) return;
+  // 0.10.152: jede Zeile der Liste ist ein Knopf direkt in #list – mit data-id nur die vom Server gelieferten, ohne die
+  // nach „Aktualisieren“ neu gebauten; geprüft wird deshalb die Lage, nicht das Merkmal
+  const zeile = ev.target.closest("button");
+  if (!zeile || zeile.parentElement !== el("list") || el("compose").hidden) return;
   if (!neuSchliessen(true)) { ev.stopImmediatePropagation(); ev.preventDefault(); }
 }, true);
 window.addEventListener("beforeunload", (ev) => { if (!el("compose").hidden && NEU.dirty) ev.preventDefault(); });
