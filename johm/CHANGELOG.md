@@ -57,6 +57,18 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Neue Mail aus dem Mailarbeitsplatz** (J144, 2026-12-13): Knopf „Neue Mail“; Empfänger frei mit Rückfrage oder über die Personensuche aus dem Spiegel; John formuliert aus Stichworten oder glättet den Text der MFA (Ziffern unverändert, im Code geprüft); Anhänge vom PC oder aus dem Archiv, Archiv-Dokumente nur mit ausdrücklichem Hinweis (Ziel-Adresse vom DSB zu bestätigen); die MFA sendet, kein KI-Hinweis. Gebaut in 0.10.146.
 - **Neue Mail: Verlauf, Archiv und Karteikarte** (J144 (8)–(14), 2026-12-13): drei eingeklappte Bereiche mit Dreieck – Mailverlauf der letzten sechs Monate (jede Mail mit eigenem Dreieck zum Lesen im Formular), Dokumente aus dem Praxisarchiv (Haken zur Auswahl, eigenes Dreieck mit Seitenbildern), Karteikarte aus dem Spiegel; Vorschau beim Überfahren für Mails und Dokumente; nur Arbeitsspeicher. Dazu Cc und Bcc (J144 (15)–(18)): zusammen höchstens fünf Empfänger, Bcc nur in der Kopie in „Gesendet“, mit Archiv-Dokumenten beide leer. **Anhänge immer über Gokapi** (J144 (19)–(25)): Dateien vom PC und Archiv-Dokumente als ein Paket über den Versanddienst, die Mail enthält den Link (nie das Passwort), Passwort und Abholschein für die MFA nach dem Senden, mit Anhängen genau ein Empfänger. Gebaut in 0.10.147.
 - **Neue Mail: große Vorschau und Ampel** (J144 (26), (27), 2026-12-13): Vorschau beim Überfahren in lesbarer Größe (Seitenbild groß, Mailtext bis 1500 Zeichen); der farbige Punkt aus dem Posteingang (J112) neben der Person bzw. zur Adresse in „An“, mit denselben Angaben. Gebaut in 0.10.148.
+- **Neue Mail: Termine** (J144 (28)–(32), 2026-12-13): vierter eingeklappter Bereich – vorhandene Termine der Person, freie Plätze in der Wochenansicht mit „Termin buchen“ (Bestätigung wie J140, Satz in den Text) und bis zu drei Plätze als unverbindlichen Vorschlag in den Text.
+
+## 0.10.149 (2026-12-13)
+
+Fehler behoben (Befund vom 2026-12-13: „die vorschau beim hoover ist kaputt zumindest für die nopaper tests“ – „es
+flakert kurz auf und ist wieder weg. die regulären dokumente gehen.“). Zwischenspeicher von johm Mail: `?v=runden-13`.
+
+- **Vorschau flackerte:** Lag die große Vorschau über der Zeile selbst (wenig Platz darunter und darüber), verließ der
+  Zeiger die Zeile, die Vorschau verschwand und erschien wieder. Die Vorschau nimmt jetzt keine Maus an
+  (`pointer-events: none`). Lässt sich ein Seitenbild nicht laden, steht dort „Keine Vorschau verfügbar“.
+- **Haken der Dokumente** steht jetzt in der Zeile, auf Höhe des Textes; ein Klick darauf wählt nur aus und klappt
+  nicht auf.
 
 ## 0.10.148 (2026-12-13)
 

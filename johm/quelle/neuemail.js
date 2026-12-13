@@ -182,6 +182,8 @@ function vorschauAn(zeile, fuellen) {
     const r = kopfZeile().getBoundingClientRect();
     tip.style.left = Math.max(8, Math.min(r.left + 24, window.innerWidth - tip.offsetWidth - 8)) + "px";
     const unten = r.bottom + 4, oben = r.top - tip.offsetHeight - 4, h = tip.offsetHeight;
+    // 0.10.149: die Vorschau nimmt keine Maus an (pointer-events: none) – sonst verließ der Zeiger die Zeile, sobald
+    // sie über ihr lag, und sie flackerte nur kurz auf (Befund an den Testdokumenten aus nopaper)
     tip.style.top = (unten + h <= window.innerHeight - 8 ? unten : oben >= 8 ? oben : Math.max(8, window.innerHeight - h - 8)) + "px";
   };
   tip.addEventListener("groesse", () => { if (!tip.hidden) setzen(); });     // großes Bild geladen: neu ausrichten
@@ -276,7 +278,7 @@ async function doksLaden() {
     haken.checked = NEU.archiv.has(i);
     const seiten = neuEl("div", { class: "nm-seiten" });
     const d = neuEl("details", { class: "nm-zeile-d" },
-      neuEl("summary", {}, neuEl("span", { class: "hint" }, doc.datum_text || ""), neuEl("span", {}, titel)), seiten);
+      neuEl("summary", {}, haken, neuEl("span", { class: "hint" }, doc.datum_text || ""), neuEl("span", {}, titel)), seiten);
     d.addEventListener("toggle", () => {
       if (!d.open || seiten.childNodes.length) return;
       for (const f of doc.dateien || []) {
@@ -288,11 +290,14 @@ async function doksLaden() {
         if ((f.seiten || 1) > 6) seiten.append(neuEl("span", { class: "hint" }, "… weitere Seiten im großen Dokument"));
       }
     });
-    const zeile = neuEl("div", { class: "nm-zeile nm-dok" }, haken, d);
+    // Der Haken steht in der Zeile selbst: ein Klick darauf wählt nur aus, das Dreieck klappt nicht auf (HTML: das
+    // Eingabefeld hat seine eigene Aktivierung)
+    const zeile = neuEl("div", { class: "nm-zeile nm-dok" }, d);
     vorschauAn(zeile, async (tip) => {
       if (ks[0]) {                                     // J144 (26): groß genug zum Lesen
         const b = neuEl("img", { src: bild(ks[0], 1, true), alt: "", class: "nm-tipbild" });
         b.addEventListener("load", () => tip.dispatchEvent(new Event("groesse")));
+        b.addEventListener("error", () => { b.replaceWith(neuEl("div", { class: "nm-keinbild" }, "Keine Vorschau verfügbar")); tip.dispatchEvent(new Event("groesse")); });
         tip.append(b);
       }
       tip.append(neuEl("div", {}, neuEl("strong", {}, [doc.art, doc.beschreibung].filter(Boolean).join(" · ")),

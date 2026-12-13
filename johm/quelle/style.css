@@ -79,13 +79,13 @@
 #nm-person{margin:.2em 0}.nm-ccbcc{display:grid;grid-template-columns:1fr 1fr;gap:12px}.nm-ccbcc label{margin-top:.4em}
 .nm-bereich{border-top:1px solid #d9e3df;padding:.5em 0}.nm-bereich>summary{cursor:pointer}.nm-bereich>summary .hint{font-weight:400;margin-left:.3em}
 .nm-bereich>div{max-height:60vh;overflow:auto;margin-top:.4em}
-.nm-zeile{position:relative;border-bottom:1px solid #eef2f0}.nm-dok{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:start}.nm-dok input{margin-top:9px}
+.nm-zeile{position:relative;border-bottom:1px solid #eef2f0}.nm-dok summary input{margin:0;align-self:center;flex:none}.nm-dok .nm-zeile-d>summary{align-items:center}
 .nm-zeile-d>summary{cursor:pointer;padding:5px 0;font-weight:400;display:flex;gap:.6em;align-items:baseline;list-style:none}
 .nm-zeile-d>summary::-webkit-details-marker{display:none}
 .nm-zeile-d>summary::before{content:"▸";color:#5b7a73;flex:none;width:.8em}.nm-zeile-d[open]>summary::before{content:"▾"}.nm-zeile-d>summary .hint{flex:none;min-width:6.5em}
 .nm-pfeil{color:#5b7a73;flex:none}.nm-mailtext{max-height:40vh;margin:.2em 0 .6em 1.2em;font-size:14px}
 .nm-seiten{display:flex;flex-wrap:wrap;gap:8px;margin:.3em 0 .6em 1.2em}.nm-seiten img{height:190px;border:1px solid #cddbd7;background:white}
-.nm-tip{position:fixed;z-index:20;background:white;border:1px solid #9aaea8;border-radius:6px;padding:8px 10px;max-width:34em;display:flex;gap:10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.nm-tip{position:fixed;z-index:20;pointer-events:none;background:white;border:1px solid #9aaea8;border-radius:6px;padding:8px 10px;max-width:34em;display:flex;gap:10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
 .nm-tip[hidden]{display:none}.nm-tip img{border:1px solid #d9e3df}.nm-tiptext{white-space:pre-line;max-height:60vh;overflow:hidden}.nm-tip>.hint{display:block}
 .nm-tip .nm-tipbild{display:block;max-height:70vh;max-width:50vw;width:auto;height:auto;min-height:320px;background:#f4f8f6}
 .nm-tip:has(.nm-tiptext){max-width:46em;width:46em;font-size:15px}.nm-tip:has(.nm-tipbild){max-width:none}
@@ -107,3 +107,4 @@
   .schein .sk-link{font:10pt monospace;word-break:break-all}
   .schein .sk-code{font:18pt monospace;letter-spacing:3px;margin:2mm 0}
 }
+.nm-keinbild{min-width:14em;min-height:6em;display:flex;align-items:center;justify-content:center;color:#5b7a73;border:1px dashed #cddbd7}
