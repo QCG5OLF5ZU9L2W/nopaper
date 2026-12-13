@@ -449,7 +449,14 @@ async def _compose(req,action):
     archiv_recht=lambda:calendar_staff(req.get("user") or {})
     if action=="compose-book":return {"book":forward_book()}       # feste Empfänger als Knöpfe (wie J32)
     if action=="compose-people":return await asyncio.to_thread(neue_mail.personen,p.get("text",""))
-    if action=="compose-person":return await asyncio.to_thread(neue_mail.person,p.get("pid",""))
+    if action=="compose-person":
+        value=await asyncio.to_thread(neue_mail.person,p.get("pid",""))
+        value["stamm"]=await asyncio.to_thread(stamm.licht,"",value["pid"])          # J144 (27): Punkt wie im Posteingang
+        return value
+    if action=="compose-light":
+        an=str(p.get("an","")).strip()
+        if not TRAIL_ADDR.fullmatch(an.casefold()):return {}
+        return await asyncio.to_thread(stamm.licht,an)
     if action=="compose-trail":return await asyncio.to_thread(mail_trail,"","",str(p.get("an","")))          # J144 (9)
     if action=="compose-trail-mail":return await asyncio.to_thread(trail_mail,"","",p.get("ref"),str(p.get("an","")))
     if action=="compose-write":

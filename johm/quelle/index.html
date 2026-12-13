@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail-Entwürfe · John</title><link rel="stylesheet" href="style.css?v=runden-11"><script src="wochen.js?v=runden-11" defer></script><script src="app.js?v=runden-11" defer></script><script src="neuemail.js?v=runden-11" defer></script></head>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail-Entwürfe · John</title><link rel="stylesheet" href="style.css?v=runden-12"><script src="wochen.js?v=runden-12" defer></script><script src="app.js?v=runden-12" defer></script><script src="neuemail.js?v=runden-12" defer></script></head>
 <body><header><strong>John</strong><span>Mail-Entwürfe</span><a href="/johm/">Postfächer</a><a href="/johm/archiv/">Archiv</a><a href="/">Zum Chat</a></header>
 <p id="status" role="status" aria-live="polite"><!--mail-status--></p>
 <p id="boot-note">Falls sich keine Mail öffnen lässt, <a href="./">Ansicht neu laden</a>.</p>
@@ -22,7 +22,7 @@
 <section id="compose" hidden aria-labelledby="nm-titel"><h2 id="nm-titel">Neue Mail</h2>
 <div id="nm-form">
 <label for="nm-suche">Person aus dem Spiegel</label><input id="nm-suche" type="search" autocomplete="off" placeholder="Name, Vorname, Geburtsdatum, patid_ext oder Mailadresse"><div id="nm-treffer" class="slots"></div><p id="nm-person"></p>
-<label for="nm-an">An</label><input id="nm-an" type="text" inputmode="email" autocomplete="off" placeholder="name@beispiel.de · mehrere mit Komma"><div id="nm-buch" class="slots"></div>
+<label for="nm-an">An <span id="nm-ampel" class="nm-ampel"></span></label><input id="nm-an" type="text" inputmode="email" autocomplete="off" placeholder="name@beispiel.de · mehrere mit Komma"><div id="nm-buch" class="slots"></div>
 <div class="nm-ccbcc"><div><label for="nm-cc">Cc</label><input id="nm-cc" type="text" inputmode="email" autocomplete="off"></div><div><label for="nm-bcc">Bcc</label><input id="nm-bcc" type="text" inputmode="email" autocomplete="off" title="Steht nicht in der gesendeten Mail, nur in der Kopie in „Gesendet“"></div></div>
 <p class="hint">An, Cc und Bcc zusammen höchstens fünf Empfänger.</p>
 <label for="nm-betreff">Betreff</label><input id="nm-betreff" type="text" maxlength="200" autocomplete="off">

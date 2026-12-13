@@ -86,7 +86,10 @@
 .nm-pfeil{color:#5b7a73;flex:none}.nm-mailtext{max-height:40vh;margin:.2em 0 .6em 1.2em;font-size:14px}
 .nm-seiten{display:flex;flex-wrap:wrap;gap:8px;margin:.3em 0 .6em 1.2em}.nm-seiten img{height:190px;border:1px solid #cddbd7;background:white}
 .nm-tip{position:fixed;z-index:20;background:white;border:1px solid #9aaea8;border-radius:6px;padding:8px 10px;max-width:34em;display:flex;gap:10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
-.nm-tip[hidden]{display:none}.nm-tip img{height:150px;border:1px solid #d9e3df}.nm-tiptext{white-space:pre-line}.nm-tip>.hint{display:block}
+.nm-tip[hidden]{display:none}.nm-tip img{border:1px solid #d9e3df}.nm-tiptext{white-space:pre-line;max-height:60vh;overflow:hidden}.nm-tip>.hint{display:block}
+.nm-tip .nm-tipbild{display:block;max-height:70vh;max-width:50vw;width:auto;height:auto;min-height:320px;background:#f4f8f6}
+.nm-tip:has(.nm-tiptext){max-width:46em;width:46em;font-size:15px}.nm-tip:has(.nm-tipbild){max-width:none}
+.nm-ampel{display:inline-block;margin-left:.4em;font-weight:400}#nm-person .amp{margin-right:.3em}
 .nm-tip:has(.nm-tiptext){flex-direction:column;gap:4px}
 .nm-code{font-size:20px;letter-spacing:2px;padding:2px 8px;border:1px solid #bbb;border-radius:6px;background:#f6f6f6}
 .nm-doks label{margin-top:0;font-weight:400}
