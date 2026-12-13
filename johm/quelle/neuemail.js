@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// J144: Neue Mail aus dem Mailarbeitsplatz. Empfänger frei oder aus dem Spiegel, John formuliert aus Stichworten oder
-// glättet den Text, Anhänge vom PC oder aus dem Praxisarchiv. Die MFA prüft und sendet. Der Entwurf lebt nur in dieser
-// Seite (keine Ablage im Browser, nichts auf dem Server), bis er gesendet ist.
+// J144: Neue Mail aus dem Mailarbeitsplatz. Empfänger in An, Cc, Bcc oder aus dem Spiegel; John formuliert aus
+// Stichworten oder glättet den Text; darunter eingeklappt Mailverlauf, Dokumente aus dem Praxisarchiv und Karteikarte,
+// je Mail und Dokument ein eigenes Dreieck und eine Vorschau beim Überfahren (J144 (8)–(13)). Anhänge – vom PC wie aus
+// dem Archiv – gehen nie an der Mail, sondern als Paket über den Versanddienst; die Mail enthält den Link (J144 (19)–(25)).
+// Der Entwurf lebt nur in dieser Seite; Verlauf, Bilder und Kartei nur im Arbeitsspeicher.
 "use strict";
 
-const NEU = { person: null, dateien: [], archiv: new Set(), aktion: "", dirty: false, busy: false, buch: [] };
+const NEU = { person: null, dateien: [], archiv: new Map(), aktion: "", dirty: false, busy: false, buch: [],
+  sitzung: "", leben: null, doks: null, verlaufAn: "", texte: new Map(), paket: null };
+const ARCHIV = "/johm/archiv/api/";
 
 function neuEl(tag, attrs, ...kinder) {
   const n = document.createElement(tag);
@@ -23,11 +27,49 @@ function neuStatus(text, fehler) {
   s.className = fehler ? "fehler" : "";
 }
 
+function adressen(id) { return el(id).value.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean); }
+
+// ---------------------------------------------------------------- Archiv-Sitzung (wie die Archiv-Seite)
+
+async function archivRufen(name, body) {
+  const r = await fetch(ARCHIV + name, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...(body || {}), sitzung: NEU.sitzung }) });
+  let d = null;
+  try { d = await r.json(); } catch (_) { /* kein JSON */ }
+  if (!r.ok) {
+    const e = new Error(r.status === 403 ? "Dieses Konto darf das Archiv nicht öffnen." : (d && d.fehler) || "Archiv nicht erreichbar.");
+    e.status = r.status; e.code = d && d.code;
+    if (e.code === "SITZUNG_ABGELAUFEN") archivEnde(false);
+    throw e;
+  }
+  return d;
+}
+
+async function archivSitzung() {
+  if (NEU.sitzung) return;
+  const d = await archivRufen("sitzung", {});
+  NEU.sitzung = d.sitzung;
+  NEU.leben = setInterval(() => archivRufen("leben", {}).catch(() => { /* nächster Versuch */ }), 30000);
+}
+
+function archivEnde(melden) {
+  if (NEU.leben) clearInterval(NEU.leben);
+  if (NEU.sitzung && melden) archivRufen("ende", {}).catch(() => { /* läuft ohnehin ab */ });
+  NEU.sitzung = ""; NEU.leben = null; NEU.doks = null; NEU.paket = null;
+}
+
+// ---------------------------------------------------------------- Öffnen, Schließen
+
 function neuLeeren() {
-  NEU.person = null; NEU.dateien = []; NEU.archiv.clear(); NEU.dirty = false; NEU.aktion = crypto.randomUUID();
-  for (const id of ["nm-an", "nm-betreff", "nm-stichworte", "nm-text", "nm-suche"]) el(id).value = "";
-  el("nm-treffer").replaceChildren(); el("nm-person").replaceChildren(); el("nm-archiv").replaceChildren();
-  el("nm-pc").value = ""; neuAnhaenge(); neuStatus("");
+  archivEnde(true);
+  Object.assign(NEU, { person: null, dateien: [], dirty: false, verlaufAn: "", paket: null });
+  NEU.archiv.clear(); NEU.texte.clear(); NEU.aktion = crypto.randomUUID();
+  for (const id of ["nm-an", "nm-cc", "nm-bcc", "nm-betreff", "nm-stichworte", "nm-text", "nm-suche"]) el(id).value = "";
+  for (const id of ["nm-treffer", "nm-person", "nm-verlauf", "nm-doks", "nm-kartei", "nm-ergebnis"]) el(id).replaceChildren();
+  for (const id of ["nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc"]) el(id).open = false;
+  el("nm-k-verlauf").textContent = "";
+  el("nm-form").hidden = false; el("nm-ergebnis").hidden = true;
+  el("nm-pc").value = ""; neuAnhaenge(); neuKoepfe(); neuStatus("");
 }
 
 function neuOeffnen() {
@@ -41,16 +83,25 @@ function neuOeffnen() {
   api("compose-book", {}).then((d) => {
     NEU.buch = d.book || [];
     el("nm-buch").replaceChildren(...NEU.buch.map((b) => neuEl("button", { type: "button", class: "quiet", title: b.address,
-      onclick: () => { const an = el("nm-an"); const l = an.value.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
-        if (!l.some((x) => x.toLowerCase() === b.address.toLowerCase())) an.value = [...l, b.address].join(", "); NEU.dirty = true; } }, b.name)));
+      onclick: () => { const l = adressen("nm-an"); if (!l.some((x) => x.toLowerCase() === b.address.toLowerCase())) el("nm-an").value = [...l, b.address].join(", "); NEU.dirty = true; } }, b.name)));
   }).catch(() => { /* ohne feste Empfänger geht es auch */ });
 }
 
 function neuSchliessen(fragen) {
   if (el("compose").hidden) return true;
   if (fragen && NEU.dirty && !confirm("Neue Mail verwerfen?")) return false;
-  el("compose").hidden = true; neuLeeren();
+  neuLeeren(); el("compose").hidden = true;
   return true;
+}
+
+// Zeilen der Bereiche: Anzahl und Hinweis neben dem Dreieck
+function neuKoepfe() {
+  const n = NEU.archiv.size + NEU.dateien.length;
+  el("nm-k-doks").textContent = !NEU.person ? " · erst eine Person wählen" : NEU.doks ? ` · ${NEU.doks.length} Dokumente · ${NEU.archiv.size} gewählt` : "";
+  if (!NEU.person) el("nm-k-kartei").textContent = " · erst eine Person wählen";
+  else if (!el("nm-kartei").childNodes.length) el("nm-k-kartei").textContent = " · aus dem Spiegel";
+  el("nm-k-pc").textContent = NEU.dateien.length ? ` · ${NEU.dateien.length}` : " · keine";
+  el("nm-anhang-hinweis").textContent = n ? `${n} Anhang/Anhänge – gehen als Paket über den Versand, die Mail enthält den Link.` : "";
 }
 
 // ---------------------------------------------------------------- Person aus dem Spiegel (J144 (2))
@@ -64,10 +115,11 @@ function neuSuchen() {
     try {
       const d = await api("compose-people", { text });
       if (el("nm-suche").value.trim() !== text) return;
-      el("nm-treffer").replaceChildren(...(d.treffer || []).map((p) => neuEl("button", { type: "button", onclick: () => neuPerson(p.pid) },
+      const t = d.treffer || [];
+      el("nm-treffer").replaceChildren(...t.map((p) => neuEl("button", { type: "button", onclick: () => neuPerson(p.pid) },
         p.nachname + (p.vorname ? ", " + p.vorname : "") + (p.geb ? " *" + p.geb : ""))),
-        d.mehr ? neuEl("span", { class: "hint" }, "Weitere Treffer – bitte genauer suchen.") : "");
-      if (!(d.treffer || []).length) el("nm-treffer").replaceChildren(neuEl("span", { class: "hint" }, d.kurz ? "" : "Keine Person gefunden."));
+        d.mehr ? neuEl("span", { class: "hint" }, "Weitere Treffer – bitte genauer suchen.") : "",
+        !t.length && !d.kurz ? neuEl("span", { class: "hint" }, "Keine Person gefunden.") : "");
     } catch (e) { el("nm-treffer").replaceChildren(neuEl("span", { class: "fehler" }, e.message)); }
   }, 300);
 }
@@ -75,48 +127,185 @@ function neuSuchen() {
 async function neuPerson(pid) {
   let p;
   try { p = await api("compose-person", { pid }); } catch (e) { neuStatus(e.message, true); return; }
+  archivEnde(true);                                      // neue Person: neue Sitzung, Auswahl leer
   NEU.person = p; NEU.archiv.clear(); NEU.dirty = true;
-  el("nm-treffer").replaceChildren(); el("nm-suche").value = ""; el("nm-archiv").replaceChildren();
-  const an = el("nm-an");
-  if (p.email) {
-    const liste = an.value.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
-    if (!liste.some((x) => x.toLowerCase() === p.email.toLowerCase())) an.value = [...liste, p.email].join(", ");
-  }
-  el("nm-person").replaceChildren(
-    neuEl("strong", {}, p.name), " ",
+  for (const id of ["nm-treffer", "nm-doks", "nm-kartei"]) el(id).replaceChildren();
+  el("nm-suche").value = "";
+  if (p.email && !adressen("nm-an").some((x) => x.toLowerCase() === p.email.toLowerCase())) el("nm-an").value = [...adressen("nm-an"), p.email].join(", ");
+  el("nm-person").replaceChildren(neuEl("strong", {}, p.name), " ",
     p.email ? neuEl("span", { class: "hint" }, "· Adresse aus dem Spiegel eingesetzt") : neuEl("span", { class: "fehler" }, "· keine Mailadresse im Spiegel – bitte eintippen"),
-    " ", neuEl("button", { type: "button", class: "quiet", onclick: neuArchivLaden }, "Dokumente aus dem Archiv …"),
-    " ", neuEl("button", { type: "button", class: "quiet", onclick: () => { NEU.person = null; NEU.archiv.clear(); el("nm-person").replaceChildren(); el("nm-archiv").replaceChildren(); neuAnhaenge(); } }, "Person entfernen"));
-  neuAnhaenge();
+    " ", neuEl("button", { type: "button", class: "quiet", onclick: neuPersonWeg }, "Person entfernen"));
+  neuAnhaenge(); neuKoepfe();
+  if (el("nm-s-doks").open) doksLaden();
+  if (el("nm-s-kartei").open) karteiLadenNeu();
 }
 
-// ---------------------------------------------------------------- Anhänge (J144 (5))
+function neuPersonWeg() {
+  archivEnde(true);
+  NEU.person = null; NEU.archiv.clear(); NEU.dirty = true;
+  for (const id of ["nm-person", "nm-doks", "nm-kartei"]) el(id).replaceChildren();
+  neuAnhaenge(); neuKoepfe();
+}
 
-async function neuArchivLaden() {
-  if (!NEU.person) return;
-  const box = el("nm-archiv");
+// ---------------------------------------------------------------- Vorschau beim Überfahren (J144 (11))
+
+function vorschauAn(zeile, fuellen) {
+  let timer = null;
+  const tip = neuEl("div", { class: "nm-tip", role: "tooltip", hidden: true });
+  zeile.append(tip);
+  const kopfZeile = () => zeile.querySelector("summary");
+  const setzen = () => {
+    // fest am Fenster, damit der scrollende Bereich die Vorschau nicht abschneidet; unten kein Platz → darüber
+    const r = kopfZeile().getBoundingClientRect();
+    tip.style.left = Math.max(8, Math.min(r.left + 24, window.innerWidth - tip.offsetWidth - 8)) + "px";
+    const unten = r.bottom + 4, oben = r.top - tip.offsetHeight - 4;
+    tip.style.top = (unten + tip.offsetHeight > window.innerHeight - 8 && oben > 8 ? oben : unten) + "px";
+  };
+  const zeigen = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!tip.childNodes.length) await fuellen(tip); tip.hidden = false; setzen(); }, 250); };
+  const weg = () => { clearTimeout(timer); tip.hidden = true; };
+  const kopf = kopfZeile();
+  kopf.addEventListener("mouseenter", zeigen); kopf.addEventListener("focus", zeigen);
+  kopf.addEventListener("mouseleave", weg); kopf.addEventListener("blur", weg);
+  zeile.querySelector("details").addEventListener("toggle", weg);
+}
+
+// ---------------------------------------------------------------- Mailverlauf (J144 (9))
+
+function eigenerText(text) {
+  const zeilen = [];
+  for (const z of String(text || "").split("\n")) {
+    if (/^\s*>/.test(z) || /^(Am|On) .{4,120}(schrieb|wrote)/.test(z) || /^-{2,}\s*(Ursprüngliche|Original)/i.test(z)) break;
+    zeilen.push(z);
+  }
+  return zeilen.join("\n").trim();
+}
+
+async function mailText(an, ref) {
+  const schluessel = an + "\0" + ref;
+  if (!NEU.texte.has(schluessel)) NEU.texte.set(schluessel, (await api("compose-trail-mail", { an, ref })).text || "");
+  return NEU.texte.get(schluessel);
+}
+
+async function verlaufLaden() {
+  const box = el("nm-verlauf");
+  const an = (adressen("nm-an")[0] || (NEU.person && NEU.person.email) || "").toLowerCase();
+  if (!an) { box.replaceChildren(neuEl("p", { class: "hint" }, "Erst eine Adresse in „An“ eingeben oder eine Person wählen.")); el("nm-k-verlauf").textContent = ""; return; }
+  if (an === NEU.verlaufAn && box.childNodes.length) return;
+  NEU.verlaufAn = an;
+  box.replaceChildren(neuEl("p", { class: "hint" }, "Verlauf wird geladen …"));
+  let liste;
+  try { liste = await api("compose-trail", { an }); } catch (e) { box.replaceChildren(neuEl("p", { class: "fehler" }, e.message)); return; }
+  if (NEU.verlaufAn !== an) return;
+  el("nm-k-verlauf").textContent = ` · ${an} · letzte 6 Monate · ${liste.length} Mails`;
+  if (!liste.length) { box.replaceChildren(neuEl("p", { class: "hint" }, "Keine Mails mit dieser Adresse in den letzten sechs Monaten.")); return; }
+  box.replaceChildren(...liste.map((m) => {
+    const inhalt = neuEl("pre", { class: "nm-mailtext" });
+    const d = neuEl("details", { class: "nm-zeile-d" },
+      neuEl("summary", {}, neuEl("span", { class: "nm-pfeil", "aria-hidden": "true" }, m.way === "von" ? "↙" : "↗"),
+        neuEl("span", { class: "hint" }, m.when || ""), neuEl("span", {}, (m.way === "von" ? "von " : "an ") + "· " + (m.subject || "(ohne Betreff)"))),
+      inhalt);
+    d.addEventListener("toggle", async () => {
+      if (!d.open || inhalt.textContent) return;
+      inhalt.textContent = "Wird geladen …";
+      try { inhalt.textContent = await mailText(an, m.ref); } catch (e) { inhalt.textContent = e.message; }
+    });
+    const zeile = neuEl("div", { class: "nm-zeile" }, d);
+    vorschauAn(zeile, async (tip) => {
+      try {
+        const t = eigenerText(await mailText(an, m.ref));
+        tip.append(neuEl("div", { class: "hint" }, (m.when || "") + " · " + m.way + " " + an), neuEl("div", { class: "nm-tiptext" }, t.length > 420 ? t.slice(0, 420) + " …" : t || "[kein Text]"));
+      } catch (e) { tip.append(e.message); }
+    });
+    return zeile;
+  }));
+}
+
+// ---------------------------------------------------------------- Dokumente aus dem Praxisarchiv (J144 (10))
+
+function bild(k, seite) {
+  return ARCHIV + "vorschau/" + encodeURIComponent(k) + "?s=" + encodeURIComponent(NEU.sitzung) + (seite > 1 ? "&seite=" + seite : "");
+}
+
+async function personInSitzung() {
+  // Der Server kennt die Person in der Sitzung erst nach ihrer Dokumentliste (wie auf der Archiv-Seite).
+  await archivSitzung();
+  if (!NEU.doks) NEU.doks = (await archivRufen("dokumente", { patient: NEU.person.pid })).dokumente || [];
+}
+
+async function doksLaden() {
+  const box = el("nm-doks");
+  if (!NEU.person) { box.replaceChildren(neuEl("p", { class: "hint" }, "Erst oben eine Person aus dem Spiegel wählen.")); neuKoepfe(); return; }
+  if (box.childNodes.length && NEU.doks) return;
   box.replaceChildren(neuEl("p", { class: "hint" }, "Dokumente werden geladen …"));
-  let d;
-  try { d = await api("compose-docs", { pid: NEU.person.pid }); } catch (e) { box.replaceChildren(neuEl("p", { class: "fehler" }, e.message)); return; }
-  if (!d.dokumente.length) { box.replaceChildren(neuEl("p", { class: "hint" }, "Keine Dokumente im Praxisarchiv.")); return; }
-  box.replaceChildren(
-    neuEl("p", { class: "hint" }, "Dokumente aus dem Archiv gehen unverschlüsselt als Anhang und nur an die Adresse aus dem Spiegel. Sicherer ist der Versand über die Archiv-Seite (Link mit Code)."),
-    neuEl("div", { class: "nm-doks" }, d.dokumente.flatMap((doc) => doc.dateien.map((f) => {
-      const box2 = neuEl("input", { type: "checkbox", onchange: (ev) => { ev.target.checked ? NEU.archiv.add(f.kennung) : NEU.archiv.delete(f.kennung); NEU.dirty = true; neuAnhaenge(); } });
-      box2.checked = NEU.archiv.has(f.kennung);
-      return neuEl("label", {}, box2, " " + [doc.datum, doc.art, doc.beschreibung].filter(Boolean).join(" · ") + " (" + f.endung + ")");
-    }))),
-    d.gekuerzt ? neuEl("p", { class: "hint" }, "Liste gekürzt – ältere Dokumente über die Archiv-Seite.") : "");
+  const pid = NEU.person.pid;
+  try { await personInSitzung(); } catch (e) { box.replaceChildren(neuEl("p", { class: "fehler" }, e.message)); return; }
+  if (!NEU.person || NEU.person.pid !== pid) return;
+  neuKoepfe();
+  if (!NEU.doks.length) { box.replaceChildren(neuEl("p", { class: "hint" }, "Keine Dokumente im Praxisarchiv.")); return; }
+  box.replaceChildren(...NEU.doks.map((doc, i) => {
+    const ks = (doc.dateien || []).map((f) => f.kennung);
+    const titel = [doc.art, doc.beschreibung].filter(Boolean).join(" · ") + " (" + (doc.dateien || []).map((f) => f.endung).join(", ") + (doc.seiten ? ", " + doc.seiten + " S." : "") + ")";
+    const haken = neuEl("input", { type: "checkbox", "aria-label": "Dokument wählen: " + titel, onchange: (ev) => {
+      if (ev.target.checked) NEU.archiv.set(i, { ks, titel }); else NEU.archiv.delete(i);
+      NEU.dirty = true; NEU.paket = null; neuAnhaenge(); neuKoepfe();
+    } });
+    haken.checked = NEU.archiv.has(i);
+    const seiten = neuEl("div", { class: "nm-seiten" });
+    const d = neuEl("details", { class: "nm-zeile-d" },
+      neuEl("summary", {}, neuEl("span", { class: "hint" }, doc.datum_text || ""), neuEl("span", {}, titel)), seiten);
+    d.addEventListener("toggle", () => {
+      if (!d.open || seiten.childNodes.length) return;
+      for (const f of doc.dateien || []) {
+        const n = Math.min(f.seiten || 1, 6);
+        for (let s = 1; s <= n; s++) {
+          seiten.append(neuEl("a", { href: ARCHIV + "datei/" + encodeURIComponent(f.kennung) + "?s=" + encodeURIComponent(NEU.sitzung), target: "_blank", rel: "noopener", title: "Groß öffnen (neuer Tab)" },
+            neuEl("img", { src: bild(f.kennung, s), alt: "Seite " + s, loading: "lazy" })));
+        }
+        if ((f.seiten || 1) > 6) seiten.append(neuEl("span", { class: "hint" }, "… weitere Seiten im großen Dokument"));
+      }
+    });
+    const zeile = neuEl("div", { class: "nm-zeile nm-dok" }, haken, d);
+    vorschauAn(zeile, async (tip) => {
+      if (ks[0]) tip.append(neuEl("img", { src: bild(ks[0], 1), alt: "" }));
+      tip.append(neuEl("div", {}, neuEl("strong", {}, [doc.art, doc.beschreibung].filter(Boolean).join(" · ")),
+        neuEl("div", { class: "hint" }, (doc.datum_text || "") + (doc.seiten ? " · " + doc.seiten + (doc.seiten === 1 ? " Seite" : " Seiten") : ""))));
+    });
+    return zeile;
+  }));
 }
+
+// ---------------------------------------------------------------- Karteikarte (J144 (12))
+
+async function karteiLadenNeu() {
+  const box = el("nm-kartei");
+  if (!NEU.person) { box.replaceChildren(neuEl("p", { class: "hint" }, "Erst oben eine Person aus dem Spiegel wählen.")); return; }
+  if (box.childNodes.length) return;
+  box.replaceChildren(neuEl("p", { class: "hint" }, "Karteikarte wird geladen …"));
+  let d;
+  try { await personInSitzung(); d = await archivRufen("akte", { patient: NEU.person.pid }); }
+  catch (e) { box.replaceChildren(neuEl("p", { class: "fehler" }, e.message)); return; }
+  const es = d.eintraege || [];
+  el("nm-k-kartei").textContent = ` · aus dem Spiegel · ${es.length} Einträge`;
+  box.replaceChildren(
+    d.fehlt ? neuEl("p", { class: "fehler" }, d.fehlt) : "",
+    d.stand ? neuEl("p", { class: "hint" }, "Stand " + d.stand) : "",
+    (d.diagnosen || []).length ? neuEl("p", {}, neuEl("strong", {}, "Diagnosen: "), d.diagnosen.map((x) => x.text).join(" · ")) : "",
+    ...es.map((e) => neuEl("details", { class: "nm-zeile-d nm-kk" },
+      neuEl("summary", {}, neuEl("span", { class: "hint" }, e.datum || ""), neuEl("span", {}, [e.art_text || e.art, e.arzt].filter(Boolean).join(" · ") + " – " + (e.text || "").slice(0, 90) + ((e.text || "").length > 90 ? " …" : ""))),
+      neuEl("pre", { class: "nm-mailtext" }, e.text || ""))));
+}
+
+// ---------------------------------------------------------------- Anhänge (J144 (19)–(25))
 
 function neuGroesse(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
 
 function neuAnhaenge() {
   const teile = NEU.dateien.map((f, i) => neuEl("span", { class: "nm-anhang" }, f.name + " (" + neuGroesse(f.groesse) + ") ",
-    neuEl("button", { type: "button", class: "quiet", "aria-label": "Anhang entfernen", onclick: () => { NEU.dateien.splice(i, 1); neuAnhaenge(); } }, "×")));
-  if (NEU.archiv.size) teile.push(neuEl("span", { class: "nm-anhang" }, NEU.archiv.size + " Datei(en) aus dem Archiv"));
-  const summe = NEU.dateien.reduce((a, f) => a + f.groesse, 0);
-  el("nm-anhaenge").replaceChildren(...teile, summe > 25 * 1048576 ? neuEl("span", { class: "fehler" }, " zusammen über 25 MB") : "");
+    neuEl("button", { type: "button", class: "quiet", "aria-label": "Anhang entfernen", onclick: () => { NEU.dateien.splice(i, 1); NEU.paket = null; neuAnhaenge(); neuKoepfe(); } }, "×")));
+  for (const a of NEU.archiv.values()) teile.push(neuEl("span", { class: "nm-anhang" }, "Archiv: " + a.titel));
+  el("nm-anhaenge").replaceChildren(...teile);
+  el("nm-pc").disabled = !NEU.person;
+  el("nm-pc-hinweis").textContent = NEU.person ? "" : "Anhänge gehen über den Versand an eine Person – bitte oben zuerst die Person wählen.";
 }
 
 function neuDateiLesen(datei) {
@@ -131,10 +320,26 @@ function neuDateiLesen(datei) {
 async function neuPcDateien() {
   for (const f of el("nm-pc").files) {
     if (NEU.dateien.length >= 20) { neuStatus("Höchstens 20 Dateien vom PC.", true); break; }
-    try { NEU.dateien.push({ name: f.name, typ: f.type, groesse: f.size, daten: await neuDateiLesen(f) }); }
+    if (f.size > 60 * 1048576) { neuStatus("Zu groß (höchstens 60 MB je Datei): " + f.name, true); continue; }
+    try { NEU.dateien.push({ name: f.name, groesse: f.size, daten: await neuDateiLesen(f) }); }
     catch (e) { neuStatus(e.message, true); }
   }
-  el("nm-pc").value = ""; NEU.dirty = true; neuAnhaenge();
+  el("nm-pc").value = ""; NEU.dirty = true; NEU.paket = null; neuAnhaenge(); neuKoepfe();
+}
+
+async function paketBauen() {
+  // Dateien vom PC in die Sitzung, dann alles wie auf der Archiv-Seite versenden (J130): ein Paket, ein Passwort.
+  if (NEU.paket) return NEU.paket;
+  await personInSitzung();
+  const ks = [];
+  for (const a of NEU.archiv.values()) ks.push(...a.ks);
+  for (const f of NEU.dateien) {
+    neuStatus("Datei wird übertragen: " + f.name + " …");
+    ks.push((await archivRufen("hochladen", { patient: NEU.person.pid, name: f.name, daten: f.daten })).kennung);
+  }
+  neuStatus("Paket wird gebaut (PDF, verschlüsselt) …");
+  NEU.paket = await archivRufen("versenden", { patient: NEU.person.pid, dateien: ks, gesehen: true });
+  return NEU.paket;
 }
 
 // ---------------------------------------------------------------- John schreibt mit (J144 (3))
@@ -144,8 +349,7 @@ async function neuSchreiben(art) {
   NEU.busy = true; neuStatus(art === "feinschliff" ? "John glättet den Text …" : "John formuliert …");
   try {
     if (art === "feinschliff") {
-      const d = await api("compose-write", { art, text: el("nm-text").value });
-      el("nm-text").value = d.text;
+      el("nm-text").value = (await api("compose-write", { art, text: el("nm-text").value })).text;
     } else {
       if (el("nm-text").value.trim() && !confirm("Den Text durch den Entwurf von John ersetzen?")) { neuStatus(""); return; }
       const d = await api("compose-write", { art: "entwurf", stichworte: el("nm-stichworte").value, name: NEU.person ? NEU.person.anrede : "" });
@@ -158,31 +362,71 @@ async function neuSchreiben(art) {
   finally { NEU.busy = false; }
 }
 
-// ---------------------------------------------------------------- Senden (J144 (4), (6))
+// ---------------------------------------------------------------- Senden (J144 (4), (6), (15)–(24))
 
 async function neuSenden() {
   if (NEU.busy) return;
-  const an = el("nm-an").value.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
-  if (!an.length) { neuStatus("Bitte einen Empfänger eingeben oder eine Person suchen.", true); return; }
+  const an = adressen("nm-an"), cc = adressen("nm-cc"), bcc = adressen("nm-bcc");
+  if (!an.length) { neuStatus("Bitte einen Empfänger in „An“ eingeben oder eine Person suchen.", true); return; }
+  if (an.length + cc.length + bcc.length > 5) { neuStatus("Höchstens fünf Empfänger in An, Cc und Bcc zusammen.", true); return; }
   if (!el("nm-betreff").value.trim() || !el("nm-text").value.trim()) { neuStatus("Betreff und Text fehlen.", true); return; }
+  const anhaenge = NEU.archiv.size + NEU.dateien.length;
+  if (anhaenge) {
+    if (!NEU.person) { neuStatus("Anhänge gehen über den Versand an eine Person – bitte die Person wählen.", true); return; }
+    if (an.length !== 1 || cc.length || bcc.length) { neuStatus("Mit Anhängen geht die Mail an genau einen Empfänger in „An“; Cc und Bcc bitte leeren.", true); return; }
+    if (!NEU.person.email || an[0].toLowerCase() !== NEU.person.email.toLowerCase()) { neuStatus("Mit Anhängen geht die Mail nur an die Adresse aus dem Spiegel (" + (NEU.person.email || "keine hinterlegt") + ").", true); return; }
+  }
   const bekannt = new Set(NEU.buch.map((b) => b.address.toLowerCase()));
   if (NEU.person && NEU.person.email) bekannt.add(NEU.person.email.toLowerCase());
-  const zeilen = an.map((a) => "• " + a + (bekannt.has(a.toLowerCase()) ? "" : "   ← bitte Schreibweise prüfen"));
-  const anh = NEU.dateien.length + NEU.archiv.size;
-  const archivSatz = NEU.archiv.size ? "\n\nAchtung: " + NEU.archiv.size + " Dokument(e) aus dem Praxisarchiv gehen unverschlüsselt als Anhang. Sicherer ist der Versand über die Archiv-Seite." : "";
-  if (!confirm("Neue Mail senden an:\n\n" + zeilen.join("\n") + "\n\nBetreff: " + el("nm-betreff").value.trim() + (anh ? "\nAnhänge: " + anh : "") + archivSatz)) return;
-  NEU.busy = true; el("nm-senden").disabled = true; neuStatus("Wird gesendet …");
+  const zeile = (a) => "  • " + a + (bekannt.has(a.toLowerCase()) ? "" : "   ← bitte Schreibweise prüfen");
+  const teile = [["An", an], ["Cc", cc], ["Bcc", bcc]].filter(([, l]) => l.length).map(([n, l]) => n + ":\n" + l.map(zeile).join("\n"));
+  const versandSatz = anhaenge ? `\n\n${anhaenge} Anhang/Anhänge gehen als Paket über den Versanddienst; die Mail enthält den Link, das Passwort bekommen Sie danach angezeigt.\nMit OK bestätigen Sie, dass Sie alle Dokumente angesehen haben.` : "";
+  if (!confirm("Neue Mail senden?\n\n" + teile.join("\n") + "\n\nBetreff: " + el("nm-betreff").value.trim() + versandSatz)) return;
+  NEU.busy = true; el("nm-senden").disabled = true;
   try {
+    const paket = anhaenge ? await paketBauen() : null;
+    neuStatus("Wird gesendet …");
     const d = await apiCode("compose-send", {
-      aktion: NEU.aktion, an: an.join(", "), betreff: el("nm-betreff").value, text: el("nm-text").value,
-      person: NEU.person ? NEU.person.pid : "", archiv: [...NEU.archiv],
-      dateien: NEU.dateien.map((f) => ({ name: f.name, typ: f.typ, daten: f.daten })),
+      aktion: NEU.aktion, an: an.join(", "), cc: cc.join(", "), bcc: bcc.join(", "),
+      betreff: el("nm-betreff").value, text: el("nm-text").value,
+      versand: paket ? { sitzung: NEU.sitzung, patient: NEU.person.pid, griff: paket.griff } : null,
     });
     NEU.dirty = false;
-    neuSchliessen(false);
-    notice(d.notice || "Gesendet.");
+    if (paket) ergebnisZeigen(d.notice, paket);
+    else { neuSchliessen(false); notice(d.notice || "Gesendet."); }
   } catch (e) { neuStatus(e.message, true); }
   finally { NEU.busy = false; el("nm-senden").disabled = false; }
+}
+
+function ergebnisZeigen(hinweis, paket) {
+  // (21): Code, Passwort und Abholschein für die MFA, wie nach dem Versand auf der Archiv-Seite (J130 (18), J131 (3))
+  el("nm-form").hidden = true;
+  const box = el("nm-ergebnis");
+  box.hidden = false;
+  box.replaceChildren(
+    neuEl("p", { class: "ok" }, hinweis),
+    neuEl("p", {}, "Code zum Abholen: ", neuEl("code", { class: "nm-code" }, paket.code)),
+    paket.pdf_passwort ? neuEl("p", {}, "Passwort der PDF: ", neuEl("code", { class: "nm-code" }, paket.pdf_passwort)) : "",
+    neuEl("p", { class: "hint" }, "Die Mail enthält nur den Link. Code und Passwort bitte auf anderem Weg weitergeben – Abholschein oder Telefon; SMS folgt."),
+    neuEl("div", { class: "actions" },
+      neuEl("button", { type: "button", onclick: () => scheinDrucken(paket) }, "Abholschein drucken"),
+      neuEl("button", { type: "button", class: "quiet", onclick: () => neuSchliessen(false) }, "Fertig")));
+}
+
+async function scheinDrucken(paket) {
+  let r;
+  try { r = await archivRufen("abholschein", { patient: NEU.person.pid, griff: paket.griff }); }
+  catch (e) { el("nm-ergebnis").append(neuEl("p", { class: "fehler" }, e.message)); return; }
+  const qr = r.qr ? document.importNode(new DOMParser().parseFromString(r.qr, "image/svg+xml").documentElement, true) : null;
+  el("schein").replaceChildren(
+    r.kopf && r.kopf.length ? neuEl("div", { class: "sk-kopf" }, r.kopf.map((z) => neuEl("div", {}, z))) : "",
+    neuEl("p", { class: "sk-text" }, r.text),
+    neuEl("div", { class: "sk-abholung" }, qr || neuEl("p", {}, "QR-Code nicht verfügbar"),
+      neuEl("div", {}, neuEl("div", {}, "Link:"), neuEl("div", { class: "sk-link" }, r.link), neuEl("div", {}, "Ihr persönlicher Code:"),
+        neuEl("div", { class: "sk-code" }, r.code), neuEl("div", {}, "abholbar bis " + r.bis))));
+  document.body.classList.add("druck");
+  window.print();
+  setTimeout(() => { el("schein").replaceChildren(); document.body.classList.remove("druck"); }, 1000);   // der Code bleibt nicht im Dokument
 }
 
 // ---------------------------------------------------------------- Einbinden
@@ -194,10 +438,16 @@ el("nm-entwurf").addEventListener("click", () => neuSchreiben("entwurf"));
 el("nm-feinschliff").addEventListener("click", () => neuSchreiben("feinschliff"));
 el("nm-suche").addEventListener("input", neuSuchen);
 el("nm-pc").addEventListener("change", neuPcDateien);
-for (const id of ["nm-an", "nm-betreff", "nm-stichworte", "nm-text"]) el(id).addEventListener("input", () => { NEU.dirty = true; });
+el("nm-s-verlauf").addEventListener("toggle", () => { if (el("nm-s-verlauf").open) verlaufLaden(); });
+el("nm-s-doks").addEventListener("toggle", () => { if (el("nm-s-doks").open) doksLaden(); });
+el("nm-s-kartei").addEventListener("toggle", () => { if (el("nm-s-kartei").open) karteiLadenNeu(); });
+for (const id of ["nm-an", "nm-cc", "nm-bcc", "nm-betreff", "nm-stichworte", "nm-text"]) el(id).addEventListener("input", () => { NEU.dirty = true; });
 // Eine Mail in der Liste öffnen schließt die neue Mail (mit Rückfrage, wenn schon etwas geschrieben ist).
 el("list").addEventListener("click", (ev) => {
   if (!ev.target.closest("button[data-id]") || el("compose").hidden) return;
   if (!neuSchliessen(true)) { ev.stopImmediatePropagation(); ev.preventDefault(); }
 }, true);
 window.addEventListener("beforeunload", (ev) => { if (!el("compose").hidden && NEU.dirty) ev.preventDefault(); });
+window.addEventListener("pagehide", () => archivEnde(true));
+// Beim Scrollen verschwindet eine offene Vorschau (sie steht fest am Fenster).
+document.addEventListener("scroll", () => { for (const t of document.querySelectorAll(".nm-tip")) t.hidden = true; }, true);

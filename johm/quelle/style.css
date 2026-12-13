@@ -73,8 +73,34 @@
 #stamm .schein-vorlage{margin-left:.5em;font-size:13px;padding:1px 10px}
 .doublerow{display:flex;flex-wrap:wrap;align-items:center;gap:.4em 1.2em}.doublerow label{margin:0}.doublerow input.extra{width:16em}
 /* J144: neue Mail */
-#compose{display:flex;flex-direction:column;gap:.35em}#compose[hidden]{display:none}
+#compose{display:flex;flex-direction:column;gap:.35em}#compose[hidden],#nm-form[hidden],#nm-ergebnis[hidden]{display:none}
 #compose input[type=text],#compose input[type=search]{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #9aaea8;border-radius:5px;font:inherit;color:inherit}
-#compose .fehler{color:#b23b3b}.nm-anhaenge{display:flex;flex-wrap:wrap;gap:.5em}.nm-anhang{background:#eef4f2;border-radius:4px;padding:2px 6px}
-.nm-doks{display:flex;flex-direction:column;gap:.2em;max-height:16em;overflow:auto;border:1px solid #d9e3df;border-radius:6px;padding:6px}
-.nm-doks label{margin-top:0;font-weight:400}#nm-person{margin:.2em 0}
+#compose .fehler{color:#b23b3b}#compose .ok{color:#1f5c4f}.nm-anhaenge{display:flex;flex-wrap:wrap;gap:.5em}.nm-anhang{background:#eef4f2;border-radius:4px;padding:2px 6px}
+#nm-person{margin:.2em 0}.nm-ccbcc{display:grid;grid-template-columns:1fr 1fr;gap:12px}.nm-ccbcc label{margin-top:.4em}
+.nm-bereich{border-top:1px solid #d9e3df;padding:.5em 0}.nm-bereich>summary{cursor:pointer}.nm-bereich>summary .hint{font-weight:400;margin-left:.3em}
+.nm-bereich>div{max-height:60vh;overflow:auto;margin-top:.4em}
+.nm-zeile{position:relative;border-bottom:1px solid #eef2f0}.nm-dok{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:start}.nm-dok input{margin-top:9px}
+.nm-zeile-d>summary{cursor:pointer;padding:5px 0;font-weight:400;display:flex;gap:.6em;align-items:baseline;list-style:none}
+.nm-zeile-d>summary::-webkit-details-marker{display:none}
+.nm-zeile-d>summary::before{content:"▸";color:#5b7a73;flex:none;width:.8em}.nm-zeile-d[open]>summary::before{content:"▾"}.nm-zeile-d>summary .hint{flex:none;min-width:6.5em}
+.nm-pfeil{color:#5b7a73;flex:none}.nm-mailtext{max-height:40vh;margin:.2em 0 .6em 1.2em;font-size:14px}
+.nm-seiten{display:flex;flex-wrap:wrap;gap:8px;margin:.3em 0 .6em 1.2em}.nm-seiten img{height:190px;border:1px solid #cddbd7;background:white}
+.nm-tip{position:fixed;z-index:20;background:white;border:1px solid #9aaea8;border-radius:6px;padding:8px 10px;max-width:34em;display:flex;gap:10px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.nm-tip[hidden]{display:none}.nm-tip img{height:150px;border:1px solid #d9e3df}.nm-tiptext{white-space:pre-line}.nm-tip>.hint{display:block}
+.nm-tip:has(.nm-tiptext){flex-direction:column;gap:4px}
+.nm-code{font-size:20px;letter-spacing:2px;padding:2px 8px;border:1px solid #bbb;border-radius:6px;background:#f6f6f6}
+.nm-doks label{margin-top:0;font-weight:400}
+.schein{display:none}
+@media print{
+  @page{size:A4;margin:18mm 20mm}
+  body.druck>*:not(#schein){display:none !important}
+  body.druck{background:#fff}
+  body.druck #schein{display:block;border:0;border-radius:0;padding:0;margin:0;background:#fff;color:#000;font:12pt/1.45 system-ui,sans-serif}
+  .schein .sk-kopf div{display:block}
+  .schein .sk-kopf{border-bottom:1px solid #000;padding-bottom:3mm;margin-bottom:8mm;font-size:10pt;line-height:1.35}
+  .schein .sk-text{white-space:pre-line;margin:0 0 4mm}
+  .schein .sk-abholung{display:flex;gap:8mm;align-items:center;border:1px solid #000;padding:5mm;margin:6mm 0;break-inside:avoid}
+  .schein .sk-abholung svg{width:42mm;height:42mm;flex:none}
+  .schein .sk-link{font:10pt monospace;word-break:break-all}
+  .schein .sk-code{font:18pt monospace;letter-spacing:3px;margin:2mm 0}
+}

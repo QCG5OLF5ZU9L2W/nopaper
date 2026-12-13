@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """J144: Neue Mail aus dem Mailarbeitsplatz.
 
-Empfänger frei (höchstens fünf, wie J32) oder über die Personensuche aus dem Spiegel (E87); John formuliert aus
-Stichworten oder glättet den Text der MFA – beides auf Knopfdruck, im Code gegen erfundene Zahlen geprüft; Anhänge vom
-PC oder aus dem Praxisarchiv. Die MFA prüft und sendet (J1); kein KI-Hinweis (J43). Protokoll nur Anzahlen und Größe."""
-import base64
-import mimetypes
+Empfänger frei in An, Cc und Bcc (zusammen höchstens fünf, geprüft wie J32) oder über die Personensuche aus dem
+Spiegel (E87); John formuliert aus Stichworten oder glättet den Text der MFA – beides auf Knopfdruck, im Code gegen
+erfundene Zahlen geprüft. Anhänge hängen nie an der Mail: sie gehen als Paket über den Versanddienst (Gokapi, J130),
+die Mail enthält den Link (J144 (19)–(25)). Die MFA prüft und sendet (J1); kein KI-Hinweis (J43).
+Protokoll nur Anzahlen."""
 import re
 import smtplib
 import ssl
@@ -19,9 +19,8 @@ from email.utils import formatdate, make_msgid
 import outbound
 import reading
 
-GRENZE = 25 * 1024 * 1024                  # alle Anhänge zusammen, wie FORWARD_LIMIT beim Weiterleiten (J32)
-KOERPER = GRENZE * 4 // 3 + 512 * 1024     # Base64 plus Text: so groß darf die Anfrage „compose-send“ sein
-NAME = re.compile(r"[^\w .,()+-]")
+DATEI_MAX = 60 << 20                       # eine Datei vom PC, wie archiv.MAX_DATEI
+KOERPER = DATEI_MAX * 4 // 3 + 64 * 1024   # so groß darf nur „/johm/archiv/api/hochladen“ sein (Base64)
 
 
 def protokoll(was, anzahl="-", beginn=None, code=""):
@@ -48,20 +47,6 @@ def person(pid):
         raise ValueError("Person im Spiegel nicht gefunden.")
     return {"pid": pid, "email": k.get("email", ""), "anrede": k.get("anrede", ""),
             "name": k["nachname"] + (", " + k["vorname"] if k.get("vorname") else "")}
-
-
-def dokumente(pid):
-    """(5 b): Dokumente der Person aus dem Praxisarchiv, nur was die Auswahl braucht."""
-    import archiv
-    pid = str(pid or "")
-    if not archiv.PID.match(pid):
-        raise ValueError("Person ungültig.")
-    if not archiv.einstellungen():
-        raise ValueError("Praxisarchiv nicht eingerichtet.")
-    liste = archiv.dokumente(pid)
-    return {"dokumente": [{"datum": d["datum_text"], "art": d["art"], "beschreibung": d["beschreibung"],
-                           "dateien": [{"kennung": f["kennung"], "endung": f["endung"]} for f in d["dateien"]]}
-                          for d in liste["dokumente"]], "gekuerzt": liste["gekuerzt"]}
 
 
 # ---------------------------------------------------------------- John schreibt mit (3)
@@ -140,72 +125,37 @@ def _journal():
     return db
 
 
-def _dateiname(name, endung=""):
-    name = NAME.sub("_", " ".join(str(name or "").split()))[:120].strip(" .") or "Anhang"
-    return name if not endung or name.lower().endswith("." + endung.lower()) else f"{name}.{endung.lower()}"
+def _felder(p):
+    """(15): An, Cc, Bcc – jede Adresse nur einmal, zusammen höchstens fünf."""
+    gesehen, felder = set(), {}
+    for feld in ("an", "cc", "bcc"):
+        wert = str(p.get(feld) or "").strip()
+        liste = outbound.recipients(wert) if wert else []
+        felder[feld] = [a for a in liste if a.casefold() not in gesehen and not gesehen.add(a.casefold())]
+    if not felder["an"]:
+        raise ValueError("Bitte mindestens einen Empfänger in „An“ eingeben.")
+    if sum(len(v) for v in felder.values()) > 5:
+        raise ValueError("Höchstens fünf Empfänger in An, Cc und Bcc zusammen.")
+    return felder
 
 
-def _hochgeladen(liste):
-    out = []
-    if not isinstance(liste, list) or len(liste) > 20:
-        raise ValueError("Höchstens 20 Dateien vom PC.")
-    for f in liste:
-        if not isinstance(f, dict):
-            raise ValueError("Anhang ungültig.")
-        try:
-            daten = base64.b64decode(str(f.get("daten", "")), validate=True)
-        except ValueError:
-            raise ValueError("Anhang ungültig.") from None
-        if not daten:
-            raise ValueError("Leere Datei: " + _dateiname(f.get("name")))
-        name = _dateiname(f.get("name"))
-        typ = str(f.get("typ") or mimetypes.guess_type(name)[0] or "application/octet-stream")
-        if not re.fullmatch(r"[\w.+-]+/[\w.+-]+", typ):
-            typ = "application/octet-stream"
-        out.append((daten, typ, name))
-    return out
+def abholblock(paket):
+    """(20): Link, Frist und Zahl der Abrufe unter dem Text der MFA – nie das Passwort."""
+    return ("\n\nIhre Dokumente aus der Praxis stehen für Sie zum Abruf bereit:\n" + "\n".join(paket["links"])
+            + f"\nAbrufbar bis {paket['bis']}, {paket['abrufe']}. Den Code zum Öffnen erhalten Sie von uns auf einem anderen Weg.")
 
 
-def _aus_dem_archiv(pid, kennungen, empfaenger):
-    """(5 b): nur Dateien dieser Person (frisch aus dem Archiv geprüft), nur an ihre Adresse im Spiegel."""
-    import anruf_termine
-    import archiv
-    if not kennungen:
-        return []
-    if not isinstance(kennungen, list) or len(kennungen) > 40 or not all(isinstance(k, str) and archiv.KENNUNG.match(k) for k in kennungen):
-        raise ValueError("Auswahl aus dem Archiv ungültig.")
-    pid = str(pid or "")
-    if not archiv.PID.match(pid):
-        raise ValueError("Für Dokumente aus dem Archiv bitte zuerst die Person suchen.")
-    adresse = str(anruf_termine.kontakt(pid).get("email", "")).strip()
-    # Vorschlag aus J144 (5): Archiv-Dokumente nur an die Adresse, die im Spiegel bei genau dieser Person steht.
-    if not adresse or [a.casefold() for a in empfaenger] != [adresse.casefold()]:
-        raise ValueError("Dokumente aus dem Archiv gehen nur an die Mailadresse, die im Spiegel bei dieser Person "
-                         "hinterlegt ist, und an niemanden sonst. Für andere Empfänger bitte den Versand nutzen.")
-    zuordnung = {}
-    for d in archiv.dokumente(pid)["dokumente"]:
-        for f in d["dateien"]:
-            zuordnung[f["kennung"]] = (d, f)
-    out = []
-    for k in kennungen:
-        if k not in zuordnung:
-            raise ValueError("Die Auswahl aus dem Archiv ist veraltet. Bitte die Dokumente neu laden und wählen.")
-        d, f = zuordnung[k]
-        with archiv.datei_oeffnen(k) as antwort:
-            typ = antwort.headers.get("Content-Type", "application/octet-stream").split(";")[0].strip()
-            daten = antwort.read(GRENZE + 1)
-        name = _dateiname(" ".join(x for x in (d["datum"], d["art"]) if x), f["endung"] if re.fullmatch(r"[A-Za-z0-9]{1,6}", f["endung"] or "") else "")
-        out.append((daten, typ, name))
-    return out
-
-
-def senden(c, cfg, password, p, Conflict, check=None):
+def senden(c, cfg, password, p, Conflict, check=None, paket=None):
+    """(4), (6), (15)–(22): die Mail aus dem Postfach. paket (vom Aufrufer gegen die Archiv-Sitzung geprüft): Links,
+    Frist, Abrufe und die Adresse der Person aus dem Spiegel."""
     beginn = time.monotonic()
     try:
         aktion = str(uuid.UUID(str(p.get("aktion", ""))))
     except ValueError:
         raise ValueError("Ungültiger Sendevorgang. Bitte die Seite neu laden.") from None
-    empfaenger = outbound.recipients(p.get("an"))
+    if p.get("dateien") or p.get("archiv"):
+        raise ValueError("Anhänge gehen über den Versand. Bitte die Seite neu laden.")
+    felder = _felder(p)
     betreff = " ".join(str(p.get("betreff") or "").split())
     text = str(p.get("text") or "").strip()
     if not betreff or len(betreff) > 200:
@@ -214,24 +164,30 @@ def senden(c, cfg, password, p, Conflict, check=None):
         raise ValueError("Bitte einen Text eingeben (höchstens 20000 Zeichen).")
     if check:
         check([betreff, text])               # J130 (15): kein gültiger Abholcode ohne „JA!“
-    anhaenge = _hochgeladen(p.get("dateien") or []) + _aus_dem_archiv(p.get("person"), p.get("archiv") or [], empfaenger)
-    groesse = sum(len(a[0]) for a in anhaenge)
-    if groesse > GRENZE:
-        raise ValueError("Anhänge zusammen über 25 MB. Bitte weniger anhängen oder den Versand nutzen.")
+    if paket:
+        # (22): ein Paket, ein Empfänger – die Adresse aus dem Spiegel bei dieser Person, Cc und Bcc leer
+        if felder["cc"] or felder["bcc"] or len(felder["an"]) != 1:
+            raise ValueError("Mit Anhängen geht die Mail an genau einen Empfänger in „An“; Cc und Bcc bitte leeren.")
+        if not paket.get("email") or felder["an"][0].casefold() != paket["email"].casefold():
+            raise ValueError("Mit Anhängen geht die Mail nur an die Mailadresse, die im Spiegel bei dieser Person steht.")
+        text += abholblock(paket)
     msg = EmailMessage(policy=policy.SMTP)
     msg["From"] = cfg["sender"]
-    msg["To"] = ", ".join(empfaenger)
+    msg["To"] = ", ".join(felder["an"])
+    if felder["cc"]:
+        msg["Cc"] = ", ".join(felder["cc"])
     msg["Subject"] = betreff
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=cfg["sender"].rsplit("@", 1)[-1])
     msg.set_content(text + "\n")
-    for daten, typ, name in anhaenge:
-        haupt, _, unter = typ.partition("/")
-        msg.add_attachment(daten, maintype=haupt, subtype=unter or "octet-stream", filename=name)
     sent = outbound.special(c, b"\\sent", {"sent", "gesendet", "sent items", "sent messages"})
     if not sent or sent == "INBOX":
         raise ValueError("Gesendet-Ordner nicht eindeutig. Bitte in Mailcow prüfen.")
-    out = msg.as_bytes()
+    out = msg.as_bytes()                     # (16): ohne Bcc im Kopf
+    if felder["bcc"]:
+        msg["Bcc"] = ", ".join(felder["bcc"])
+    ablage = msg.as_bytes()                  # die Kopie in „Gesendet“ nennt Bcc
+    alle = felder["an"] + felder["cc"] + felder["bcc"]
     with closing(_journal()) as db:
         prev = db.execute("SELECT state FROM neue_mail WHERE aktion=?", (aktion,)).fetchone()
         if prev:
@@ -245,7 +201,7 @@ def senden(c, cfg, password, p, Conflict, check=None):
             with db:
                 db.execute("INSERT INTO neue_mail VALUES(?,'Versand ungeklärt',?)", (aktion, int(time.time())))
             try:
-                refused = smtp.sendmail(cfg["sender"], empfaenger, out)
+                refused = smtp.sendmail(cfg["sender"], alle, out)
             except smtplib.SMTPRecipientsRefused:
                 with db:
                     db.execute("DELETE FROM neue_mail WHERE aktion=?", (aktion,))
@@ -253,17 +209,16 @@ def senden(c, cfg, password, p, Conflict, check=None):
             except (smtplib.SMTPResponseException, smtplib.SMTPNotSupportedError):
                 with db:
                     db.execute("DELETE FROM neue_mail WHERE aktion=?", (aktion,))
-                raise ValueError("SMTP hat die Nachricht abgelehnt. Größe und Absenderberechtigung prüfen.") from None
+                raise ValueError("SMTP hat die Nachricht abgelehnt. Absenderberechtigung prüfen.") from None
             except OSError:
                 raise Conflict("Verbindung beim Senden unterbrochen. Versandstatus unklar. Bitte Gesendet prüfen.") from None
         with db:
             db.execute("UPDATE neue_mail SET state=? WHERE aktion=?", ("gesendet" if not refused else "teilweise gesendet", aktion))
     fehlt = len(refused or {})
-    protokoll("gesendet", f"{len(empfaenger) - fehlt} Empfänger, {len(anhaenge)} Anhänge, {groesse // 1024} KB", beginn)
-    satz = f"An {len(empfaenger) - fehlt} Empfänger gesendet" + (f", {fehlt} abgelehnt" if fehlt else "")
+    protokoll("gesendet", f"{len(alle) - fehlt} Empfänger, {1 if paket else 0} Paket", beginn)
+    satz = f"An {len(alle) - fehlt} Empfänger gesendet" + (f", {fehlt} abgelehnt" if fehlt else "") + (" (mit Link zum Paket)" if paket else "")
     try:
-        c.append(sent, out, flags=[b"\\Seen"])
+        c.append(sent, ablage, flags=[b"\\Seen"])
     except Exception:
         return {"notice": satz + ". Ablage in Gesendet bitte in Mailcow prüfen."}
     return {"notice": satz + ". Kopie in Gesendet."}
-

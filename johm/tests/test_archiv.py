@@ -1363,6 +1363,41 @@ class Seite(unittest.TestCase):
             self.assertIn('"' + name + '"', fuss)
         self.assertIn("LoadCredential=archiv-johm:", fuss)
 
+class HochladenVomPc(unittest.TestCase):
+    """J144 (19): eine Datei vom PC landet als Dokument „Vom PC“ in der Sitzung und ist damit für den Versand wählbar."""
+
+    def test_datei_in_der_sitzung_und_auswaehlbar(self):
+        import asyncio
+        import base64
+        w = archiv_web_laden()
+        alt_web = w.web
+        w.web = types.SimpleNamespace(json_response=lambda d, **k: d)
+        self.addCleanup(lambda: setattr(w, "web", alt_web))
+        w.ZUSTAND.update({"sitzungen": archiv.Sitzungen(), "sperre": None})
+        sid = w.sitzungen().neu("konto-1")
+        s = w.sitzungen().holen(sid, "konto-1")
+
+        class Req(dict):
+            def __init__(self, body):
+                super().__init__(konto="konto-1")
+                self.body = body
+
+            async def json(self):
+                return self.body
+        body = {"sitzung": sid, "patient": "99001", "name": "Brief <Test>.pdf", "daten": base64.b64encode(b"%PDF-1.4 erfunden").decode()}
+        with self.assertRaises(archiv.Fehler):              # Person noch nicht in der Sitzung
+            asyncio.run(w.hochladen(Req(body)))
+        s.personen.add("99001")
+        k = asyncio.run(w.hochladen(Req(body)))["kennung"]
+        self.assertTrue(archiv.KENNUNG.match(k))
+        self.assertEqual(s.dateien[k][1], b"%PDF-1.4 erfunden")
+        d, f = w._datei_der_person(s, "99001", k)
+        self.assertEqual((d["art"], d["beschreibung"]), ("Vom PC", "Brief _Test_.pdf"))
+        self.assertEqual(len(w._auswahl(s, "99001", {"dateien": [k]})), 1)
+        self.assertIsNone(w._datei_der_person(s, "99002", k))   # gehört nur zu dieser Person
+        with self.assertRaises(archiv.Fehler):
+            asyncio.run(w.hochladen(Req(dict(body, daten="kein base64!"))))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,10 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Offline-Tests für J144 (neue Mail aus dem Mailarbeitsplatz). Modell, Spiegel, Archiv und Mailserver sind
 Stellvertreter; nur erfundene Personen und Adressen."""
-import base64
-import contextlib
 import sqlite3
-import sys
 import types
 import unittest
 from email import policy
@@ -95,50 +92,33 @@ class Senden(unittest.TestCase):
         N.outbound = fake_outbound()
         N.smtplib = types.SimpleNamespace(SMTP=Smtp, SMTPAuthenticationError=OSError, SMTPRecipientsRefused=OSError,
                                           SMTPResponseException=OSError, SMTPNotSupportedError=OSError)
-        self.c = types.SimpleNamespace(append=lambda ordner, roh, flags=None: self.abgelegt.append(ordner))
+        self.c = types.SimpleNamespace(append=lambda ordner, roh, flags=None: self.abgelegt.append((ordner, roh)))
         self.cfg = {"sender": "praxis@example.org", "host": "mail.example.org", "username": "praxis@example.org"}
-        # Archiv und Spiegel als Stellvertreter
-        self.module = {k: sys.modules.get(k) for k in ("archiv", "anruf_termine")}
-
-        class Antwort:
-            headers = {"Content-Type": "application/pdf"}
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
-
-            def read(self, n):
-                return b"%PDF-1.4 erfunden"
-        import re
-        sys.modules["archiv"] = types.SimpleNamespace(
-            PID=re.compile(r"\d{1,12}"), KENNUNG=re.compile(r"[A-Za-z0-9_-]{8,64}"), einstellungen=lambda: {"adresse": "x"},
-            dokumente=lambda pid: {"dokumente": [{"datum": "02.01.2027", "datum_text": "02.01.2027", "art": "Befund", "beschreibung": "",
-                                                  "dateien": [{"kennung": "kennung0001", "endung": "PDF"}]}], "gekuerzt": False},
-            datei_oeffnen=lambda k: Antwort())
-        sys.modules["anruf_termine"] = types.SimpleNamespace(kontakt=lambda pid: {"email": "erika@example.org", "nachname": "Muster", "vorname": "Erika"})
-
     def tearDown(self):
         N.outbound, N.smtplib = self.alt
-        for k, v in self.module.items():
-            if v is None:
-                sys.modules.pop(k, None)
-            else:
-                sys.modules[k] = v
 
     def p(self, **mehr):
         import uuid
         return dict({"aktion": str(uuid.uuid4()), "an": "erika@example.org", "betreff": "Ihr Befund", "text": "Guten Tag,\nanbei."}, **mehr)
 
-    def test_senden_mit_pc_anhang_und_kopie_in_gesendet(self):
-        d = N.senden(self.c, self.cfg, "geheim", self.p(dateien=[{"name": "Brief.pdf", "typ": "application/pdf",
-                                                                    "daten": base64.b64encode(b"%PDF erfunden").decode()}]), Konflikt)
-        self.assertIn("Kopie in Gesendet", d["notice"])
-        self.assertEqual(self.abgelegt, ["Sent"])
-        msg = BytesParser(policy=policy.default).parsebytes(self.gesendet[0][2])
-        self.assertEqual([a.get_filename() for a in msg.iter_attachments()], ["Brief.pdf"])
-        self.assertNotIn("KI", msg.get_body(("plain",)).get_content())     # J43 gilt nicht: ein Mensch sendet
+    def test_senden_cc_bcc_und_kopie_in_gesendet(self):
+        d = N.senden(self.c, self.cfg, "geheim", self.p(an="erika@example.org", cc="labor@example.org", bcc="chefin@example.org"), Konflikt)
+        self.assertIn("An 3 Empfänger gesendet", d["notice"])
+        von, an, roh = self.gesendet[0]
+        self.assertEqual(an, ["erika@example.org", "labor@example.org", "chefin@example.org"])
+        msg = BytesParser(policy=policy.default).parsebytes(roh)
+        self.assertEqual(msg["Cc"], "labor@example.org")
+        self.assertIsNone(msg["Bcc"])                                  # (16): nicht in der gesendeten Mail
+        ablage = BytesParser(policy=policy.default).parsebytes(self.abgelegt[0][1])
+        self.assertEqual(ablage["Bcc"], "chefin@example.org")          # aber in der Kopie in „Gesendet“
+        self.assertNotIn("KI", msg.get_body(("plain",)).get_content())  # J43 gilt nicht: ein Mensch sendet
+
+    def test_hoechstens_fuenf_und_keine_doppelten(self):
+        with self.assertRaises(ValueError):
+            N.senden(self.c, self.cfg, "geheim", self.p(an="a@example.org, b@example.org", cc="c@example.org, d@example.org",
+                                                         bcc="e@example.org, f@example.org"), Konflikt)
+        N.senden(self.c, self.cfg, "geheim", self.p(an="a@example.org", cc="A@example.org", bcc="a@example.org"), Konflikt)
+        self.assertEqual(self.gesendet[0][1], ["a@example.org"])
 
     def test_gleicher_vorgang_nur_einmal(self):
         p = self.p()
@@ -147,37 +127,42 @@ class Senden(unittest.TestCase):
             N.senden(self.c, self.cfg, "geheim", p, Konflikt)
         self.assertEqual(len(self.gesendet), 1)
 
-    def test_archiv_nur_an_die_adresse_im_spiegel(self):
-        with self.assertRaises(ValueError):
-            N.senden(self.c, self.cfg, "geheim", self.p(an="jemand@example.org", person="99001", archiv=["kennung0001"]), Konflikt)
-        with self.assertRaises(ValueError):
-            N.senden(self.c, self.cfg, "geheim", self.p(an="erika@example.org, jemand@example.org", person="99001", archiv=["kennung0001"]), Konflikt)
-        with self.assertRaises(ValueError):   # veraltete Auswahl
-            N.senden(self.c, self.cfg, "geheim", self.p(person="99001", archiv=["kennung9999"]), Konflikt)
+    def test_anhaenge_nur_ueber_den_versand(self):
+        with self.assertRaises(ValueError):          # (19): nie als Anhang an der Mail
+            N.senden(self.c, self.cfg, "geheim", self.p(dateien=[{"name": "x.pdf", "daten": "eA=="}]), Konflikt)
+        paket = {"links": ["https://versand.example.org/d?id=abc"], "bis": "20.12.2026 18:00", "abrufe": "einmal abrufbar",
+                 "email": "erika@example.org"}
+        with self.assertRaises(ValueError):          # (22): nur an die Adresse aus dem Spiegel
+            N.senden(self.c, self.cfg, "geheim", self.p(an="jemand@example.org"), Konflikt, paket=paket)
+        with self.assertRaises(ValueError):          # (22): Cc und Bcc leer
+            N.senden(self.c, self.cfg, "geheim", self.p(cc="labor@example.org"), Konflikt, paket=paket)
         self.assertEqual(self.gesendet, [])
-        N.senden(self.c, self.cfg, "geheim", self.p(person="99001", archiv=["kennung0001"]), Konflikt)
+        N.senden(self.c, self.cfg, "geheim", self.p(), Konflikt, paket=paket)
         msg = BytesParser(policy=policy.default).parsebytes(self.gesendet[0][2])
-        self.assertEqual([a.get_filename() for a in msg.iter_attachments()], ["02.01.2027 Befund.pdf"])
+        text = msg.get_body(("plain",)).get_content()
+        self.assertIn("https://versand.example.org/d?id=abc", text)
+        self.assertIn("20.12.2026 18:00", text)
+        self.assertEqual(list(msg.iter_attachments()), [])
 
     def test_grenzen(self):
         with self.assertRaises(ValueError):
             N.senden(self.c, self.cfg, "geheim", self.p(betreff=""), Konflikt)
         with self.assertRaises(ValueError):
             N.senden(self.c, self.cfg, "geheim", self.p(aktion="x"), Konflikt)
-        gross = base64.b64encode(b"x" * (N.GRENZE + 1)).decode()
         with self.assertRaises(ValueError):
-            N.senden(self.c, self.cfg, "geheim", self.p(dateien=[{"name": "gross.bin", "daten": gross}]), Konflikt)
+            N.senden(self.c, self.cfg, "geheim", self.p(an=""), Konflikt)
         self.assertEqual(self.gesendet, [])
 
 
 class Einbindung(unittest.TestCase):
     def test_groessere_anfrage_nur_fuer_compose_send(self):
         quelle = (T.ROOT / "quelle" / "desk.py").read_text(encoding="utf-8")
-        self.assertIn('limit=neue_mail.KOERPER if req.path.endswith("/api/compose-send") else 192*1024', quelle)
+        self.assertIn('limit=neue_mail.KOERPER if req.path=="/johm/archiv/api/hochladen" else 192*1024', quelle)
         self.assertLess(quelle.index("limit=neue_mail.KOERPER"), quelle.index("if johp_web.mine(req.path)"))
         html = (T.ROOT / "quelle" / "index.html").read_text(encoding="utf-8")
         self.assertLess(html.index("app.js"), html.index("neuemail.js"))
-        for id_ in ("newmail", "compose", "nm-an", "nm-text", "nm-senden", "nm-buch", "nm-archiv", "nm-pc", "nm-status"):
+        for id_ in ("newmail", "compose", "nm-an", "nm-cc", "nm-bcc", "nm-text", "nm-senden", "nm-buch", "nm-pc", "nm-status",
+                    "nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc", "nm-ergebnis", "schein"):
             self.assertIn(f'id="{id_}"', html)
 
 

@@ -266,7 +266,14 @@ def trail_folders(c,drafts):
         out.append(name)
     return out
 
-def trail_address(c,cfg,folder,item,revision):
+TRAIL_ADDR=re.compile(r"[^@\s\"()<>,;:\\]{1,64}@[a-z0-9.-]{1,190}")
+
+def trail_address(c,cfg,folder,item,revision,address=None):
+    if address is not None:
+        # J144 (9): Verlauf zur Adresse der neuen Mail, ohne geöffnete Mail
+        addr=str(address).strip().casefold()
+        if not TRAIL_ADDR.fullmatch(addr):raise ValueError("Keine lesbare Adresse in „An“.")
+        return addr,{}
     ctx=review_context(c,cfg,folder,item)[1] if item.startswith("r-") else context(c,folder,item)[1]
     if ctx["revision"]!=revision:raise Conflict("Mail inzwischen geändert. Bitte neu öffnen.")
     from email.utils import parseaddr
@@ -274,16 +281,16 @@ def trail_address(c,cfg,folder,item,revision):
     if not re.fullmatch(r"[^@\s\"()<>,;:\\]{1,64}@[a-z0-9.-]{1,190}",addr):raise ValueError("Keine lesbare Absenderadresse.")
     return addr,ctx
 
-def mail_trail(item,revision):
+def mail_trail(item,revision,address=None):
     """J106: all mails from and to the sender's address in every folder, last six months, at most 50, newest first."""
     import datetime as dt
     from email.utils import getaddresses
     began=time.monotonic()
     with mailbox() as (c,cfg,folder):
-        key=(cfg["username"],item,revision)
+        key=(cfg["username"],item,revision,address)
         hit=TRAIL.get(key)
         if hit and time.monotonic()-hit[0]<120:return hit[1]
-        addr,ctx=trail_address(c,cfg,folder,item,revision)
+        addr,ctx=trail_address(c,cfg,folder,item,revision,address)
         since=(dt.date.today()-dt.timedelta(days=183))
         rows={}
         for name in trail_folders(c,folder):
@@ -375,14 +382,14 @@ def received_at(when):
     when=when.astimezone(zone)
     return ("Mo","Di","Mi","Do","Fr","Sa","So")[when.weekday()]+when.strftime(" %d.%m.%Y %H:%M")
 
-def trail_mail(item,revision,ref):
+def trail_mail(item,revision,ref,address=None):
     """J106: the text of one mail from the history, only if it is from or to the sender's address."""
     from email.utils import getaddresses
     if not isinstance(ref,str) or ref.count("\0")!=2 or len(ref)>600:raise ValueError("Ungültige Auswahl.")
     name,valid,uid=ref.split("\0")
     if not (valid.isdigit() and uid.isdigit()):raise ValueError("Ungültige Auswahl.")
     with mailbox() as (c,cfg,folder):
-        addr,_=trail_address(c,cfg,folder,item,revision)
+        addr,_=trail_address(c,cfg,folder,item,revision,address)
         if name not in trail_folders(c,folder):raise ValueError("Ungültige Auswahl.")
         if c.select_folder(name,readonly=True)[b"UIDVALIDITY"]!=int(valid):raise Conflict("Ordner wurde neu aufgebaut. Bitte den Verlauf neu öffnen.")
         msg,_=fetch_message(c,int(uid))
@@ -443,19 +450,27 @@ async def _compose(req,action):
     if action=="compose-book":return {"book":forward_book()}       # feste Empfänger als Knöpfe (wie J32)
     if action=="compose-people":return await asyncio.to_thread(neue_mail.personen,p.get("text",""))
     if action=="compose-person":return await asyncio.to_thread(neue_mail.person,p.get("pid",""))
-    if action=="compose-docs":
-        if not archiv_recht():raise web.HTTPForbidden(text="Dieses Konto darf das Archiv nicht öffnen.")
-        return await asyncio.to_thread(neue_mail.dokumente,p.get("pid",""))
+    if action=="compose-trail":return await asyncio.to_thread(mail_trail,"","",str(p.get("an","")))          # J144 (9)
+    if action=="compose-trail-mail":return await asyncio.to_thread(trail_mail,"","",p.get("ref"),str(p.get("an","")))
     if action=="compose-write":
         area=" ".join(str(appointments.settings().get("fachgebiet","") or "").split())[:80] if appointments.enabled() else ""
         if p.get("art")=="feinschliff":return await asyncio.to_thread(neue_mail.feinschliff,p.get("text",""))
         return await asyncio.to_thread(neue_mail.entwurf,p.get("stichworte",""),p.get("name",""),area)
     if action=="compose-send":
-        if p.get("archiv") and not archiv_recht():raise web.HTTPForbidden(text="Dieses Konto darf das Archiv nicht öffnen.")
+        paket=None
+        v=p.get("versand")
+        if v:
+            # J144 (19)–(22): das Paket hat die Archiv-Seite gebaut; hier nur gegen die Sitzung dieses Kontos geprüft
+            if not isinstance(v,dict) or not archiv_recht():raise web.HTTPForbidden(text="Dieses Konto darf das Archiv nicht öffnen.")
+            s=archiv_web.sitzungen().holen(str(v.get("sitzung","")),archiv_web.konto(req["user"]))
+            pid,x=await archiv_web._gueltiges_paket(s,{"patient":v.get("patient"),"griff":v.get("griff")})
+            info=await asyncio.to_thread(versand.person,pid)
+            paket={"links":s.vorgaenge.get(x["griff"]) or [x["link"]],"bis":versand.ortszeit(x["bis"]),
+                   "abrufe":versand.abrufe(versand.regeln()["downloads"]),"email":info.get("email","")}
         def send():
             with mailbox() as (c,cfg,folder), (review.state()/"worker.lock").open("a") as lock:
                 fcntl.flock(lock,fcntl.LOCK_EX)
-                return neue_mail.senden(c,cfg,credential("password").rstrip("\r\n"),p,Conflict,check=lambda texts:versand.pruefen(texts,p.get("ja")))
+                return neue_mail.senden(c,cfg,credential("password").rstrip("\r\n"),p,Conflict,check=lambda texts:versand.pruefen(texts,p.get("ja")),paket=paket)
         return await asyncio.to_thread(send)
     raise web.HTTPNotFound()
 
@@ -622,10 +637,10 @@ def discuss(item,p):
 
 @web.middleware
 async def guard(req,handler):
-    # J144: der Server nimmt bis zu KOERPER an, aber nur „compose-send“ darf so groß sein (Anhänge); alles andere bleibt
-    # bei 192 KB wie bisher – geprüft vor jedem Bereich, auch Archiv und johp.
+    # J144 (19): der Server nimmt bis zu KOERPER an, aber nur das Hochladen einer Datei vom PC in die Archiv-Sitzung darf
+    # so groß sein; alles andere bleibt bei 192 KB wie bisher – geprüft vor jedem Bereich, auch Archiv und johp.
     if req.method=="POST":
-        limit=neue_mail.KOERPER if req.path.endswith("/api/compose-send") else 192*1024
+        limit=neue_mail.KOERPER if req.path=="/johm/archiv/api/hochladen" else 192*1024
         if req.content_length is None or req.content_length>limit:
             return web.Response(status=413,text="Anfrage zu groß. Anhänge zusammen höchstens 25 MB.")
     # Johp-Testseite (johp/AGENTS.md P3, P4): eigene Prüfung, Anmeldung wie /johm/admin.
