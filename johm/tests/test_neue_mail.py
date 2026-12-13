@@ -203,8 +203,15 @@ class Einbindung(unittest.TestCase):
         self.assertLess(quelle.index("limit=neue_mail.KOERPER"), quelle.index("if johp_web.mine(req.path)"))
         html = (T.ROOT / "quelle" / "index.html").read_text(encoding="utf-8")
         self.assertLess(html.index("app.js"), html.index("neuemail.js"))
+        js = (T.ROOT / "quelle" / "neuemail.js").read_text(encoding="utf-8")
+        # J144 (31): ein Vorschlag sagt, dass nichts reserviert ist; (30): Buchen über die Route des Anruf-Tabs
+        self.assertIn("die Termine sind noch nicht für Sie reserviert", js)
+        for route in ("termine_vorhandene", "termine_plaetze", "termine_buchen", "termine_bestaetigen"):
+            self.assertIn(f'"{route}"', js)
+        self.assertIn("pointer-events:none", (T.ROOT / "quelle" / "style.css").read_text(encoding="utf-8"))   # 0.10.149
         for id_ in ("newmail", "compose", "nm-an", "nm-cc", "nm-bcc", "nm-text", "nm-senden", "nm-buch", "nm-pc", "nm-status",
-                    "nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc", "nm-ergebnis", "schein", "nm-ampel"):
+                    "nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc", "nm-ergebnis", "schein", "nm-ampel",
+                    "nm-s-termine", "nm-termine"):
             self.assertIn(f'id="{id_}"', html)
 
 

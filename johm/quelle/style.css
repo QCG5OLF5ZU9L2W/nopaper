@@ -108,3 +108,8 @@
   .schein .sk-code{font:18pt monospace;letter-spacing:3px;margin:2mm 0}
 }
 .nm-keinbild{min-width:14em;min-height:6em;display:flex;align-items:center;justify-content:center;color:#5b7a73;border:1px dashed #cddbd7}
+#nm-termine h4{margin:.6em 0 .3em}.nm-termin{display:flex;gap:.8em;padding:3px 0;border-bottom:1px solid #eef2f0}.nm-termin .hint{min-width:9em}
+.nm-inline{display:inline-flex;align-items:center;gap:.3em;margin-top:0;font-weight:400}.nm-tage{width:5em}#nm-termine select{font:inherit;padding:6px}
+.nm-terminaktion{border-top:1px solid #d9e3df;margin-top:.5em;padding-top:.3em}#nm-termine .slots button[aria-pressed=true]{background:#174e45;color:white}
+#nm-termine{max-height:none;overflow:visible}
+.nm-inline[hidden]{display:none}
