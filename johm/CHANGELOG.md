@@ -54,7 +54,30 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Richtlinien im Wortlaut** (J141, 2026-12-09): Richtlinien (erste: Mutterschafts-Richtlinie) als Unterseiten im Kollektiv, Freigabe je Richtlinie im Steckbrief; John sucht passende Abschnitte (BM25, Wortteile) und gibt sie ganz mit – im ersten Entwurf, im Chat zur Mail und im Archiv-Chat; Platz nach Bedarf (Archiv-Chat mindestens 6.000, höchstens 30.000 Zeichen), Beleg `[RL …]`; Praxisregel geht vor; der erste Entwurf und der Archiv-Chat bekommen auch das Regelwerk.
 - **Das ganze Kollektiv** (J142, 2026-12-09): John beachtet alle Seiten der Ordner aus `/admin` (Vorgabe `.Kollektive/Praxis`) auf jeder Ebene; Praxisseiten ohne eigene Freigabe, Richtlinien und Regelzeilen nur freigegeben; Regelzeilen nie als Text. Gebaut in 0.10.143.
 - **Keine Fachaussage ohne Beleg** (J143, 2026-12-09): „nichts gefunden“ wird dem Modell gesagt; Prüfung im Code nach jeder Antwort im Archiv-Chat und im Chat zur Mail mit Hinweis bei unbelegten Fachaussagen und fremden Belegen; Belege als Link auf die Seite in Nextcloud; Suche zerlegt zusammengesetzte Wörter. Gebaut in 0.10.144.
-- **Neue Mail aus dem Mailarbeitsplatz** (J144, 2026-12-13): Knopf „Neue Mail“; Empfänger frei mit Rückfrage oder über die Personensuche aus dem Spiegel; John formuliert aus Stichworten oder glättet den Text der MFA (Ziffern unverändert, im Code geprüft); Anhänge vom PC oder aus dem Archiv, Archiv-Dokumente nur mit ausdrücklichem Hinweis (Ziel-Adresse vom DSB zu bestätigen); die MFA sendet, kein KI-Hinweis.
+- **Neue Mail aus dem Mailarbeitsplatz** (J144, 2026-12-13): Knopf „Neue Mail“; Empfänger frei mit Rückfrage oder über die Personensuche aus dem Spiegel; John formuliert aus Stichworten oder glättet den Text der MFA (Ziffern unverändert, im Code geprüft); Anhänge vom PC oder aus dem Archiv, Archiv-Dokumente nur mit ausdrücklichem Hinweis (Ziel-Adresse vom DSB zu bestätigen); die MFA sendet, kein KI-Hinweis. Gebaut in 0.10.146.
+
+## 0.10.146 (2026-12-13)
+
+J144 gebaut. Zwischenspeicher von johm Mail: `?v=runden-10`.
+
+- **Knopf „Neue Mail“** neben „Aktualisieren“. Die neue Mail öffnet sich an Stelle der gelesenen; eine Mail aus der
+  Liste zu öffnen schließt sie (mit Rückfrage, wenn schon etwas geschrieben ist).
+- **Empfänger (J144 (2)):** Feld „An“ (höchstens fünf, geprüft wie beim Weiterleiten), feste Empfänger als Knöpfe,
+  dazu die Personensuche aus dem Spiegel wie auf der Archiv-Seite; ein Treffer setzt die Adresse aus dem Spiegel ein.
+  Vor dem Senden zeigt eine Rückfrage alle Adressen, unbekannte mit „bitte Schreibweise prüfen“.
+- **John hilft (J144 (3)):** „Entwurf von John“ formuliert Betreff und Text aus Stichworten (Anrede mit dem Namen aus
+  dem Spiegel); eine Zahl, die nicht in den Stichworten steht, verwirft den Entwurf. „Feinschliff von John“ glättet
+  den Text; ändert sich eine Ziffernfolge oder die Länge zu stark, bleibt der Text der MFA.
+- **Anhänge (J144 (5)):** Dateien vom PC (zusammen höchstens 25 MB, höchstens 20) und Dokumente aus dem Praxisarchiv
+  der gewählten Person (nur für Konten mit Archivrecht). **Archiv-Dokumente gehen nur an die Mailadresse, die im
+  Spiegel bei dieser Person steht, und an niemanden sonst** – der Vorschlag aus J144 (5) ist damit gebaut; die
+  Rückfrage nennt den unverschlüsselten Anhang und den Versand als sicheren Weg.
+- **Senden (J144 (4), (6)):** aus dem Postfach, Kopie in „Gesendet“, kein KI-Hinweis; derselbe Vorgang geht nur
+  einmal hinaus (Kennung je Mail im Journal, sieben Tage, ohne Inhalt); Abholcodes nur mit „JA!“ (J130 (15)).
+  Protokoll nur Anzahl der Empfänger und Anhänge und die Größe.
+- **Größe der Anfragen:** Nur „compose-send“ darf bis etwa 34 MB groß sein (Anhänge als Base64); jede andere
+  Anfrage bleibt bei 192 KB, geprüft im Wächter vor allen Bereichen.
+- Neue Dateien `neue_mail.py`, `neuemail.js`; Tests `johm/tests/test_neue_mail.py`.
 
 ## 0.10.145 (2026-12-09)
 
