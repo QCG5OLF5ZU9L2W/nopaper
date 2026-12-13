@@ -79,8 +79,10 @@ function neuOeffnen() {
   if (typeof reset === "function") reset();
   for (const x of el("list").children) x.setAttribute("aria-current", "false");
   neuLeeren();
+  el("work").hidden = true;                    // 0.10.151: die neue Mail steht an Stelle der geöffneten Mail
   el("compose").hidden = false;
-  el("nm-suche").focus();
+  el("compose").scrollIntoView({ block: "start" });
+  el("nm-suche").focus({ preventScroll: true });
   api("compose-book", {}).then((d) => {
     NEU.buch = d.book || [];
     el("nm-buch").replaceChildren(...NEU.buch.map((b) => neuEl("button", { type: "button", class: "quiet", title: b.address,
@@ -624,3 +626,7 @@ window.addEventListener("beforeunload", (ev) => { if (!el("compose").hidden && N
 window.addEventListener("pagehide", () => archivEnde(true));
 // Beim Scrollen verschwindet eine offene Vorschau (sie steht fest am Fenster).
 document.addEventListener("scroll", () => { for (const t of document.querySelectorAll(".nm-tip")) t.hidden = true; }, true);
+// 0.10.151: Solange die neue Mail offen ist, bleibt die geöffnete Mail verborgen – auch wenn ihr Laden erst danach
+// fertig wird. Eine Mail aus der Liste schließt die neue Mail vorher (oben), dann darf sie wieder erscheinen.
+new MutationObserver(() => { if (!el("compose").hidden && !el("work").hidden) el("work").hidden = true; })
+  .observe(el("work"), { attributes: true, attributeFilter: ["hidden"] });

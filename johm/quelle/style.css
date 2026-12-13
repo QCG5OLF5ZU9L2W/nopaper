@@ -73,6 +73,7 @@
 #stamm .schein-vorlage{margin-left:.5em;font-size:13px;padding:1px 10px}
 .doublerow{display:flex;flex-wrap:wrap;align-items:center;gap:.4em 1.2em}.doublerow label{margin:0}.doublerow input.extra{width:16em}
 /* J144: neue Mail */
+main>#compose{grid-column:2;grid-row:1}@media(max-width:800px){main>#compose{grid-column:1;grid-row:auto}}   /* an Stelle der geöffneten Mail, nicht darunter */
 #compose{display:flex;flex-direction:column;gap:.35em}#compose[hidden],#nm-form[hidden],#nm-ergebnis[hidden]{display:none}
 #compose input[type=text],#compose input[type=search]{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #9aaea8;border-radius:5px;font:inherit;color:inherit}
 #compose .fehler{color:#b23b3b}#compose .ok{color:#1f5c4f}.nm-anhaenge{display:flex;flex-wrap:wrap;gap:.5em}.nm-anhang{background:#eef4f2;border-radius:4px;padding:2px 6px}
