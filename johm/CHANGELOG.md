@@ -59,6 +59,18 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Neue Mail: große Vorschau und Ampel** (J144 (26), (27), 2026-12-13): Vorschau beim Überfahren in lesbarer Größe (Seitenbild groß, Mailtext bis 1500 Zeichen); der farbige Punkt aus dem Posteingang (J112) neben der Person bzw. zur Adresse in „An“, mit denselben Angaben. Gebaut in 0.10.148.
 - **Neue Mail: Termine** (J144 (28)–(32), 2026-12-13): vierter eingeklappter Bereich – vorhandene Termine der Person, freie Plätze in der Wochenansicht mit „Termin buchen“ (Bestätigung wie J140, Satz in den Text) und bis zu drei Plätze als unverbindlichen Vorschlag in den Text. Gebaut in 0.10.150.
 
+## 0.10.151 (2026-12-13)
+
+Fehler behoben (Befund vom 2026-12-13: „bei click auf neue mail soll das mailformular an Stelle des originalen
+Formulars aufgehen. Nicht unten links, das ist unerwartet.“). Zwischenspeicher von johm Mail: `?v=runden-15`.
+
+- **Neue Mail an Stelle der geöffneten Mail:** Das Formular stand als drittes Element im Raster der Seite und rutschte
+  in eine neue Zeile links unter die Postfachliste. Es steht jetzt in der rechten Spalte, wo sonst die geöffnete Mail
+  steht (auf schmalen Bildschirmen wie diese unter der Liste); die Seite scrollt zu ihm.
+- **Geöffnete Mail verborgen:** Beim Öffnen der neuen Mail wird die geöffnete Mail ausgeblendet, auch wenn ihr Laden
+  erst danach fertig wird. Eine Mail aus der Liste schließt die neue Mail wie bisher (mit Rückfrage, wenn schon etwas
+  geschrieben ist).
+
 ## 0.10.150 (2026-12-13)
 
 J144 (28)–(32) gebaut. Zwischenspeicher von johm Mail: `?v=runden-14`.
