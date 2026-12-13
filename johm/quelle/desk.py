@@ -19,6 +19,7 @@ import anhaenge
 import johp_web
 import archiv_web
 import versand
+import neue_mail
 import appointments
 import regelwerk
 import caldav_slots
@@ -427,6 +428,37 @@ def forward_mail(item,revision,to,note,ja=None):
         return outbound.forward(c,cfg,folder,item,revision,to,note,credential("password").rstrip("\r\n"),
                                 context,review_context,Conflict,check=lambda texts:versand.pruefen(texts,ja))
 
+async def compose(req,action):
+    """J144: neue Mail – Personen aus dem Spiegel, Dokumente aus dem Archiv, Entwurf, Feinschliff, Senden."""
+    try:return await _compose(req,action)
+    except Exception as e:
+        # Fehler von Spiegel und Archiv (archiv.Fehler) als Satz für die MFA, wie auf der Archiv-Seite
+        if type(e).__name__=="Fehler" and hasattr(e,"text") and not isinstance(e,ValueError):raise ValueError(e.text) from None
+        raise
+
+async def _compose(req,action):
+    p=await req.json()
+    if not isinstance(p,dict):raise ValueError("Ungültige Daten.")
+    archiv_recht=lambda:calendar_staff(req.get("user") or {})
+    if action=="compose-book":return {"book":forward_book()}       # feste Empfänger als Knöpfe (wie J32)
+    if action=="compose-people":return await asyncio.to_thread(neue_mail.personen,p.get("text",""))
+    if action=="compose-person":return await asyncio.to_thread(neue_mail.person,p.get("pid",""))
+    if action=="compose-docs":
+        if not archiv_recht():raise web.HTTPForbidden(text="Dieses Konto darf das Archiv nicht öffnen.")
+        return await asyncio.to_thread(neue_mail.dokumente,p.get("pid",""))
+    if action=="compose-write":
+        area=" ".join(str(appointments.settings().get("fachgebiet","") or "").split())[:80] if appointments.enabled() else ""
+        if p.get("art")=="feinschliff":return await asyncio.to_thread(neue_mail.feinschliff,p.get("text",""))
+        return await asyncio.to_thread(neue_mail.entwurf,p.get("stichworte",""),p.get("name",""),area)
+    if action=="compose-send":
+        if p.get("archiv") and not archiv_recht():raise web.HTTPForbidden(text="Dieses Konto darf das Archiv nicht öffnen.")
+        def send():
+            with mailbox() as (c,cfg,folder), (review.state()/"worker.lock").open("a") as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX)
+                return neue_mail.senden(c,cfg,credential("password").rstrip("\r\n"),p,Conflict,check=lambda texts:versand.pruefen(texts,p.get("ja")))
+        return await asyncio.to_thread(send)
+    raise web.HTTPNotFound()
+
 def forward_book():
     """Recipients offered as buttons for forwarding, from the site configuration. Any other address can be typed."""
     book=[]
@@ -590,6 +622,12 @@ def discuss(item,p):
 
 @web.middleware
 async def guard(req,handler):
+    # J144: der Server nimmt bis zu KOERPER an, aber nur „compose-send“ darf so groß sein (Anhänge); alles andere bleibt
+    # bei 192 KB wie bisher – geprüft vor jedem Bereich, auch Archiv und johp.
+    if req.method=="POST":
+        limit=neue_mail.KOERPER if req.path.endswith("/api/compose-send") else 192*1024
+        if req.content_length is None or req.content_length>limit:
+            return web.Response(status=413,text="Anfrage zu groß. Anhänge zusammen höchstens 25 MB.")
     # Johp-Testseite (johp/AGENTS.md P3, P4): eigene Prüfung, Anmeldung wie /johm/admin.
     if johp_web.mine(req.path):return await johp_web.guard(req,handler,identity,calendar_staff,HOSTS)
     # J127: Menüpunkt „Archiv“, eigene Prüfung, Anmeldung wie /johm/admin.
@@ -625,6 +663,7 @@ async def guard(req,handler):
                 user=await asyncio.to_thread(identity,req.cookies.get("token",""))
                 box=boxes.catalog().get(req.match_info["boxid"])
                 if box is None or not boxes.allowed(user,box):raise web.HTTPForbidden(text="Kein Zugriff auf dieses Postfach.")
+                req["user"]=user                     # J144: Recht auf Dokumente aus dem Archiv (wie /johm/archiv)
                 with boxes.use(box):res=await handler(req)
         elif req.path.startswith(BASE+"/api/"):
             async with WORK:
@@ -664,6 +703,7 @@ async def _route(req,action):
         return web.Response(body=data,content_type="application/pdf",headers={"Content-Disposition":'inline; filename="'+name+'"',
                             "Content-Security-Policy":"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
     if action=="list" and req.method=="GET": value=await asyncio.to_thread(lambda:lights(list_mail()))
+    elif action.startswith("compose-") and req.method=="POST":value=await compose(req,action)
     elif action=="calendar-status" and req.method=="GET":value=await asyncio.to_thread(appointments.pending)
     elif action in ("open","chat","save","send","forward","finish","appointments","reading","cancel-release","late-mark","waitlist","held-book","history","history-mail","round-extra","double-reason") and req.method=="POST":
         p=await req.json()
@@ -1006,7 +1046,7 @@ def initial_mail_list():
 
 async def page(req):
     name=req.match_info.get("name","")
-    if name not in ("","app.js","wochen.js","style.css"):raise web.HTTPNotFound()
+    if name not in ("","app.js","wochen.js","neuemail.js","style.css"):raise web.HTTPNotFound()
     if not name and boxes.current.get():
         content=(ROOT/"index.html").read_text().replace("Mail-Entwürfe</span>",html.escape(boxes.current.get()["config"]["sender"])+"</span>")
         try:
@@ -1016,7 +1056,7 @@ async def page(req):
             markup,status="","Postfachliste konnte nicht geladen werden. Bitte auf Aktualisieren klicken."
         content=content.replace("<!--mail-status-->",status).replace("<!--mail-rows-->",markup)
         return web.Response(text=content,content_type="text/html")
-    if name in ("app.js","wochen.js"):   # J140 (12): wochen.js teilt die Wochenansicht mit der Archiv-Seite
+    if name in ("app.js","wochen.js","neuemail.js"):   # J140 (12): wochen.js teilt die Wochenansicht mit der Archiv-Seite
         return web.Response(body=(ROOT/name).read_bytes(),content_type="application/javascript",charset="utf-8")
     return web.FileResponse(ROOT/(name or "index.html"))
 
@@ -1266,7 +1306,7 @@ async def admin_api(req):
     return web.json_response(value)
 
 def make_app():
-    app=web.Application(middlewares=[guard],client_max_size=192*1024)
+    app=web.Application(middlewares=[guard],client_max_size=neue_mail.KOERPER)   # J144: Grenze je Pfad im Wächter
     app.cleanup_ctx.append(calendar_worker)
     app.cleanup_ctx.append(prefetch_worker)
     app.cleanup_ctx.append(recovery)
