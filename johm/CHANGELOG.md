@@ -56,7 +56,19 @@ Neueste Fassung zuerst. Die Nummern J1–J110 verweisen auf die Entscheidungen i
 - **Keine Fachaussage ohne Beleg** (J143, 2026-12-09): „nichts gefunden“ wird dem Modell gesagt; Prüfung im Code nach jeder Antwort im Archiv-Chat und im Chat zur Mail mit Hinweis bei unbelegten Fachaussagen und fremden Belegen; Belege als Link auf die Seite in Nextcloud; Suche zerlegt zusammengesetzte Wörter. Gebaut in 0.10.144.
 - **Neue Mail aus dem Mailarbeitsplatz** (J144, 2026-12-13): Knopf „Neue Mail“; Empfänger frei mit Rückfrage oder über die Personensuche aus dem Spiegel; John formuliert aus Stichworten oder glättet den Text der MFA (Ziffern unverändert, im Code geprüft); Anhänge vom PC oder aus dem Archiv, Archiv-Dokumente nur mit ausdrücklichem Hinweis (Ziel-Adresse vom DSB zu bestätigen); die MFA sendet, kein KI-Hinweis. Gebaut in 0.10.146.
 - **Neue Mail: Verlauf, Archiv und Karteikarte** (J144 (8)–(14), 2026-12-13): drei eingeklappte Bereiche mit Dreieck – Mailverlauf der letzten sechs Monate (jede Mail mit eigenem Dreieck zum Lesen im Formular), Dokumente aus dem Praxisarchiv (Haken zur Auswahl, eigenes Dreieck mit Seitenbildern), Karteikarte aus dem Spiegel; Vorschau beim Überfahren für Mails und Dokumente; nur Arbeitsspeicher. Dazu Cc und Bcc (J144 (15)–(18)): zusammen höchstens fünf Empfänger, Bcc nur in der Kopie in „Gesendet“, mit Archiv-Dokumenten beide leer. **Anhänge immer über Gokapi** (J144 (19)–(25)): Dateien vom PC und Archiv-Dokumente als ein Paket über den Versanddienst, die Mail enthält den Link (nie das Passwort), Passwort und Abholschein für die MFA nach dem Senden, mit Anhängen genau ein Empfänger. Gebaut in 0.10.147.
-- **Neue Mail: große Vorschau und Ampel** (J144 (26), (27), 2026-12-13): Vorschau beim Überfahren in lesbarer Größe (Seitenbild groß, Mailtext bis 1500 Zeichen); der farbige Punkt aus dem Posteingang (J112) neben der Person bzw. zur Adresse in „An“, mit denselben Angaben.
+- **Neue Mail: große Vorschau und Ampel** (J144 (26), (27), 2026-12-13): Vorschau beim Überfahren in lesbarer Größe (Seitenbild groß, Mailtext bis 1500 Zeichen); der farbige Punkt aus dem Posteingang (J112) neben der Person bzw. zur Adresse in „An“, mit denselben Angaben. Gebaut in 0.10.148.
+
+## 0.10.148 (2026-12-13)
+
+J144 (26), (27) gebaut. Zwischenspeicher von johm Mail: `?v=runden-12`.
+
+- **Vorschau zum Lesen groß:** Beim Überfahren eines Dokuments das Seitenbild in hoher Auflösung (wie „groß“ in der
+  Akte), bis 70 % der Fensterhöhe und die halbe Fensterbreite; bei einer Mail bis 1500 Zeichen ihres eigenen Textes in
+  einem breiten Fenster. Die Vorschau richtet sich nach dem Laden des Bildes neu aus und bleibt im Fenster.
+- **Punkt wie im Posteingang (J112):** neben der gewählten Person – gelesen über ihre patid_ext – mit denselben
+  Angaben beim Überfahren oder Antippen (zuletzt da, Arzt, Quartalsschein, Stand der Kartei); ohne Person zur ersten
+  Adresse in „An“, gesucht wie bei einer eingehenden Mail. „Kartei nicht erreichbar“ ist nie „nicht gefunden“.
+  Neue Funktion `stamm.licht`, Route `compose-light`; im Protokoll nur Stufe, Trefferzahl und Dauer.
 
 ## 0.10.147 (2026-12-13)
 

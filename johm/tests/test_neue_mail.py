@@ -154,6 +154,48 @@ class Senden(unittest.TestCase):
         self.assertEqual(self.gesendet, [])
 
 
+class Ampel(unittest.TestCase):
+    """J144 (27): der Punkt aus dem Posteingang zur gewählten Person oder zur Adresse in „An“."""
+
+    def setUp(self):
+        import datetime as dt
+        import stamm
+        self.S = stamm
+        alt = (stamm.settings, stamm.connect)
+        self.addCleanup(lambda: (setattr(stamm, "settings", alt[0]), setattr(stamm, "connect", alt[1])))
+        stamm.settings = lambda: {"host": "db.example.org"}
+        self.fragen = []
+        zeile = ("Erika", "Muster", dt.date(1985, 3, 2), "Beispiel, Anna", dt.date(2026, 10, 12), dt.datetime(2026, 12, 12, 6, 0))
+        test = self
+
+        class Cursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def execute(self, sql, args=()):
+                test.fragen.append(sql)
+                self.rows = [zeile] if ("patid_ext" in sql or "email" in sql) else []
+
+            def fetchall(self):
+                return self.rows
+        stamm.connect = lambda cfg: types.SimpleNamespace(cursor=lambda: Cursor(), close=lambda: None)
+
+    def test_person_und_adresse(self):
+        st = self.S.licht("", "99001")
+        self.assertEqual((st["state"], st["visit"], st["via"]), ("found", "12.10.2026", "Auswahl in der neuen Mail"))
+        self.assertTrue(any("patid_ext = %s" in q for q in self.fragen))
+        st = self.S.licht("erika@example.org")
+        self.assertEqual(st["state"], "found")
+        self.assertEqual(self.S.licht(""), {})
+
+    def test_nicht_erreichbar_ist_nie_nicht_gefunden(self):
+        self.S.connect = lambda cfg: (_ for _ in ()).throw(OSError("weg"))
+        self.assertEqual(self.S.licht("erika@example.org")["state"], "error")
+
+
 class Einbindung(unittest.TestCase):
     def test_groessere_anfrage_nur_fuer_compose_send(self):
         quelle = (T.ROOT / "quelle" / "desk.py").read_text(encoding="utf-8")
@@ -162,7 +204,7 @@ class Einbindung(unittest.TestCase):
         html = (T.ROOT / "quelle" / "index.html").read_text(encoding="utf-8")
         self.assertLess(html.index("app.js"), html.index("neuemail.js"))
         for id_ in ("newmail", "compose", "nm-an", "nm-cc", "nm-bcc", "nm-text", "nm-senden", "nm-buch", "nm-pc", "nm-status",
-                    "nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc", "nm-ergebnis", "schein"):
+                    "nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc", "nm-ergebnis", "schein", "nm-ampel"):
             self.assertIn(f'id="{id_}"', html)
 
 

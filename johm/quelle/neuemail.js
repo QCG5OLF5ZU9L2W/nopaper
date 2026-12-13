@@ -65,7 +65,8 @@ function neuLeeren() {
   Object.assign(NEU, { person: null, dateien: [], dirty: false, verlaufAn: "", paket: null });
   NEU.archiv.clear(); NEU.texte.clear(); NEU.aktion = crypto.randomUUID();
   for (const id of ["nm-an", "nm-cc", "nm-bcc", "nm-betreff", "nm-stichworte", "nm-text", "nm-suche"]) el(id).value = "";
-  for (const id of ["nm-treffer", "nm-person", "nm-verlauf", "nm-doks", "nm-kartei", "nm-ergebnis"]) el(id).replaceChildren();
+  for (const id of ["nm-treffer", "nm-person", "nm-verlauf", "nm-doks", "nm-kartei", "nm-ergebnis", "nm-ampel"]) el(id).replaceChildren();
+  neuAmpelFuer = "";
   for (const id of ["nm-s-verlauf", "nm-s-doks", "nm-s-kartei", "nm-s-pc"]) el(id).open = false;
   el("nm-k-verlauf").textContent = "";
   el("nm-form").hidden = false; el("nm-ergebnis").hidden = true;
@@ -132,7 +133,9 @@ async function neuPerson(pid) {
   for (const id of ["nm-treffer", "nm-doks", "nm-kartei"]) el(id).replaceChildren();
   el("nm-suche").value = "";
   if (p.email && !adressen("nm-an").some((x) => x.toLowerCase() === p.email.toLowerCase())) el("nm-an").value = [...adressen("nm-an"), p.email].join(", ");
-  el("nm-person").replaceChildren(neuEl("strong", {}, p.name), " ",
+  const punkt = typeof ampel === "function" ? ampel(p.stamm, true) : null;      // J144 (27), J112
+  el("nm-ampel").replaceChildren();
+  el("nm-person").replaceChildren(...(punkt ? [punkt, " "] : []), neuEl("strong", {}, p.name), " ",
     p.email ? neuEl("span", { class: "hint" }, "· Adresse aus dem Spiegel eingesetzt") : neuEl("span", { class: "fehler" }, "· keine Mailadresse im Spiegel – bitte eintippen"),
     " ", neuEl("button", { type: "button", class: "quiet", onclick: neuPersonWeg }, "Person entfernen"));
   neuAnhaenge(); neuKoepfe();
@@ -144,7 +147,27 @@ function neuPersonWeg() {
   archivEnde(true);
   NEU.person = null; NEU.archiv.clear(); NEU.dirty = true;
   for (const id of ["nm-person", "nm-doks", "nm-kartei"]) el(id).replaceChildren();
-  neuAnhaenge(); neuKoepfe();
+  neuAnhaenge(); neuKoepfe(); neuAmpelAn();
+}
+
+// J144 (27): ohne gewählte Person der Punkt zur ersten Adresse in „An“, wie bei einer eingehenden Mail
+let neuAmpelTimer = null, neuAmpelFuer = "";
+function neuAmpelAn() {
+  clearTimeout(neuAmpelTimer);
+  if (NEU.person) return;
+  neuAmpelTimer = setTimeout(async () => {
+    const an = (adressen("nm-an")[0] || "").toLowerCase();
+    if (an === neuAmpelFuer) return;
+    neuAmpelFuer = an;
+    el("nm-ampel").replaceChildren();
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(an)) return;
+    try {
+      const st = await api("compose-light", { an });
+      if (NEU.person || neuAmpelFuer !== an) return;
+      const punkt = typeof ampel === "function" ? ampel(st, true) : null;
+      el("nm-ampel").replaceChildren(...(punkt ? [punkt] : []));
+    } catch (_) { /* ohne Punkt geht es auch */ }
+  }, 500);
 }
 
 // ---------------------------------------------------------------- Vorschau beim Überfahren (J144 (11))
@@ -158,9 +181,10 @@ function vorschauAn(zeile, fuellen) {
     // fest am Fenster, damit der scrollende Bereich die Vorschau nicht abschneidet; unten kein Platz → darüber
     const r = kopfZeile().getBoundingClientRect();
     tip.style.left = Math.max(8, Math.min(r.left + 24, window.innerWidth - tip.offsetWidth - 8)) + "px";
-    const unten = r.bottom + 4, oben = r.top - tip.offsetHeight - 4;
-    tip.style.top = (unten + tip.offsetHeight > window.innerHeight - 8 && oben > 8 ? oben : unten) + "px";
+    const unten = r.bottom + 4, oben = r.top - tip.offsetHeight - 4, h = tip.offsetHeight;
+    tip.style.top = (unten + h <= window.innerHeight - 8 ? unten : oben >= 8 ? oben : Math.max(8, window.innerHeight - h - 8)) + "px";
   };
+  tip.addEventListener("groesse", () => { if (!tip.hidden) setzen(); });     // großes Bild geladen: neu ausrichten
   const zeigen = () => { clearTimeout(timer); timer = setTimeout(async () => { if (!tip.childNodes.length) await fuellen(tip); tip.hidden = false; setzen(); }, 250); };
   const weg = () => { clearTimeout(timer); tip.hidden = true; };
   const kopf = kopfZeile();
@@ -213,7 +237,7 @@ async function verlaufLaden() {
     vorschauAn(zeile, async (tip) => {
       try {
         const t = eigenerText(await mailText(an, m.ref));
-        tip.append(neuEl("div", { class: "hint" }, (m.when || "") + " · " + m.way + " " + an), neuEl("div", { class: "nm-tiptext" }, t.length > 420 ? t.slice(0, 420) + " …" : t || "[kein Text]"));
+        tip.append(neuEl("div", { class: "hint" }, (m.when || "") + " · " + m.way + " " + an), neuEl("div", { class: "nm-tiptext" }, t.length > 1500 ? t.slice(0, 1500) + " …" : t || "[kein Text]"));
       } catch (e) { tip.append(e.message); }
     });
     return zeile;
@@ -222,8 +246,8 @@ async function verlaufLaden() {
 
 // ---------------------------------------------------------------- Dokumente aus dem Praxisarchiv (J144 (10))
 
-function bild(k, seite) {
-  return ARCHIV + "vorschau/" + encodeURIComponent(k) + "?s=" + encodeURIComponent(NEU.sitzung) + (seite > 1 ? "&seite=" + seite : "");
+function bild(k, seite, gross) {
+  return ARCHIV + "vorschau/" + encodeURIComponent(k) + "?s=" + encodeURIComponent(NEU.sitzung) + (seite > 1 ? "&seite=" + seite : "") + (gross ? "&gross=1" : "");
 }
 
 async function personInSitzung() {
@@ -266,7 +290,11 @@ async function doksLaden() {
     });
     const zeile = neuEl("div", { class: "nm-zeile nm-dok" }, haken, d);
     vorschauAn(zeile, async (tip) => {
-      if (ks[0]) tip.append(neuEl("img", { src: bild(ks[0], 1), alt: "" }));
+      if (ks[0]) {                                     // J144 (26): groß genug zum Lesen
+        const b = neuEl("img", { src: bild(ks[0], 1, true), alt: "", class: "nm-tipbild" });
+        b.addEventListener("load", () => tip.dispatchEvent(new Event("groesse")));
+        tip.append(b);
+      }
       tip.append(neuEl("div", {}, neuEl("strong", {}, [doc.art, doc.beschreibung].filter(Boolean).join(" · ")),
         neuEl("div", { class: "hint" }, (doc.datum_text || "") + (doc.seiten ? " · " + doc.seiten + (doc.seiten === 1 ? " Seite" : " Seiten") : ""))));
     });
@@ -442,6 +470,7 @@ el("nm-s-verlauf").addEventListener("toggle", () => { if (el("nm-s-verlauf").ope
 el("nm-s-doks").addEventListener("toggle", () => { if (el("nm-s-doks").open) doksLaden(); });
 el("nm-s-kartei").addEventListener("toggle", () => { if (el("nm-s-kartei").open) karteiLadenNeu(); });
 for (const id of ["nm-an", "nm-cc", "nm-bcc", "nm-betreff", "nm-stichworte", "nm-text"]) el(id).addEventListener("input", () => { NEU.dirty = true; });
+el("nm-an").addEventListener("input", neuAmpelAn);
 // Eine Mail in der Liste öffnen schließt die neue Mail (mit Rückfrage, wenn schon etwas geschrieben ist).
 el("list").addEventListener("click", (ev) => {
   if (!ev.target.closest("button[data-id]") || el("compose").hidden) return;

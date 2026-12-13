@@ -457,3 +457,40 @@ def lookup(ctx, info):
             del _memo[next(iter(_memo))]
         _memo[key] = (time.monotonic() + 600, result)
     return result
+
+
+def licht(address="", pid=""):
+    """J144 (27): der Punkt aus dem Posteingang (J112) für die neue Mail – zur gewählten Person (patid_ext) oder, ohne
+    Person, zur Adresse in „An“ wie bei einer eingehenden Mail. Nie ein Wert im Protokoll; {} ohne Spiegel."""
+    cfg = settings()
+    if not cfg or not (address or pid):
+        return {}
+    began = time.monotonic()
+    try:
+        conn = connect(cfg)
+        try:
+            if pid:
+                rows = []
+                for cols in ((COLUMNS + EXTRA, COLUMNS) if _extra["off_until"] <= time.monotonic() else (COLUMNS,)):
+                    try:
+                        with conn.cursor() as q:
+                            q.execute(f"SELECT {cols} FROM patient p WHERE p.geloescht = 0 AND p.patid_ext = %s LIMIT 2", (str(pid),))
+                            rows = q.fetchall()
+                        break
+                    except Exception as error:
+                        if getattr(error, "args", [None])[0] not in (1054, 1142, 1143) or cols == COLUMNS:
+                            raise
+                        _extra["off_until"] = time.monotonic() + 600
+                via, log = "adresse", [("auswahl", len(rows))]
+            else:
+                via, rows, log = search(conn, address, [], None, [])
+        finally:
+            conn.close()
+        result = card(via, rows, True, False)
+        if pid and result.get("state"):
+            result["via"] = "Auswahl in der neuen Mail"
+        print("Stamm (neue Mail): " + " · ".join(f"{s} {n}" for s, n in log) + f" · {int((time.monotonic()-began)*1000)} ms", flush=True)
+        return result
+    except Exception as error:
+        print(f"Stamm nicht erreichbar: {type(error).__name__}", flush=True)
+        return {"state": "error", "line": "Kartei nicht erreichbar", "title": "Kartei nicht erreichbar"}
